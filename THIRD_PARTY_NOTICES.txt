@@ -51,6 +51,13 @@ src/launcher、src/setup 为 C# 源码，仅依赖 .NET Framework 4.x 基础类�
 模型与许可：https://huggingface.co/BreezeBlue/Breeze-TTS-2
 
 --------------------------------------------------
+7. @breezystack/lamejs
+--------------------------------------------------
+来源：https://www.npmjs.com/package/@breezystack/lamejs
+许可：LGPL-3.0
+用途：桌面端本地 MP3 音频导出编码。
+
+--------------------------------------------------
 免责声明
 --------------------------------------------------
 本项目为非官方封装，与 Breeze TTS 2 上游作者无隶属关系。

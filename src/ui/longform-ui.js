@@ -30,6 +30,8 @@ function downloadBlob(blob, filename) {
 }
 
 function bindLongform() {
+  const STORAGE_KEY = 'voicetrack.longform.jobId';
+  const api = '/api/v1/jobs';
   const text = $('b-text');
   const file = $('b-file');
   const instruction = $('b-inst');
@@ -40,6 +42,7 @@ function bindLongform() {
   const player = $('b-player');
   const playAll = $('b-play');
   const wave = $('b-wav');
+  const mp3 = $('b-mp3');
   const subtitles = $('b-srt');
   const polish = $('b-polish');
   const srtMax = $('b-srt-max');
@@ -51,34 +54,74 @@ function bindLongform() {
   let pieces = [];
   let rows = [];
   let job = null;
-  let active = false;
+  let jobPieces = [];
+  let jobKey = '';
+  let submitting = false;
   let importing = false;
+  let pollTimer = null;
   const { clear: clearPlayer, listen } = generatedAudio(player);
   let name = 'breeze-长文配音';
+
+  const isBusy = () => Boolean(job && (job.state === 'queued' || job.state === 'running'));
 
   function inputs() {
     return { text: text.value, instruction: instruction.value.trim(), voiceId: voice.value, pauseMs: Number(gap.value) };
   }
 
+  function settingsKey() {
+    return JSON.stringify(inputs());
+  }
+
+  function sameSettings() {
+    return Boolean(job) && jobKey === settingsKey();
+  }
+
   function canResume() {
-    return job && job.completed.length < job.pieces.length && job.name === name && job.key === JSON.stringify(inputs());
+    return sameSettings() && ['canceled', 'failed', 'interrupted'].includes(job.state);
+  }
+
+  async function req(route, options) {
+    const response = await fetch(route, options);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || '请求失败。');
+    }
+    return response;
+  }
+
+  function partialUrl(ext) {
+    const params = new URLSearchParams();
+    if (polish?.checked) params.set('polish', '1');
+    const maxChars = Number(srtMax?.value || 0);
+    if (ext === 'srt' && maxChars > 0) params.set('maxChars', String(maxChars));
+    const query = params.toString();
+    return api + '/' + job.id + '/partial/chapter.' + ext + (query ? '?' + query : '');
   }
 
   function refresh() {
     try {
       pieces = BreezeLongform.splitScript(text.value);
-      $('b-plan').textContent = pieces.length ? '将分为 ' + pieces.length + ' 段' : '请导入 TXT 或输入脚本。';
+      $('b-plan').textContent = pieces.length ? '将分为 ' + pieces.length + ' 段（生成进度自动保存在本机）' : '请导入 TXT 或输入脚本。';
     } catch (error) {
       pieces = [];
       $('b-plan').textContent = error.message;
     }
-    go.disabled = active || importing || !pieces.length;
+    const running = isBusy() || submitting;
+    const controls = [text, file, instruction, voice, gap, copyInstruction];
+    controls.forEach(control => { control.disabled = running || importing; });
+    go.disabled = running || importing || !pieces.length || (sameSettings() && job.state === 'complete');
+    stop.disabled = submitting || !isBusy();
     saveDraft.disabled = importing || !pieces.length;
-    go.textContent = canResume() ? '继续生成' : job ? '重新生成' : '开始生成';
+    go.textContent = canResume() ? '继续生成' : sameSettings() ? '已生成' : job ? '重新生成' : '开始生成';
+
+    const hasAudio = sameSettings() && Boolean(job.hasPrefix);
+    wave.disabled = subtitles.disabled = playAll.disabled = !hasAudio;
+    if (mp3) mp3.disabled = !hasAudio;
   }
 
-  function makeRows() {
-    rows = job.pieces.map((piece, index) => {
+  function makeRows(segmentTexts) {
+    jobPieces = segmentTexts.slice();
+    rows = jobPieces.map((piece, index) => {
       const row = document.createElement('li');
       const line = document.createElement('span');
       line.className = 'longform-line';
@@ -86,28 +129,170 @@ function bindLongform() {
       const note = document.createElement('span');
       note.className = 'longform-note';
       const preview = document.createElement('button');
+      preview.type = 'button';
       preview.className = 'btn btn-sm';
       preview.textContent = '试听';
       preview.setAttribute('aria-label', '试听第 ' + (index + 1) + ' 段');
-      preview.onclick = () => listen(BreezeLongform.wav([job.completed[index]], 0));
-      row.append(line, note, preview);
-      return { row, note, preview };
+      preview.onclick = async () => {
+        if (!job) return;
+        try {
+          const blob = await (await req(api + '/' + job.id + '/preview/' + index)).blob();
+          listen(blob);
+        } catch (error) { toast(error.message); }
+      };
+      const redo = document.createElement('button');
+      redo.type = 'button';
+      redo.className = 'btn btn-sm btn-ghost';
+      redo.textContent = '重录';
+      redo.setAttribute('aria-label', '重录第 ' + (index + 1) + ' 段');
+      redo.onclick = () => startOrUpdate(index);
+      row.append(line, note, preview, redo);
+      return { row, note, preview, redo };
     });
     list.replaceChildren(...rows.map(entry => entry.row));
   }
 
-  function showProgress(current, message) {
-    const n = job.completed.length;
-    progress.max = job.pieces.length;
-    progress.value = n;
-    status.textContent = message || '已完成 ' + n + ' / ' + job.pieces.length + ' 段' +
-      (current === null ? '' : '，正在生成第 ' + (current + 1) + ' 段');
-    rows.forEach(({ note, preview }, index) => {
-      preview.hidden = index >= n;
-      note.textContent = index < n ? fmtSec(job.completed[index].samples / BreezeLongform.sampleRate) :
-        index === current ? '生成中' : '待生成';
+  function showProgress(overrideMessage) {
+    if (!job) return;
+    const readySet = new Set(job.readySegments || []);
+    const total = jobPieces.length || job.total || 1;
+    const doneCount = readySet.size;
+    progress.max = total;
+    progress.value = doneCount;
+
+    let msg = overrideMessage;
+    if (!msg) {
+      if (job.state === 'running' && job.currentSegment) {
+        msg = '已完成 ' + doneCount + ' / ' + total + ' 段，正在生成第 ' + job.currentSegment + ' 段';
+      } else if (job.state === 'queued') {
+        msg = '排队等待推理中…（已完成 ' + doneCount + ' / ' + total + ' 段）';
+      } else if (job.state === 'complete') {
+        msg = '全部 ' + total + ' 段已生成并保存在本机，可随时试听或导出。';
+      } else if (job.state === 'canceled') {
+        msg = '已停止，已保留 ' + doneCount + ' 个完整片段。';
+      } else if (job.state === 'failed') {
+        msg = '生成失败：' + (job.error || '未知错误') + '（已保留 ' + doneCount + ' 个完整片段）';
+      } else {
+        msg = '已完成 ' + doneCount + ' / ' + total + ' 段，点击「继续生成」接着处理。';
+      }
+    }
+    status.textContent = msg;
+
+    const currentIdx = job.state === 'running' && job.currentSegment ? job.currentSegment - 1 : -1;
+    const busyNow = isBusy() || submitting;
+    rows.forEach(({ note, preview, redo }, index) => {
+      const done = readySet.has(index);
+      preview.hidden = !done;
+      redo.hidden = !done || busyNow || !sameSettings();
+      note.textContent = done ? '已完成' : index === currentIdx ? '生成中' : '待生成';
     });
-    wave.disabled = subtitles.disabled = playAll.disabled = n === 0;
+  }
+
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (isBusy()) {
+      const id = job.id;
+      pollTimer = setTimeout(() => poll(id), 750);
+    }
+  }
+
+  async function poll(id) {
+    try {
+      const next = await (await req(api + '/' + id)).json();
+      if (!job || job.id !== id || submitting) return;
+      job = next;
+      if (!isBusy()) setStatus('ok', '就绪');
+      refresh();
+      showProgress();
+    } catch (error) {
+      if (!job || job.id !== id || submitting) return;
+      showProgress('暂时无法读取进度：' + error.message);
+    }
+    schedulePoll();
+  }
+
+  async function startOrUpdate(redoSegment = null) {
+    if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
+    if (importing || submitting || isBusy() || !pieces.length) return;
+    const settings = inputs();
+    const spec = {
+      title: name,
+      source: settings.text,
+      mode: 'novel',
+      pauseMs: settings.pauseMs,
+      includeSpeakers: false,
+      roles: [{ id: 'narrator', name: '旁白', voiceId: settings.voiceId, instruction: settings.instruction }],
+      segments: pieces.map(line => ({ speakerId: 'narrator', text: line }))
+    };
+
+    const resuming = redoSegment === null && canResume();
+    const revising = Boolean(job) && (redoSegment !== null || sameSettings());
+    const route = resuming ? (api + '/' + job.id + '/resume')
+      : revising ? (api + '/' + job.id)
+      : api;
+    const method = revising && !resuming ? 'PATCH' : 'POST';
+    const headers = { 'Content-Type': 'application/json' };
+    if (!revising && !resuming) headers['Idempotency-Key'] = crypto.randomUUID();
+
+    submitting = true;
+    clearPlayer();
+    resetPlayback();
+    $('b-result').hidden = false;
+    if (!revising && !resuming) makeRows(pieces);
+    refresh();
+    setStatus('busy', '正在生成长文');
+
+    let errMsg;
+    try {
+      const res = await req(route, {
+        method,
+        headers,
+        body: resuming ? undefined : JSON.stringify(redoSegment === null ? spec : { ...spec, redoSegment })
+      });
+      job = await res.json();
+      jobKey = settingsKey();
+      if (jobPieces.length !== pieces.length) makeRows(pieces);
+      try { localStorage.setItem(STORAGE_KEY, job.id); } catch (e) {}
+    } catch (error) {
+      errMsg = error.message;
+      setStatus('ok', '就绪');
+    } finally {
+      submitting = false;
+      refresh();
+      showProgress(errMsg);
+      schedulePoll();
+    }
+  }
+
+  async function restoreLastJob() {
+    let lastId = '';
+    try { lastId = localStorage.getItem(STORAGE_KEY) || ''; } catch (e) {}
+    if (!lastId) return;
+    try {
+      const res = await fetch(api + '/' + lastId + '/project');
+      if (!res.ok) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        return;
+      }
+      const { chapter: spec, editor: meta, job: record } = await res.json();
+      if (!spec || spec.roles?.length !== 1 || spec.roles[0]?.id !== 'narrator') return;
+      if (text.value.trim()) return; // Don't overwrite if user already typed.
+      const role = spec.roles[0];
+      text.value = meta?.source || spec.segments.map(s => s.text).join('\n');
+      instruction.value = role.instruction || '';
+      gap.value = String(spec.pauseMs ?? 500);
+      if (role.voiceId && Array.from(voice.options).some(o => o.value === role.voiceId)) {
+        voice.value = role.voiceId;
+      }
+      name = meta?.title || record.title || 'breeze-长文配音';
+      job = record;
+      jobKey = settingsKey();
+      makeRows(spec.segments.map(s => s.text));
+      $('b-result').hidden = false;
+      refresh();
+      showProgress();
+      schedulePoll();
+    } catch (e) { /* Ignore offline/missing history on initial boot. */ }
   }
 
   text.addEventListener('input', refresh);
@@ -167,71 +352,44 @@ function bindLongform() {
     }
   };
 
-  function exportTimeline() {
-    if (polish && polish.checked) {
-      return BreezeLongform.processTimeline(job.completed, job.gapSamples, {
-        trimSilence: true, normalize: true, fadeMs: 8
-      });
+  stop.onclick = async () => {
+    if (!job || !isBusy() || submitting) return;
+    clearTimeout(pollTimer);
+    submitting = true;
+    refresh();
+    try {
+      job = await (await req(api + '/' + job.id + '/cancel', { method: 'POST' })).json();
+      setStatus('ok', '就绪');
+    } catch (error) { toast(error.message); }
+    finally {
+      submitting = false;
+      refresh();
+      showProgress();
+      schedulePoll();
     }
-    return { completed: job.completed, gapSamples: job.gapSamples };
+  };
+
+  async function downloadOutput(ext) {
+    if (!job) return;
+    const safeName = (name || 'breeze-长文配音').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'breeze-长文配音';
+    try {
+      const blob = await (await req(partialUrl(ext))).blob();
+      downloadBlob(blob, safeName + '.' + ext);
+    } catch (error) { toast(error.message); }
   }
 
-  stop.onclick = () => { if (active) stopStream(); };
-  playAll.onclick = () => {
-    const out = exportTimeline();
-    listen(BreezeLongform.wav(out.completed, out.gapSamples));
-  };
-  wave.onclick = () => {
-    const out = exportTimeline();
-    downloadBlob(BreezeLongform.wav(out.completed, out.gapSamples), job.name + '.wav');
-  };
-  subtitles.onclick = () => {
-    const out = exportTimeline();
-    const maxLineChars = Number(srtMax?.value || 0);
-    downloadBlob(new Blob([BreezeLongform.srt(out.completed, { maxLineChars })], { type: 'text/plain;charset=utf-8' }), job.name + '.srt');
-  };
-
-  go.onclick = async () => {
-    if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
-    if (importing || !pieces.length) return;
-    const settings = inputs();
-    if (!canResume()) {
-      clearPlayer();
-      job = BreezeLongform.createJob(pieces, settings.pauseMs);
-      job.key = JSON.stringify(settings);
-      job.name = name;
-      makeRows();
-    }
-    const controller = new AbortController();
-    state.abort = controller;
-    active = true;
-    const controls = [text, file, instruction, voice, gap, copyInstruction];
-    controls.forEach(control => { control.disabled = true; });
-    stop.disabled = false;
-    $('b-result').hidden = false;
-    refresh();
-    resetPlayback();
-    setStatus('busy', '正在生成长文');
-    let message;
+  playAll.onclick = async () => {
+    if (!job) return;
     try {
-      await BreezeLongform.runJob(job, (piece, signal) => fetch('/api/speech', {
-        method: 'POST', body: buildSpeechForm(piece, settings.instruction, settings.voiceId, null, ''), signal
-      }), controller.signal, index => showProgress(index));
-      message = '全部 ' + job.completed.length + ' 段已生成，共 ' + fmtSec(job.samples / BreezeLongform.sampleRate) + '。';
-    } catch (error) {
-      const n = job.completed.length;
-      message = controller.signal.aborted ? '已停止。' : '第 ' + (n + 1) + ' 段生成失败：' + error.message;
-      message += ' 已保留 ' + n + ' 个完整片段。';
-    } finally {
-      active = false;
-      state.abort = null;
-      controls.forEach(control => { control.disabled = false; });
-      stop.disabled = true;
-      setStatus('ok', '就绪');
-      refresh();
-      showProgress(null, message);
-    }
+      const blob = await (await req(partialUrl('wav'))).blob();
+      listen(blob);
+    } catch (error) { toast(error.message); }
   };
+  wave.onclick = () => downloadOutput('wav');
+  if (mp3) mp3.onclick = () => downloadOutput('mp3');
+  subtitles.onclick = () => downloadOutput('srt');
+  go.onclick = () => startOrUpdate(null);
 
   refresh();
+  return restoreLastJob;
 }

@@ -821,7 +821,7 @@ function boot() {
     $('boot').hidden = true;
     $('app').hidden = false;
     setStatus('ok', '就绪');
-    loadVoices();
+    loadVoices().then(function () { if (restoreLastLongform) restoreLastLongform(); });
     startBackendWatch();
     var h = (location.hash || '').replace('#', '');
     switchTab(Object.hasOwn(PAGES, h) ? h : 'chapter');
@@ -838,7 +838,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b
   b.onclick = function () { switchTab(b.dataset.tab); };
 });
 $('lib-refresh').onclick = function () { loadVoices().then(function () { toast('已刷新'); }); };
-bindDesign(); bindClone(); bindDirect(); bindConvert(); bindLongform();
+bindDesign(); bindClone(); bindDirect(); bindConvert();
+const restoreLastLongform = bindLongform();
 const refreshChapterHistory = bindChapter();
 bindModel();
 boot();

@@ -222,13 +222,24 @@ const BreezeLongform = (() => {
     const processed = [];
     let samples = 0;
     const hasTurnGap = Number.isInteger(options.turnGapSamples) && options.turnGapSamples >= 0;
+    const smartPacing = Boolean(options.smartPacing);
     for (let i = 0; i < completed.length; i++) {
       const prev = i > 0 ? completed[i - 1] : null;
       const clip = processClip(completed[i], options);
       let gapBefore = 0;
       if (i > 0) {
-        const speakerChanged = hasTurnGap && prev.speakerId && clip.speakerId && prev.speakerId !== clip.speakerId;
-        gapBefore = speakerChanged ? options.turnGapSamples : gapSamples;
+        const speakerChanged = Boolean(prev.speakerId && clip.speakerId && prev.speakerId !== clip.speakerId);
+        if (hasTurnGap && speakerChanged) {
+          gapBefore = options.turnGapSamples;
+        } else if (smartPacing && gapSamples > 0 && speakerChanged) {
+          // Narration lead-in ending with a colon ("林夏追问道：") flows tightly into dialogue.
+          const isCueLeadIn = /[:：]\s*$/.test(String(prev.text || ''));
+          gapBefore = isCueLeadIn
+            ? Math.min(gapSamples, Math.round(sampleRate * 0.2))
+            : Math.min(Math.round(sampleRate * 1.2), Math.round(gapSamples * 1.15));
+        } else {
+          gapBefore = gapSamples;
+        }
       }
       const start = samples + gapBefore;
       processed.push({ ...clip, start, gapBefore });

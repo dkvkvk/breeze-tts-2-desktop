@@ -141,8 +141,11 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       return;
     }
     const bytes = await jobs.artifact(id, name, options);
+    const contentType = name === 'chapter.wav' ? 'audio/wav'
+      : name === 'chapter.mp3' ? 'audio/mpeg'
+      : 'text/plain; charset=utf-8';
     res.writeHead(200, {
-      'Content-Type': name === 'chapter.wav' ? 'audio/wav' : 'text/plain; charset=utf-8',
+      'Content-Type': contentType,
       'Content-Disposition': 'attachment; filename="' + name + '"',
       'Content-Length': bytes.byteLength,
       'Cache-Control': 'no-store'
@@ -197,7 +200,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         init();
         return json(res, jobs.list());
       }
-      const route = pathname.match(/^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|resume|artifacts|project|partial|preview)(?:\/([^/]+))?)?$/);
+      const route = pathname.match(/^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|resume|artifacts|project|partial|preview|stems)(?:\/([^/]+))?)?$/);
       if (route) {
         init();
         const [, id, action, filename] = route;
@@ -225,6 +228,24 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
               polish: url.searchParams.get('polish') === '1',
               maxLineChars
             });
+          }
+          if (action === 'stems' && !filename) {
+            const rawMax = Number(url.searchParams.get('maxChars') || 0);
+            const maxLineChars = Number.isInteger(rawMax) && rawMax >= 6 && rawMax <= 100 ? rawMax : 0;
+            const audioTool = require(path.resolve(uiDir, 'audio.js'));
+            const zipBytes = await jobs.stems(id, {
+              speakers: url.searchParams.get('speakers') === '1',
+              polish: url.searchParams.get('polish') === '1',
+              maxLineChars,
+              buildZip: audioTool.buildZip
+            });
+            res.writeHead(200, {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': 'attachment; filename="chapter-stems.zip"',
+              'Content-Length': zipBytes.byteLength,
+              'Cache-Control': 'no-store'
+            });
+            return res.end(zipBytes);
           }
         }
         if (action === 'cancel' && method === 'POST' && !filename) return json(res, jobs.cancel(id));

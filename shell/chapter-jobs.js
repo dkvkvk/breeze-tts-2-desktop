@@ -5,10 +5,12 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { readFile, stat: statFile } = require('node:fs/promises');
+const { encodeMp3FromTimeline, buildStemsZip } = require('./audio-export');
 
 const idPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const statuses = new Set(['draft', 'queued', 'running', 'complete', 'canceled', 'failed', 'interrupted']);
 const artifactNames = ['chapter.wav', 'chapter.srt'];
+const exportableNames = ['chapter.wav', 'chapter.srt', 'chapter.mp3'];
 const busy = job => job.state === 'queued' || job.state === 'running';
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -338,8 +340,8 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
   async function artifact(id, name, { partial = false, speakers, segment, polish = false, maxLineChars = 0 } = {}) {
     const job = get(id);
     const unavailable = () => new JobError(404, 'artifact_not_found', '该任务的产物尚不可用。');
-    if (!artifactNames.includes(name) || job.state === 'draft') throw unavailable();
-    if (!partial && segment === undefined && speakers === undefined && !polish && !maxLineChars) {
+    if (!exportableNames.includes(name) || job.state === 'draft') throw unavailable();
+    if (name !== 'chapter.mp3' && !partial && segment === undefined && speakers === undefined && !polish && !maxLineChars) {
       if (job.state !== 'complete') throw unavailable();
       return readFile(path.join(folder(job.id), name));
     }
@@ -350,8 +352,21 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     const gap = segment === undefined ? job.chapter.pauseMs : 0;
     const time = chapter.timeline(pieces, clips, gap, speakers ?? job.includeSpeakers, { polish });
     if (!time.completed.length) throw unavailable();
-    return name === 'chapter.srt' ? Buffer.from(audio.srt(time.completed, { maxLineChars })) :
-      Buffer.from(await audio.wav(time.completed, time.gapSamples).arrayBuffer());
+    if (name === 'chapter.srt') return Buffer.from(audio.srt(time.completed, { maxLineChars }));
+    if (name === 'chapter.mp3') return encodeMp3FromTimeline(time.completed, time.gapSamples, audio.sampleRate);
+    return Buffer.from(await audio.wav(time.completed, time.gapSamples).arrayBuffer());
+  }
+
+  async function stems(id, { speakers, polish = false, maxLineChars = 0, buildZip } = {}) {
+    const job = get(id);
+    const unavailable = () => new JobError(404, 'artifact_not_found', '该任务的产物尚不可用。');
+    if (job.state === 'draft') throw unavailable();
+    const pieces = chapter.prepare(job.chapter);
+    const clips = loadParts(job, pieces);
+    const time = chapter.timeline(pieces, clips, job.chapter.pauseMs, speakers ?? job.includeSpeakers, { polish });
+    if (!time.completed.length) throw unavailable();
+    const srtText = audio.srt(time.completed, { maxLineChars });
+    return buildStemsZip(time.completed, time.samples, srtText, audio.wavHeader, buildZip);
   }
 
   async function artifactFile(id, name, options = {}) {
@@ -383,7 +398,7 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
   }
 
   return {
-    create, cancel, resume, revise, remove, status: id => describe(get(id)), artifact, artifactFile, project,
+    create, cancel, resume, revise, remove, status: id => describe(get(id)), artifact, artifactFile, stems, project,
     isBusy: () => [...jobs.values()].some(busy),
     list: () => [...jobs.values()].map(job => describe(job, false))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
