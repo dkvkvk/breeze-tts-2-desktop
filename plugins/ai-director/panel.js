@@ -344,11 +344,18 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   function renderShots() {
     shotsEl.replaceChildren();
     if (!storyboard) return;
+    const total = storyboard.shots.length;
     const doneCount = storyboard.shots.filter((_, i) => shotClips[i] && shotClips[i].clip).length;
+    const failedCount = storyboard.shots.filter((_, i) => shotClips[i] && shotClips[i].error).length;
+    const remainCount = total - doneCount;
     boardTitle.textContent = storyboard.title;
-    boardMeta.textContent = storyboard.cast.length + ' 角色 · ' + doneCount + '/' + storyboard.shots.length + ' 镜完成';
-    resumeBtn.hidden = !(doneCount > 0 && doneCount < storyboard.shots.length);
-    toggleAllBtn.textContent = expandedSet.size >= storyboard.shots.length ? '全部收起' : '全部展开';
+    boardMeta.textContent = storyboard.cast.length + ' 角色 · ' + doneCount + '/' + total + ' 镜完成' +
+      (failedCount ? (' · ' + failedCount + ' 镜失败') : '');
+    resumeBtn.hidden = !((doneCount > 0 || failedCount > 0) && remainCount > 0);
+    resumeBtn.textContent = doneCount === 0 && failedCount > 0
+      ? ('重试失败（' + failedCount + '）')
+      : ('继续未完成（剩 ' + remainCount + ' 镜）');
+    toggleAllBtn.textContent = expandedSet.size >= total ? '全部收起' : '全部展开';
 
     storyboard.shots.forEach((shot, idx) => {
       const info = shotClips[idx];
@@ -381,6 +388,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       const st = document.createElement('span');
       st.className = 'aid-shot-state' + (info && info.clip ? ' is-done' : (info && info.error ? ' is-err' : ''));
       st.textContent = info && info.clip ? fmtSec(info.durSec) : (info && info.error ? '失败' : '待生成');
+      if (info && info.error) st.title = info.error;
 
       const playBtn = document.createElement('button');
       playBtn.type = 'button';
@@ -472,6 +480,12 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         };
 
         foot.append(cfgLbl, cfgIn, pLbl, pauseIn, rerunBtn, delBtn);
+        if (info && info.error) {
+          const errLine = document.createElement('div');
+          errLine.className = 'aid-status is-err';
+          errLine.textContent = '失败原因：' + info.error;
+          detail.append(errLine);
+        }
         detail.append(g, ta, foot);
       }
 
@@ -519,7 +533,18 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       { cfgScale: shot.cfgScale || 1.6, seed: 42 + idx }
     );
     const res = await fetch(api.speechUrl, { method: 'POST', body: form, signal });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) {
+      const rawErr = await res.text().catch(() => '');
+      let msg = 'HTTP ' + res.status;
+      if (res.status === 409) msg = '推理引擎正忙（409），请稍候或先停止其他页面的合成';
+      else if (rawErr) {
+        try { const j = JSON.parse(rawErr); msg = j.error || j.detail || msg; }
+        catch { msg += '：' + rawErr.slice(0, 100); }
+      }
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
     const clip = await api.longform.readPcm(res, api.longform.sampleRate * 35, signal);
     const singleBlob = api.longform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
     if (!role.voiceId && autoLockEl.checked && !sessionLockedVoices.has(role.name) && clip.samples >= api.longform.sampleRate * 1.5) {
@@ -536,6 +561,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
 
   async function synthesizeShotWithRetry(idx, signal, maxRetries = 1) {
     let lastErr;
+    let busyWaits = 0;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
         await synthesizeShotCore(idx, signal);
@@ -543,7 +569,15 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       } catch (e) {
         if (e && e.name === 'AbortError') throw e;
         lastErr = e;
-        if (attempt < maxRetries) await new Promise(r => setTimeout(r, 400));
+        if (e && e.status === 409 && busyWaits < 4) {
+          busyWaits++;
+          attempt--;
+          const waitMs = busyWaits * 1500;
+          setStatus('推理引擎正忙，' + (waitMs / 1000).toFixed(1) + ' 秒后自动重试镜头 #' + (idx + 1) + '…', false);
+          await new Promise(r => setTimeout(r, waitMs));
+          continue;
+        }
+        if (attempt < maxRetries) await new Promise(r => setTimeout(r, 600));
       }
     }
     shotClips[idx] = { clip: null, blobUrl: '', durSec: 0, error: lastErr.message };
@@ -641,6 +675,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     progWrap.hidden = false;
     setStage('synth', '准备合成…');
     let failed = 0;
+    let lastFailReason = '';
 
     try {
       const total = storyboard.shots.length;
@@ -657,14 +692,15 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
           failed++;
+          lastFailReason = e.message || String(e);
         }
         renderShots();
         rebuildFinalMix();
       }
       progFill.style.width = '100%';
-      setStage('export', failed ? ('完成（' + failed + ' 镜失败可续跑）') : '全篇已完成');
+      setStage('export', failed ? ('完成（' + failed + ' 镜失败可重试）') : '全篇已完成');
       setStatus(failed
-        ? ('合成结束，有 ' + failed + ' 镜失败，可点「继续未完成」单独补录。')
+        ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
         : '全篇自动合成完成！上方播放器可直接试听并导出 WAV / SRT。', Boolean(failed));
       if (!failed) api.toast('全篇自动配音完成');
     } catch (e) {
