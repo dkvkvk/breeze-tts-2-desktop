@@ -98,6 +98,103 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     } catch (e) { api.toast(e.message); }
   };
 
+  // 在线 / 本机可用模型扫描
+  const scanBtn = q('#aid-scan-models');
+  const modelDrawer = q('#aid-model-drawer');
+  const modelFilter = q('#aid-model-filter');
+  const modelFreeChk = q('#aid-model-free');
+  const modelCountEl = q('#aid-model-count');
+  const modelListEl = q('#aid-model-list');
+  let scannedModels = [];
+
+  function fmtCtx(n) {
+    if (!n) return '';
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1000) return Math.round(n / 1000) + 'K';
+    return String(n);
+  }
+
+  function renderScannedModels() {
+    const kw = (modelFilter.value || '').trim().toLowerCase();
+    const onlyFree = modelFreeChk.checked;
+    const filtered = scannedModels.filter(m => {
+      if (onlyFree && !m.isFree) return false;
+      if (kw && !m.id.toLowerCase().includes(kw) && !m.name.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+    const freeTotal = scannedModels.filter(m => m.isFree).length;
+    modelCountEl.textContent = '显示 ' + filtered.length + ' / 共 ' + scannedModels.length + '（免费 ' + freeTotal + '）';
+    modelListEl.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'aid-hint';
+      empty.style.padding = '8px';
+      empty.textContent = '没有匹配的模型，试试取消「仅看免费」或清空关键词。';
+      modelListEl.appendChild(empty);
+      return;
+    }
+    const cur = modelEl.value.trim();
+    for (const m of filtered.slice(0, 120)) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'aid-model-item' + (m.id === cur ? ' is-selected' : '');
+      const left = document.createElement('span');
+      left.className = 'aid-model-id';
+      left.textContent = m.id;
+      const right = document.createElement('span');
+      right.className = 'aid-model-tags';
+      if (m.isFree) {
+        const badge = document.createElement('span');
+        badge.className = 'aid-tag-free';
+        badge.textContent = '免费';
+        right.appendChild(badge);
+      }
+      const ctxStr = fmtCtx(m.contextLength);
+      if (ctxStr) {
+        const ctx = document.createElement('span');
+        ctx.className = 'aid-tag-ctx';
+        ctx.textContent = ctxStr;
+        right.appendChild(ctx);
+      }
+      item.append(left, right);
+      item.onclick = () => {
+        modelEl.value = m.id;
+        renderScannedModels();
+        setStatus('已选用模型：' + m.id + '（点「保存配置」可记住）', false);
+      };
+      modelListEl.appendChild(item);
+    }
+  }
+
+  scanBtn.onclick = async () => {
+    if (!urlEl.value.trim()) { api.toast('请先选择或填写 API 地址'); return; }
+    scanBtn.disabled = true;
+    scanBtn.textContent = '扫描中…';
+    try {
+      const res = await fetch(api.apiBase + '/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseURL: urlEl.value.trim(), apiKey: keyEl.value.trim() || undefined })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || '扫描失败');
+      scannedModels = data.models || [];
+      modelFreeChk.checked = Boolean(data.isOpenRouter && data.freeCount > 0);
+      modelDrawer.hidden = false;
+      renderScannedModels();
+      api.toast('扫描完成：发现 ' + data.total + ' 个模型' + (data.freeCount ? '（其中免费 ' + data.freeCount + ' 个）' : ''));
+    } catch (e) {
+      setStatus(e.message, true);
+      api.toast(e.message);
+    } finally {
+      scanBtn.disabled = false;
+      scanBtn.textContent = '扫描可用模型';
+    }
+  };
+  modelFilter.oninput = renderScannedModels;
+  modelFreeChk.onchange = renderScannedModels;
+  q('#aid-model-close').onclick = () => { modelDrawer.hidden = true; };
+
   q('#aid-load-sample').onclick = () => { articleEl.value = SAMPLE_ARTICLE; };
   stopBtn.onclick = () => { if (abortCtrl) abortCtrl.abort(); };
 

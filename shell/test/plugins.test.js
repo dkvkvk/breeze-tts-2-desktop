@@ -239,6 +239,16 @@ test('ai-director plugin handles config persistence, local heuristic storyboard,
   // Mock OpenAI-compatible LLM server
   let receivedAuth = '';
   const mockLlm = http.createServer(async (req, res) => {
+    if (req.url === '/v1/models' && req.method === 'GET') {
+      receivedAuth = req.headers.authorization || '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({
+        data: [
+          { id: 'paid/model-a', created: 200, context_length: 128000, pricing: { prompt: '0.001', completion: '0.002' } },
+          { id: 'vendor/new-free:free', created: 300, context_length: 262144, pricing: { prompt: '0', completion: '0' } }
+        ]
+      }));
+    }
     if (req.url !== '/v1/chat/completions') { res.writeHead(404); return res.end(); }
     receivedAuth = req.headers.authorization || '';
     const payload = {
@@ -303,6 +313,17 @@ test('ai-director plugin handles config persistence, local heuristic storyboard,
   assert.equal(cfgGet.baseURL, llmUrl);
   assert.equal(cfgGet.hasKey, true);
   assert.equal('apiKey' in cfgGet, false);
+
+  // Scan models endpoint sorts free models first and forwards saved Bearer key
+  const scanRes = await (await fetch(base + '/plugins/ai-director/api/models', {
+    method: 'POST', headers: auth, body: JSON.stringify({})
+  })).json();
+  assert.equal(receivedAuth, 'Bearer sk-test-secret');
+  assert.equal(scanRes.ok, true);
+  assert.equal(scanRes.total, 2);
+  assert.equal(scanRes.freeCount, 1);
+  assert.equal(scanRes.models[0].id, 'vendor/new-free:free');
+  assert.equal(scanRes.models[0].isFree, true);
 
   // Local heuristic mode
   const localSb = await (await fetch(base + '/plugins/ai-director/api/storyboard', {

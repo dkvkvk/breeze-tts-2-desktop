@@ -254,6 +254,82 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
   return normalizeStoryboard(extractJsonObject(content), voices);
 }
 
+async function scanModels({ baseURL, apiKey, fetcher = fetch, signal }) {
+  const cleanBase = sanitizeBaseUrl(baseURL);
+  const headers = {
+    'Accept': 'application/json',
+    'HTTP-Referer': 'https://github.com/dkvkvk/breeze-tts-2-desktop',
+    'X-Title': 'VoiceTrack Studio'
+  };
+  if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+
+  let rawList = [];
+  let res;
+  try {
+    res = await fetcher(cleanBase + '/models', {
+      method: 'GET',
+      headers,
+      signal: signal || AbortSignal.timeout(15000)
+    });
+  } catch (firstErr) {
+    if (firstErr && firstErr.name === 'AbortError') throw firstErr;
+    res = await fetcher(cleanBase + '/models', {
+      method: 'GET',
+      headers,
+      signal: signal || AbortSignal.timeout(15000)
+    });
+  }
+
+  if (res.ok) {
+    const data = await res.json();
+    rawList = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+  } else if (/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(cleanBase)) {
+    // Fallback to Ollama native /api/tags
+    const rootOrigin = new URL(cleanBase).origin;
+    const alt = await fetcher(rootOrigin + '/api/tags', { signal: signal || AbortSignal.timeout(10000) });
+    if (!alt.ok) throw new Error('扫描本机 Ollama 模型失败（HTTP ' + alt.status + '）');
+    const data = await alt.json();
+    rawList = (data?.models || []).map(m => ({ id: m.name || m.model, name: m.name || m.model, free: true, created: 0 }));
+  } else {
+    throw new Error('扫描模型列表失败（HTTP ' + res.status + '），请检查 API 地址或密钥');
+  }
+
+  const models = [];
+  const seen = new Set();
+  for (const item of rawList) {
+    const id = String(item?.id || item?.name || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const pricing = item?.pricing;
+    const zeroPrice = pricing && pricing.prompt !== undefined && pricing.completion !== undefined &&
+      Number(pricing.prompt) === 0 && Number(pricing.completion) === 0;
+    const isFree = Boolean(item?.free) || id.endsWith(':free') || id === 'openrouter/free' || zeroPrice;
+    const ctx = Number(item?.context_length || item?.top_provider?.context_length || 0) || 0;
+    const created = Number(item?.created || 0) || 0;
+    models.push({
+      id,
+      name: String(item?.name || id).trim().slice(0, 80),
+      isFree,
+      contextLength: ctx,
+      created
+    });
+  }
+
+  // Sort: free models first (if OpenRouter-like mixed list), then newest created descending, then id
+  models.sort((a, b) => {
+    if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
+    if (b.created !== a.created) return b.created - a.created;
+    return a.id.localeCompare(b.id);
+  });
+
+  return {
+    total: models.length,
+    freeCount: models.filter(m => m.isFree).length,
+    isOpenRouter: /^https:\/\/openrouter\.ai\b/i.test(cleanBase),
+    models
+  };
+}
+
 function readJsonBody(req, ctx) {
   if (ctx && typeof ctx.readBody === 'function') {
     return ctx.readBody(req).then(buf => JSON.parse(buf.toString('utf8') || '{}'));
@@ -309,11 +385,25 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
     normalizeStoryboard,
     heuristicStoryboard,
     callLlm,
+    scanModels,
     async handle(req, res, url, routePath) {
       const sub = typeof routePath === 'string' ? routePath : '';
       if (sub === '/config' && req.method === 'GET') {
         const cfg = readConfig();
         return sendJson(res, ctx, { ok: true, baseURL: cfg.baseURL, model: cfg.model, hasKey: Boolean(cfg.apiKey) });
+      }
+      if (sub === '/models' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, ctx);
+          const saved = readConfig();
+          const baseURL = body.baseURL ? sanitizeBaseUrl(body.baseURL) : saved.baseURL;
+          if (!baseURL) throw new Error('请先填写或选择一个 API 地址后再扫描模型。');
+          const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
+          const scanned = await scanModels({ baseURL, apiKey, fetcher: ctx.fetcher || fetch });
+          return sendJson(res, ctx, { ok: true, ...scanned });
+        } catch (e) {
+          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+        }
       }
       if (sub === '/config' && req.method === 'POST') {
         try {

@@ -29,7 +29,17 @@
       </div>
       <div class="aid-cfg-foot">
         <button type="button" class="btn btn-sm" id="aid-save-cfg">保存配置</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-scan-models">扫描可用模型</button>
         <span class="aid-hint">密钥仅保存在本机安装目录，不会上传；本机 Ollama 可留空。</span>
+      </div>
+      <div class="aid-model-drawer" id="aid-model-drawer" hidden>
+        <div class="aid-model-bar">
+          <input id="aid-model-filter" type="text" placeholder="搜索模型名（如 gemma / qwen / nemotron）…">
+          <label class="aid-chk"><input type="checkbox" id="aid-model-free"> 仅看免费</label>
+          <span class="aid-hint" id="aid-model-count"></span>
+          <button type="button" class="btn btn-sm btn-ghost" id="aid-model-close">收起</button>
+        </div>
+        <div class="aid-model-list" id="aid-model-list"></div>
       </div>
     </div>
   </details>
