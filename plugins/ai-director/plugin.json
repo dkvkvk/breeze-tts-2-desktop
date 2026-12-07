@@ -1,0 +1,16 @@
+{
+  "id": "ai-director",
+  "name": "AI 导演（自动分镜配音）",
+  "version": "1.0.0",
+  "category": "AI 自动化",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "AI 导演",
+  "tabDesc": "丢入文章，由 AI 自动拆解分镜、分配角色音色、编排每句语气/拟声与停顿，并一键全自动合成成品。",
+  "description": "接入任意 OpenAI 兼容大模型（DeepSeek / 通义千问 / Ollama / OpenAI），把原始文章自动编排为带语气、引导强度与停顿的分镜表，支持单镜试听与一键全自动成片导出。",
+  "entry": {
+    "html": "panel.html",
+    "js": "panel.js",
+    "css": "panel.css",
+    "server": "server.js"
+  }
+}

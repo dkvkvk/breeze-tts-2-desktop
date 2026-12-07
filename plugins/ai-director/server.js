@@ -1,0 +1,323 @@
+'use strict';
+/* AI 导演后端：配置管理 + OpenAI 兼容大模型自动分镜/角色/语气/停顿编排 + 离线规则演示分镜 */
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+const STYLE_GUIDES = {
+  audiobook: '有声书/广播剧风格：区分旁白与各个角色，保留故事画面感；情绪转折处适当加入 [叹气] 或 [笑] 拟声词（仅在自然处点缀），句间停顿 450–900ms。',
+  video: '短视频/纪录片解说风格：单人或双人解说，短句有力、信息密度高，用 scene 标注画面分镜，重点转折句放慢节奏并延长停顿至 700–1000ms。',
+  podcast: '双人播客对谈风格：拆分为「主播A」「嘉宾B」两位角色的自然聊天，口语化接话，适当加入 [笑] / [叹气] 增强真实对话感，停顿 350–650ms。',
+  listening: '英语听力素材风格：保留或改写为清晰自然的英语对话/独白（英音或美音），instruction 用英文描述考官口音与语速，cfgScale 保持 1.4–1.7，停顿 650–900ms。'
+};
+
+function sanitizeBaseUrl(value) {
+  let u;
+  try { u = new URL(typeof value === 'string' && value.length <= 2048 ? value.trim() : ''); }
+  catch { throw new Error('请填写有效的 API 基础地址（例如 https://api.deepseek.com/v1）。'); }
+  const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if ((u.protocol !== 'https:' && !(isLocal && u.protocol === 'http:')) || u.username || u.password || u.search || u.hash) {
+    throw new Error('在线接口必须使用 HTTPS，本机 Ollama/vLLM 可使用 HTTP。');
+  }
+  return u.href.replace(/\/+$/, '');
+}
+
+function extractJsonObject(raw) {
+  let text = String(raw || '').trim();
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  text = text.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+  try { return JSON.parse(text); } catch { /* Scan balanced braces below. */ }
+  let depth = 0, start = -1, inStr = false, esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try { return JSON.parse(text.slice(start, i + 1)); } catch { start = -1; }
+      }
+    }
+  }
+  throw new Error('模型未返回合法的 JSON 分镜结构');
+}
+
+function normalizeStoryboard(raw, availableVoices = []) {
+  const voiceIds = new Set(availableVoices.map(v => v.id));
+  const rawCast = Array.isArray(raw?.cast) ? raw.cast : [];
+  const rawShots = Array.isArray(raw?.shots) ? raw.shots : [];
+  if (!rawShots.length) throw new Error('分镜结果为空，请重试或换一个模型');
+
+  const castMap = new Map();
+  for (const c of rawCast.slice(0, 12)) {
+    const name = String(c?.name || c?.id || '').trim().slice(0, 32);
+    if (!name || castMap.has(name)) continue;
+    const vid = typeof c?.voiceId === 'string' && voiceIds.has(c.voiceId) ? c.voiceId : '';
+    const design = String(c?.voiceDesign || c?.description || '自然清晰的普通话人声，语速适中').trim().slice(0, 200);
+    castMap.set(name, { name, voiceId: vid, voiceDesign: design });
+  }
+
+  const shots = [];
+  for (const s of rawShots.slice(0, 120)) {
+    const text = String(s?.text || '').trim();
+    if (!text) continue;
+    const speaker = String(s?.speaker || '旁白').trim().slice(0, 32) || '旁白';
+    if (!castMap.has(speaker)) {
+      castMap.set(speaker, { name: speaker, voiceId: '', voiceDesign: '自然沉稳的旁白声线，吐字清晰' });
+    }
+    const cfgRaw = Number(s?.cfgScale);
+    const cfgScale = Number.isFinite(cfgRaw) ? Math.max(1.0, Math.min(3.0, Math.round(cfgRaw * 10) / 10)) : 1.6;
+    const pauseRaw = Number(s?.pauseMs);
+    const pauseMs = Number.isFinite(pauseRaw) ? Math.max(100, Math.min(3000, Math.round(pauseRaw))) : 550;
+    shots.push({
+      index: shots.length + 1,
+      scene: String(s?.scene || ('镜头 ' + (shots.length + 1))).trim().slice(0, 60),
+      speaker,
+      text: text.slice(0, 500),
+      instruction: String(s?.instruction || '').trim().slice(0, 200),
+      cfgScale,
+      pauseMs
+    });
+  }
+  if (!shots.length) throw new Error('未提取到有效台词镜头');
+  return {
+    title: String(raw?.title || 'AI 自动分镜项目').trim().slice(0, 80),
+    cast: [...castMap.values()],
+    shots
+  };
+}
+
+function heuristicStoryboard(article, style, voices = []) {
+  const lines = String(article || '')
+    .split(/\r?\n+/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  const shots = [];
+  const cast = new Map();
+  const firstVoice = voices[0]?.id || '';
+  const secondVoice = voices[1]?.id || '';
+
+  cast.set('旁白', { name: '旁白', voiceId: firstVoice, voiceDesign: '沉稳清澈的纪录片旁白声线，节奏从容' });
+
+  for (const line of lines) {
+    // Split long paragraphs into natural sentences
+    const parts = line.match(/[^。！？!?]+[。！？!?]?/g) || [line];
+    for (const rawPart of parts) {
+      const part = rawPart.trim();
+      if (!part) continue;
+      let speaker = '旁白';
+      let text = part;
+      let instruction = '语调平稳自然，娓娓道来';
+      let cfgScale = 1.5;
+      let pauseMs = 550;
+
+      const spkMatch = /^([^：:]{1,14})[：:]\s*(.+)$/.exec(part);
+      const quoteMatch = /^([^“"「]{1,12}?)(?:问|说|道|喊|笑|叹|低声道|冷笑|追问|回答)[^“"「]{0,6}[“"「](.+?)[”"」]/.exec(part);
+      if (spkMatch) {
+        speaker = spkMatch[1].trim();
+        text = spkMatch[2].trim();
+      } else if (quoteMatch) {
+        speaker = quoteMatch[1].trim();
+        text = quoteMatch[2].trim();
+      } else if (style === 'podcast') {
+        speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B';
+      }
+
+      if (!cast.has(speaker)) {
+        cast.set(speaker, {
+          name: speaker,
+          voiceId: cast.size === 1 ? secondVoice : '',
+          voiceDesign: speaker === '嘉宾B' ? '温和健谈的青年男声，自然播客感' : '清亮自然的青年人声，表达生动'
+        });
+      }
+      if (/[？?]/.test(text)) { instruction = '语气略带疑问与关切，尾音轻扬'; cfgScale = 1.8; pauseMs = 650; }
+      else if (/[！!]/.test(text)) { instruction = '情绪饱满有力，语速略快'; cfgScale = 2.0; pauseMs = 600; }
+      else if (/叹|遗憾|可惜|沉默|夜/.test(text)) { instruction = '放慢语速，声音略微低沉克制'; cfgScale = 1.9; pauseMs = 800; }
+
+      shots.push({
+        index: shots.length + 1,
+        scene: '分镜 ' + (shots.length + 1),
+        speaker,
+        text,
+        instruction,
+        cfgScale,
+        pauseMs
+      });
+    }
+  }
+  return normalizeStoryboard({ title: '本地规则快速分镜', cast: [...cast.values()], shots }, voices);
+}
+
+async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher = fetch, signal }) {
+  const styleDesc = STYLE_GUIDES[style] || STYLE_GUIDES.audiobook;
+  const voiceSummary = voices.slice(0, 12).map(v => ({
+    id: v.id,
+    name: v.displayName || v.id,
+    desc: v.description || ''
+  }));
+  const system = [
+    '你是专业的有声内容总导演与配音统筹，负责将用户文章拆分为可直接用于 Breeze TTS 2 语音合成的精细分镜表。',
+    '制作风格要求：' + styleDesc,
+    '严格只输出一个 JSON 对象，不要包含解释性文字。JSON 结构：',
+    '{"title":"短标题","cast":[{"name":"角色名","voiceId":"若匹配已有音色则填其id否则留空","voiceDesign":"给TTS模型的音色外貌与声线描述"}],"shots":[{"scene":"简短画面/情绪分镜标签","speaker":"对应cast中的name","text":"适合朗读的台词(必要时可自然嵌入[叹气]或[笑])","instruction":"本句具体表演语气、情绪、语速指导","cfgScale":1.6,"pauseMs":600}]}',
+    '规则：',
+    '1. 每条 shot.text 建议 15~90 个中文字（或 1~2 句完整英文），避免过长导致语调平淡。',
+    '2. 若有情绪叹息或轻笑，可在台词中自然加入 [叹气] / [笑]（英文用 (sigh) / (laugh)）并将该句 cfgScale 设为 2.1~2.3；普通叙述句 cfgScale 为 1.3~1.7。',
+    '3. pauseMs 根据情绪转折在 300~1200 之间动态编排（激烈接话 300ms，章节悬念 900ms）。',
+    '4. 已有音色库列表：' + JSON.stringify(voiceSummary)
+  ].join('\n');
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+  const res = await fetcher(sanitizeBaseUrl(baseURL) + '/chat/completions', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      temperature: 0.4,
+      max_tokens: 8192,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: '请为以下文章生成完整分镜与配音表演脚本：\n\n' + article }
+      ]
+    }),
+    signal: signal || AbortSignal.timeout(120000)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error('AI 接口返回 HTTP ' + res.status + (errText ? '：' + errText.slice(0, 120) : ''));
+  }
+  const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
+  const raw = await res.text();
+  let content = '';
+  if (ct.includes('text/event-stream') || raw.trimStart().startsWith('data:')) {
+    for (const line of raw.split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t.startsWith('data:')) continue;
+      const payload = t.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const obj = JSON.parse(payload);
+        const delta = obj?.choices?.[0]?.delta?.content ?? obj?.choices?.[0]?.message?.content;
+        if (typeof delta === 'string') content += delta;
+      } catch { /* Ignore non-JSON SSE lines. */ }
+    }
+  } else {
+    const parsed = JSON.parse(raw);
+    content = parsed?.choices?.[0]?.message?.content || parsed?.choices?.[0]?.text || '';
+  }
+  return normalizeStoryboard(extractJsonObject(content), voices);
+}
+
+function readJsonBody(req, ctx) {
+  if (ctx && typeof ctx.readBody === 'function') {
+    return ctx.readBody(req).then(buf => JSON.parse(buf.toString('utf8') || '{}'));
+  }
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch { reject(new Error('JSON 请求体格式无效')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, ctx, body, status = 200) {
+  if (ctx && typeof ctx.json === 'function') return ctx.json(res, body, status);
+  const buf = Buffer.from(JSON.stringify(body), 'utf8');
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length });
+  res.end(buf);
+}
+
+module.exports = function createAiDirectorHandler(ctx = {}) {
+  const cfgDir = path.join(ctx.dataRoot || process.cwd(), 'plugins', 'ai-director');
+  const cfgFile = path.join(cfgDir, 'config.json');
+
+  function readConfig() {
+    try {
+      const data = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+      return {
+        baseURL: typeof data.baseURL === 'string' ? data.baseURL : '',
+        model: typeof data.model === 'string' ? data.model : '',
+        apiKey: typeof data.apiKey === 'string' ? data.apiKey : ''
+      };
+    } catch {
+      return { baseURL: '', model: '', apiKey: '' };
+    }
+  }
+
+  function writeConfig(next) {
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const tmp = cfgFile + '.' + randomUUID() + '.tmp';
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+      fs.renameSync(tmp, cfgFile);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+
+  return {
+    extractJsonObject,
+    normalizeStoryboard,
+    heuristicStoryboard,
+    callLlm,
+    async handle(req, res, url, routePath) {
+      const sub = typeof routePath === 'string' ? routePath : '';
+      if (sub === '/config' && req.method === 'GET') {
+        const cfg = readConfig();
+        return sendJson(res, ctx, { ok: true, baseURL: cfg.baseURL, model: cfg.model, hasKey: Boolean(cfg.apiKey) });
+      }
+      if (sub === '/config' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, ctx);
+          const baseURL = sanitizeBaseUrl(body.baseURL);
+          const model = String(body.model || '').trim();
+          if (!model || model.length > 160) throw new Error('请填写模型名称（如 deepseek-chat / qwen-plus / qwen3:8b）。');
+          const prev = readConfig();
+          const apiKey = body.clearKey ? '' : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : prev.apiKey);
+          writeConfig({ baseURL, model, apiKey });
+          return sendJson(res, ctx, { ok: true, baseURL, model, hasKey: Boolean(apiKey) });
+        } catch (e) {
+          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+        }
+      }
+      if (sub === '/storyboard' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, ctx);
+          const article = String(body.article || '').trim();
+          if (!article) throw new Error('请先输入或粘贴文章正文。');
+          const style = typeof body.style === 'string' ? body.style : 'audiobook';
+          const voices = Array.isArray(body.voices) ? body.voices : [];
+          if (body.mode === 'local') {
+            const sb = heuristicStoryboard(article, style, voices);
+            return sendJson(res, ctx, { ok: true, mode: 'local', storyboard: sb });
+          }
+          const saved = readConfig();
+          const baseURL = body.baseURL ? sanitizeBaseUrl(body.baseURL) : saved.baseURL;
+          const model = String(body.model || saved.model || '').trim();
+          const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
+          if (!baseURL || !model) {
+            throw new Error('尚未配置 AI 大模型，请先在上方填写 API 地址与模型名，或点击「本地规则快速分镜」先体验流程。');
+          }
+          const sb = await callLlm({
+            baseURL, apiKey, model, article, style, voices,
+            fetcher: ctx.fetcher || fetch
+          });
+          return sendJson(res, ctx, { ok: true, mode: 'llm', storyboard: sb });
+        } catch (e) {
+          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+        }
+      }
+      return false;
+    }
+  };
+};

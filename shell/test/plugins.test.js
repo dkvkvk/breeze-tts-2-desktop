@@ -19,6 +19,7 @@ test('plugins/registry.json lists valid manifests and exact SHA-256 checksums fo
   assert.ok(Array.isArray(reg.plugins) && reg.plugins.length >= 3);
 
   const ids = new Set(reg.plugins.map(p => p.id));
+  assert.ok(ids.has('ai-director'));
   assert.ok(ids.has('voice-director-pro'));
   assert.ok(ids.has('english-listening-studio'));
   assert.ok(ids.has('text-normalizer'));
@@ -229,4 +230,103 @@ test('local server enforces desktop token, installs plugin, mounts static + back
   const delRes = await fetch(base + '/local/plugins/text-normalizer', { method: 'DELETE', headers: auth });
   assert.equal(delRes.status, 200);
   assert.equal(fs.existsSync(path.join(dataRoot, 'plugins', 'text-normalizer')), false);
+});
+
+test('ai-director plugin handles config persistence, local heuristic storyboard, and LLM storyboard with <think> blocks', { timeout: 10000 }, async t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-aid-test-'));
+  const desktopToken = 'aid-desktop-token-9876543210';
+
+  // Mock OpenAI-compatible LLM server
+  let receivedAuth = '';
+  const mockLlm = http.createServer(async (req, res) => {
+    if (req.url !== '/v1/chat/completions') { res.writeHead(404); return res.end(); }
+    receivedAuth = req.headers.authorization || '';
+    const payload = {
+      choices: [{
+        message: {
+          content: '<think>分析文章结构...</think>\n```json\n' + JSON.stringify({
+            title: '旧书店的秘密',
+            cast: [
+              { name: '旁白', voiceId: 'v_narrator', voiceDesign: '沉稳旁白' },
+              { name: '苏晴', voiceId: '', voiceDesign: '清亮急切的年轻女声' }
+            ],
+            shots: [
+              { scene: '雨夜开场', speaker: '旁白', text: '旧书店里只剩挂钟滴答作响。', instruction: '语速放慢，低沉克制', cfgScale: 1.5, pauseMs: 800 },
+              { scene: '推门闯入', speaker: '苏晴', text: '[叹气] 老板，十年前那盒磁带还在吗？', instruction: '急切带喘息', cfgScale: 2.2, pauseMs: 600 }
+            ]
+          }) + '\n```'
+        }
+      }]
+    };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(payload));
+  });
+  mockLlm.listen(0, '127.0.0.1');
+  await once(mockLlm, 'listening');
+
+  const { port, server } = await start({
+    port: 32295,
+    srvPort: 19999,
+    desktopToken,
+    uiDir: path.resolve(__dirname, '../../src/ui'),
+    repoPluginsDir,
+    pluginRegistryBases: [],
+    backend: {
+      getPaths: () => ({ dataRoot, voicesDir: path.join(dataRoot, 'voices') }),
+      status: () => ({ modelPresent: true, serverReady: false })
+    }
+  });
+  t.after(async () => {
+    for (const s of [server, mockLlm]) {
+      s.closeAllConnections();
+      await new Promise(resolve => s.close(resolve));
+    }
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  });
+
+  const base = 'http://127.0.0.1:' + port;
+  const auth = { 'X-VoiceTrack-Desktop': desktopToken, 'Content-Type': 'application/json', Connection: 'close' };
+
+  const inst = await fetch(base + '/local/plugins/install', {
+    method: 'POST', headers: auth, body: JSON.stringify({ id: 'ai-director' })
+  });
+  assert.equal(inst.status, 201);
+
+  // Save LLM config & ensure key is masked on GET
+  const llmUrl = 'http://127.0.0.1:' + mockLlm.address().port + '/v1';
+  const cfgPost = await fetch(base + '/plugins/ai-director/api/config', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({ baseURL: llmUrl, model: 'deepseek-chat', apiKey: 'sk-test-secret' })
+  });
+  assert.equal(cfgPost.status, 200);
+  const cfgGet = await (await fetch(base + '/plugins/ai-director/api/config', { headers: auth })).json();
+  assert.equal(cfgGet.baseURL, llmUrl);
+  assert.equal(cfgGet.hasKey, true);
+  assert.equal('apiKey' in cfgGet, false);
+
+  // Local heuristic mode
+  const localSb = await (await fetch(base + '/plugins/ai-director/api/storyboard', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({ article: '夜深了。\n苏晴问：“磁带还在吗？”', style: 'audiobook', mode: 'local', voices: [] })
+  })).json();
+  assert.equal(localSb.ok, true);
+  assert.equal(localSb.mode, 'local');
+  assert.ok(localSb.storyboard.shots.length >= 2);
+
+  // LLM mode with <think> block stripping & voice binding
+  const llmSb = await (await fetch(base + '/plugins/ai-director/api/storyboard', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({
+      article: '旧书店里只剩挂钟滴答作响。苏晴推门问磁带还在吗。',
+      style: 'audiobook',
+      mode: 'llm',
+      voices: [{ id: 'v_narrator', displayName: '沉稳男声' }]
+    })
+  })).json();
+  assert.equal(receivedAuth, 'Bearer sk-test-secret');
+  assert.equal(llmSb.ok, true);
+  assert.equal(llmSb.storyboard.title, '旧书店的秘密');
+  assert.equal(llmSb.storyboard.cast[0].voiceId, 'v_narrator');
+  assert.equal(llmSb.storyboard.shots[1].cfgScale, 2.2);
+  assert.equal(llmSb.storyboard.shots[1].pauseMs, 600);
 });

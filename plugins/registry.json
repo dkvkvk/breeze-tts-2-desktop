@@ -3,6 +3,49 @@
   "repository": "dkvkvk/breeze-tts-2-desktop",
   "plugins": [
     {
+      "id": "ai-director",
+      "name": "AI 导演（自动分镜配音）",
+      "version": "1.0.0",
+      "category": "AI 自动化",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "AI 导演",
+      "tabDesc": "丢入文章，由 AI 自动拆解分镜、分配角色音色、编排每句语气/拟声与停顿，并一键全自动合成成品。",
+      "description": "接入任意 OpenAI 兼容大模型（DeepSeek / 通义千问 / Ollama / OpenAI），把原始文章自动编排为带语气、引导强度与停顿的分镜表，支持单镜试听与一键全自动成片导出。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css",
+        "server": "server.js"
+      },
+      "files": [
+        {
+          "path": "panel.css",
+          "bytes": 2860,
+          "sha256": "d016bdab64854d25305ec42df86dba84b6c8a6287ded514c563ccd4587ebf4c2"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 4760,
+          "sha256": "b181f1382b72903fc07b739f4f6b32a8534dd5cf99b9959583e950ab8414f47e"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 16249,
+          "sha256": "242ab5329f82513d36a71a35796b5271bc17882256875e447cb6e86255bc412a"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 687,
+          "sha256": "d13eff166aede29f85941fc5514c43f220478b4e85fd1b7bcacacffc3f2ae76c"
+        },
+        {
+          "path": "server.js",
+          "bytes": 14739,
+          "sha256": "a8ceb5b03260bc0b52ab201dce061c84f7975c65adb3493710f71cc886b6fe97"
+        }
+      ]
+    },
+    {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
       "version": "1.0.0",
