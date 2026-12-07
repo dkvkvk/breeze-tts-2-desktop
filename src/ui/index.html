@@ -40,6 +40,7 @@
       <section class="nav-group" aria-labelledby="nav-tools">
         <h2 id="nav-tools" class="nav-heading">音频工具</h2>
         <div class="nav-group-items">
+          <button class="nav-item" type="button" data-tab="outputs">成品库</button>
           <button class="nav-item" type="button" data-tab="convert">变声转换</button>
         </div>
       </section>
@@ -344,6 +345,30 @@
         </div>
       </div>
     </section>
+    <section class="tab" data-panel="outputs" hidden>
+      <div class="out-bar">
+        <input id="out-search" type="text" placeholder="搜索成品标题、台词或来源…">
+        <select id="out-filter" aria-label="按来源筛选">
+          <option value="">全部来源</option>
+          <option value="音色设计">音色设计</option>
+          <option value="音色克隆">音色克隆</option>
+          <option value="表演指挥">表演指挥</option>
+          <option value="变声转换">变声转换</option>
+          <option value="AI 导演">AI 导演</option>
+          <option value="英语听力">英语听力</option>
+          <option value="声音实验室">声音实验室</option>
+        </select>
+        <button class="btn btn-sm btn-ghost" id="out-open-dir" type="button">打开文件夹</button>
+        <button class="btn btn-sm btn-ghost" id="out-refresh" type="button">刷新</button>
+      </div>
+      <div class="out-stats" id="out-stats">共 0 条成品</div>
+      <div class="out-player-box" id="out-player-box" hidden>
+        <div class="out-playing-title" id="out-playing-title">正在播放</div>
+        <audio id="out-player" controls></audio>
+      </div>
+      <div class="out-list" id="out-list"></div>
+    </section>
+
     <section class="tab" data-panel="chapter" hidden>
       <div class="chapter-actions">
         <select id="chapter-history" aria-label="章节项目历史" disabled></select>
@@ -733,6 +758,7 @@
 <script src="chapter.js"></script>
 <script src="longform-ui.js"></script>
 <script src="chapter-ui.js"></script>
+<script src="outputs-ui.js"></script>
 <script src="plugins-ui.js"></script>
 <script src="tour.js"></script>
 <script src="app.js"></script>

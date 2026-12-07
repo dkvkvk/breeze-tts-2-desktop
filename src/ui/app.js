@@ -266,6 +266,20 @@ function streamSpeech(url, form, ui, onDone, opts) {
         player.hidden = false;
         dl.hidden = false;
         if (opts.saveText) saveVoiceBtn.hidden = false;
+        if (window.VoiceTrackOutputs) {
+          var activeBtn = document.querySelector('.nav-item.is-on');
+          var tabKey = activeBtn ? activeBtn.dataset.tab : '';
+          var srcName = (PAGES[tabKey] && PAGES[tabKey][0]) || '核心合成';
+          VoiceTrackOutputs.save({
+            title: opts.archiveTitle || '',
+            source: opts.archiveSource || srcName,
+            voice: opts.archiveVoice || '',
+            text: opts.saveText || '',
+            durationSec: audio,
+            format: 'wav',
+            audioBlob: finalBlob
+          });
+        }
       }
       setStatus('ok', '就绪');
       ui.go.disabled = false;
@@ -452,6 +466,7 @@ var PAGES = {
   clone: ['音色克隆', '给一段参考录音，让模型用那个声音说话。'],
   direct: ['表演指挥', '用自然语言指挥语气、语速与情绪。'],
   convert: ['变声转换', '保留原录音的说话节奏，只换掉说话的人。'],
+  outputs: ['成品库', '自动保存所有页面与插件生成的音频和字幕，随时回听与导出。'],
   library: ['音色库', '管理已保存的音色，供其余页面直接调用。'],
   longform: ['长文配音', '把脚本分段合成，导出一份完整语音和时间对齐的字幕。'],
   chapter: ['章节配音', '为旁白和角色分配音色，再按原文顺序生成配音。']
@@ -469,6 +484,7 @@ function switchTab(name) {
   $('pageTitle').textContent = PAGES[name][0];
   $('pageDesc').textContent = PAGES[name][1];
   if (name === 'library') loadVoices();
+  if (name === 'outputs' && window.VoiceTrackOutputs) VoiceTrackOutputs.load();
   if (name === 'chapter') refreshChapterHistory();
   if (name === 'clone' || name === 'convert') syncCloneMode();
 }
@@ -1229,6 +1245,7 @@ function bindApi() {
 bindImport();
 bindApi();
 bindHelpAndUpdates();
+if (window.VoiceTrackOutputs) window.VoiceTrackOutputs.bind();
 if (window.VoiceTrackPlugins) window.VoiceTrackPlugins.bindPluginCenter();
 
 

@@ -6,6 +6,7 @@ const path = require('path');
 const { randomUUID, timingSafeEqual } = require('crypto');
 const { createAgentApi } = require('./agent-api');
 const { createPluginManager } = require('./plugins');
+const { createOutputsStore } = require('./outputs');
 const updater = require('./updater');
 
 const MAX_LOCAL_BODY = 1024 * 1024;
@@ -185,6 +186,15 @@ function start(opts) {
     }
     return pluginManager;
   }
+  let outputsStore = null;
+  function getOutputs() {
+    if (!outputsStore) {
+      const root = backend?.getPaths?.()?.dataRoot;
+      if (!root) return null;
+      outputsStore = createOutputsStore({ dataRoot: root });
+    }
+    return outputsStore;
+  }
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
   let port = opts.port || 18080;
   let server = null;
@@ -329,6 +339,101 @@ function start(opts) {
       }
       if (p === '/local/voices-dir' && req.method === 'POST') { hooks && hooks.openVoices && hooks.openVoices(); return json(res, { ok: true }); }
       if (p === '/local/logs-dir' && req.method === 'POST') { hooks && hooks.openLogs && hooks.openLogs(); return json(res, { ok: true }); }
+      if (p === '/local/outputs-dir' && req.method === 'POST') {
+        const os = getOutputs();
+        if (os && hooks && hooks.openOutputs) hooks.openOutputs(os.dir);
+        return json(res, { ok: true });
+      }
+      if (p === '/local/outputs' && req.method === 'GET') {
+        const os = getOutputs();
+        if (!os) return json(res, { items: [], totalBytes: 0, dir: '' });
+        return json(res, os.list());
+      }
+      if (p === '/local/outputs' && req.method === 'POST') {
+        const os = getOutputs();
+        if (!os) return json(res, { ok: false, error: '成品库未就绪' }, 503);
+        try {
+          const metaHeader = req.headers['x-output-meta'];
+          const meta = metaHeader ? JSON.parse(Buffer.from(String(metaHeader), 'base64').toString('utf8')) : {};
+          const audioBuffer = await readBody(req, 120 * 1024 * 1024);
+          const item = os.save({ ...meta, audioBuffer });
+          return json(res, { ok: true, item }, 201);
+        } catch (e) {
+          return json(res, { ok: false, error: (e && e.message) || '保存成品失败' }, e.status || 400);
+        }
+      }
+      if (p.startsWith('/local/outputs/')) {
+        const os = getOutputs();
+        if (!os) return json(res, { error: '成品库未就绪' }, 503);
+        const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt))?$/.exec(p);
+        if (!m) return json(res, { error: '无效的成品路径' }, 404);
+        const [, outId, sub] = m;
+        if (sub === 'audio' && req.method === 'GET') {
+          const found = os.resolveAudio(outId);
+          if (!found) { res.writeHead(404); res.end('not found'); return; }
+          const stat = fs.statSync(found.filePath);
+          const headers = {
+            'Content-Type': found.contentType,
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'no-store'
+          };
+          if (url.searchParams.get('download') === '1') {
+            headers['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(found.downloadName);
+          }
+          const range = req.headers.range;
+          if (range) {
+            const rm = /^bytes=(\d*)-(\d*)$/.exec(range);
+            if (rm) {
+              const start = rm[1] ? Number(rm[1]) : 0;
+              const end = rm[2] ? Math.min(stat.size - 1, Number(rm[2])) : stat.size - 1;
+              if (start <= end && start < stat.size) {
+                res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + stat.size, 'Content-Length': end - start + 1 });
+                fs.createReadStream(found.filePath, { start, end }).pipe(res);
+                return;
+              }
+            }
+          }
+          res.writeHead(200, { ...headers, 'Content-Length': stat.size });
+          fs.createReadStream(found.filePath).pipe(res);
+          return;
+        }
+        if (sub === 'srt' && req.method === 'GET') {
+          const found = os.resolveSrt(outId);
+          if (!found) { res.writeHead(404); res.end('not found'); return; }
+          const buf = fs.readFileSync(found.filePath);
+          res.writeHead(200, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Content-Length': buf.length,
+            'Content-Disposition': 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(found.downloadName)
+          });
+          res.end(buf);
+          return;
+        }
+        if (sub === 'srt' && req.method === 'POST') {
+          try {
+            const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
+            return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
+          } catch (e) {
+            return json(res, { ok: false, error: e.message }, 400);
+          }
+        }
+        if (!sub && req.method === 'PATCH') {
+          try {
+            const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+            return json(res, { ok: true, item: os.rename(outId, body.title) });
+          } catch (e) {
+            return json(res, { ok: false, error: e.message }, 400);
+          }
+        }
+        if (!sub && req.method === 'DELETE') {
+          try {
+            return json(res, os.remove(outId));
+          } catch (e) {
+            return json(res, { ok: false, error: e.message }, 404);
+          }
+        }
+        return json(res, { error: '不支持的请求方法' }, 405);
+      }
       if (p === '/local/update' && req.method === 'GET') {
         const force = url.searchParams.get('force') === '1';
         const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));

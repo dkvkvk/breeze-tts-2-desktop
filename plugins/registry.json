@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -35,13 +35,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 31050,
-          "sha256": "ba2548e6390cc4fbd816483d95b672cc46a57928976fad703e2f4aabff40d8b0"
+          "bytes": 31658,
+          "sha256": "217ff543928e740bb571fcef9cb6a2e3b79e9ff08353963c9e5665913344d804"
         },
         {
           "path": "plugin.json",
           "bytes": 614,
-          "sha256": "35ac82054b6286f85bfe3dabfce3d5ff83c1e72469364954f689a2b166a1daa7"
+          "sha256": "2632683f539e5408c0dafdf4b684393fe78f67ae7a04b06eef2bb2e4706e716c"
         },
         {
           "path": "server.js",
@@ -53,7 +53,7 @@
     {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "英语学习",
       "author": "VoiceTrack Studio",
       "tabTitle": "英语听力",
@@ -77,13 +77,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 13473,
-          "sha256": "6def605c825aa80b724f36e49d671c773817416bb89f0aea7cda52731a765b52"
+          "bytes": 13984,
+          "sha256": "51fa0abe9fbc2ec52d8dbf5999db984e8c5109b06d789461a22eb4660c09d748"
         },
         {
           "path": "plugin.json",
           "bytes": 585,
-          "sha256": "f7e437686dc4f98d61d35675d637e36f49dba58ecc9c6741c8bc5f598fc2254a"
+          "sha256": "a9cdad6b5e7b6db5eabd439fb47513e046c15fb3a0c0a9f9309157cddb51bd10"
         }
       ]
     },

@@ -274,7 +274,19 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       renderTimeline(currentPkg);
       dlWav.disabled = dlSrt.disabled = dlJson.disabled = false;
       const totalSec = timelineSegments.length ? (timelineSegments[timelineSegments.length - 1].endMs / 1000).toFixed(1) : '0.0';
-      statusEl.textContent = '完成：共 ' + timelineSegments.length + ' 句，总时长 ' + totalSec + ' 秒。点击下方任意句子可精听复读。';
+      if (typeof api.saveOutput === 'function') {
+        api.saveOutput({
+          title: (parsed.title || 'English Listening') + ' (' + accent.toUpperCase() + ')',
+          source: '英语听力',
+          voice: lockedVoice || (accent === 'uk' ? 'British RP' : 'General American'),
+          text: timelineSegments.map(s => s.display).join(' ').slice(0, 200),
+          durationSec: Number(totalSec) || 0,
+          format: 'wav',
+          audioBlob: wavBlob,
+          srtText: srtText
+        });
+      }
+      statusEl.textContent = '完成：共 ' + timelineSegments.length + ' 句，总时长 ' + totalSec + ' 秒（已自动归档至「成品库」）。';
     } catch (e) {
       if (e && e.name === 'AbortError') statusEl.textContent = '已停止生成。';
       else {

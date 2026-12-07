@@ -263,6 +263,7 @@ async function boot() {
       quit: () => { quitting = true; app.quit(); },
       openVoices: () => shell.openPath(paths.voicesDir),
       openLogs: () => shell.openPath(paths.logsDir),
+      openOutputs: dir => shell.openPath(dir || path.join(root, 'outputs')),
       openExternal: url => shell.openExternal(url),
       pickModel: pickModel
     }
@@ -341,7 +342,7 @@ async function selftest() {
         const expected = [
           ['配音制作', 'chapter', 'longform', 'direct'],
           ['音色管理', 'library', 'design', 'clone'],
-          ['音频工具', 'convert']
+          ['音频工具', 'outputs', 'convert']
         ];
         return groups.every((group, index) => {
           const buttons = [...group.querySelectorAll('button[data-tab]')];

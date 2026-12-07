@@ -39,6 +39,7 @@
       "audio-export.js",
       "chapter-ai.js",
       "chapter-jobs.js",
+      "outputs.js",
       "plugins.js",
       "updater.js",
       "sync-ui.js",

@@ -699,9 +699,22 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       }
       progFill.style.width = '100%';
       setStage('export', failed ? ('完成（' + failed + ' 镜失败可重试）') : '全篇已完成');
+      if (!failed && finalWav && typeof api.saveOutput === 'function') {
+        const totalSec = storyboard.shots.reduce((s, _, idx) => s + ((shotClips[idx] && shotClips[idx].durSec) || 0), 0);
+        api.saveOutput({
+          title: storyboard.title || 'AI 导演成品',
+          source: 'AI 导演',
+          voice: storyboard.cast.map(c => c.name).join(' / '),
+          text: storyboard.shots.map(s => s.text).join(' ').slice(0, 200),
+          durationSec: totalSec,
+          format: 'wav',
+          audioBlob: finalWav,
+          srtText: finalSrt
+        });
+      }
       setStatus(failed
         ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
-        : '全篇自动合成完成！上方播放器可直接试听并导出 WAV / SRT。', Boolean(failed));
+        : '全篇自动合成完成！已自动归档至「成品库」，上方播放器可直接试听并导出。', Boolean(failed));
       if (!failed) api.toast('全篇自动配音完成');
     } catch (e) {
       if (e && e.name === 'AbortError') {

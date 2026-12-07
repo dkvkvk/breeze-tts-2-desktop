@@ -71,6 +71,7 @@
       loadVoices: loadVoices,
       buildSpeechForm: buildSpeechForm,
       downloadBlob: downloadBlob,
+      saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
       longform: BreezeLongform,
       chapter: VoiceTrackChapter,
       audio: BreezeAudio,
