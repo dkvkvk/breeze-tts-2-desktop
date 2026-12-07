@@ -23,7 +23,11 @@ const submitReviewArgs = {
     },
     marks: {
       type: 'array', maxItems: 200, items: {
-        type: 'object', properties: { index: { type: 'integer', minimum: 0 }, speakerId: string },
+        type: 'object', properties: {
+          index: { type: 'integer', minimum: 0 },
+          speakerId: string,
+          instruction: { type: 'string', maxLength: 200 }
+        },
         required: ['index', 'speakerId'], additionalProperties: false
       }
     }

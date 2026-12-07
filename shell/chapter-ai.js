@@ -14,9 +14,44 @@ const instruction = [
   '仅在依据明确时标注。不确定的对白留空，不要猜测角色姓名或修改已标注的内容。',
   '从 voices 列表选取实际可用的 voiceId，为新角色或尚无参考音色的角色选音色。旁白优先选择平静旁白。',
   '已有角色在 roles 中只传 id 和 voiceId；新角色还要传 name, id 使用 ai- 加小写字母、数字或连字符。',
+  '如果上下文有明确的情绪或语气提示，可在 marks 条目中附加简短的 instruction（如"压低声音，焦急"），没有则省略该字段。',
   '只输出 JSON，形如 {"roles":[{"id":"ai-1","name":"角色姓名","voiceId":"音色ID"}],"marks":[{"index":3,"speakerId":"ai-1"}]}。',
   'marks 的 index 来自 segments，必须是数字。无需修改的角色和对白直接省略。无法建议时返回两个空数组。'
 ].join('\n');
+
+function extractJsonObject(raw) {
+  let text = String(raw || '').trim();
+  // Strip reasoning blocks emitted by thinking models (e.g. DeepSeek-R1 / Qwen3).
+  text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  text = text.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim();
+  try { return JSON.parse(text); } catch { /* Fall back to scanning balanced braces. */ }
+
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        const candidate = text.slice(start, i + 1);
+        try { return JSON.parse(candidate); } catch { start = -1; }
+      }
+    }
+  }
+  throw new Error('JSON not found');
+}
 
 function invalid(code, message) {
   return new JobError(400, code, message);
@@ -91,7 +126,7 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
     };
   }
 
-  function validatePlan(input, plan) {
+  function validatePlan(input, plan, { lenient = false } = {}) {
     const fail = message => invalid('invalid_review', message);
     if (!Array.isArray(plan?.roles) || plan.roles.length > chapter.maxRoles ||
         !Array.isArray(plan?.marks) || plan.marks.length > chapter.maxSegments) {
@@ -102,10 +137,12 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
     const voices = new Set(input.voices.map(voice => voice.id));
     const seen = new Set();
     const roles = [];
+    let skipped = 0;
     for (const role of plan.roles) {
-      if (typeof role?.id !== 'string' || seen.has(role.id) ||
-          (role.voiceId !== undefined && (typeof role.voiceId !== 'string' ||
-           (role.voiceId && !voices.has(role.voiceId) && known.get(role.id)?.voiceId !== role.voiceId)))) {
+      const badVoice = role?.voiceId !== undefined && (typeof role.voiceId !== 'string' ||
+        (role.voiceId && !voices.has(role.voiceId) && known.get(role.id)?.voiceId !== role.voiceId));
+      if (typeof role?.id !== 'string' || seen.has(role.id) || badVoice) {
+        if (lenient) { skipped++; continue; }
         throw fail('AI 建议包含重复角色或不可用的音色。');
       }
       seen.add(role.id);
@@ -115,12 +152,19 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
         continue;
       }
       if (!/^ai-[a-z0-9][a-z0-9-]{0,28}$/.test(role.id) || known.size >= chapter.maxRoles) {
+        if (lenient) { skipped++; continue; }
         throw fail('AI 建议中的新角色编号或数量无效。');
       }
       let name;
       try { name = chapter.roleName(role.name); }
-      catch (error) { throw fail(error.message); }
-      if (names.has(name)) throw fail('AI 建议中的角色名称已存在。');
+      catch (error) {
+        if (lenient) { skipped++; continue; }
+        throw fail(error.message);
+      }
+      if (names.has(name)) {
+        if (lenient) { skipped++; continue; }
+        throw fail('AI 建议中的角色名称已存在。');
+      }
       const next = { id: role.id, name, voiceId: role.voiceId || '', instruction: '' };
       names.add(name);
       known.set(role.id, next);
@@ -132,16 +176,23 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
       if (!Number.isInteger(mark?.index) || indexes.has(mark.index) ||
           input.segments[mark.index]?.speakerId !== null || !known.has(mark.speakerId) ||
           mark.speakerId === chapter.narratorId) {
+        if (lenient) { skipped++; continue; }
         throw fail('AI 建议包含重复、已确认或无效的对白标注。');
       }
       indexes.add(mark.index);
-      marks.push({ index: mark.index, speakerId: mark.speakerId });
+      const cleanMark = { index: mark.index, speakerId: mark.speakerId };
+      if (typeof mark.instruction === 'string' && mark.instruction.trim()) {
+        cleanMark.instruction = mark.instruction.trim().slice(0, 200);
+      }
+      marks.push(cleanMark);
     }
     const assigned = new Set(marks.map(mark => mark.speakerId));
-    return {
+    const output = {
       roles: roles.filter(role => !Object.hasOwn(role, 'instruction') || assigned.has(role.id)),
       marks: marks.sort((left, right) => left.index - right.index)
     };
+    if (skipped > 0) output.skipped = skipped;
+    return output;
   }
 
   async function suggest(body, signal) {
@@ -169,9 +220,9 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
       throw new JobError(502, 'provider_unavailable', '无法从 AI 服务获取建议' + suffix + '。请检查地址、模型和密钥。');
     }
     let plan;
-    try { plan = JSON.parse(result.text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, '')); }
+    try { plan = extractJsonObject(result.text); }
     catch { throw invalid('invalid_review', 'AI 未返回可读的标定结果，请重试或换一个模型。'); }
-    return validatePlan(input, plan);
+    return validatePlan(input, plan, { lenient: true });
   }
 
   function getShare(token) {
@@ -209,4 +260,4 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
   };
 }
 
-module.exports = { createChapterAI };
+module.exports = { createChapterAI, extractJsonObject };
