@@ -73,11 +73,14 @@ const VoiceTrackChapter = (longform => {
     return chapter;
   }
 
-  const speechCue = /^(?:[，,。！？…\s]*)([\p{Script=Han}]{2,4}?)(?:轻声|低声|小声|大声)?(?:说道|说|问道|问|回答|答道|答|回应|喊道|喊|叫道)\s*[。！？!?]?$/u;
-  const beforeQuote = /(?:^|[。！？；;，,]\s*)([\p{Script=Han}]{2,4}?)(?:轻声|低声|小声|大声)?(?:说道|说|问道|问|回答|答道|答|回应|喊道|喊|叫道)\s*[：:，,]\s*$/u;
+  const cueModifiers = '(?:轻声|低声|小声|大声|笑着|冷冷地?|急忙|连忙|缓缓|淡淡地?|轻轻|沉声|高声|柔声|平静地?)?';
+  const cueVerbs = '(?:说道|说|问道|问|回答|答道|答|回应|喊道|喊|叫道|笑道|笑着说|叹道|叹气道|冷笑道|怒道|骂道|轻叹|低语道|嘟囔道|追问道|反问道|提醒道|补充道|插话道|感叹道|喃喃道)';
+  const speechCue = new RegExp('^(?:[，,。！？…\\s]*)([\\p{Script=Han}·]{2,8}?)' + cueModifiers + cueVerbs + '\\s*[。！？!?]?$', 'u');
+  const beforeQuote = new RegExp('(?:^|[。！？；;，,]\\s*)([\\p{Script=Han}·]{2,8}?)' + cueModifiers + cueVerbs + '\\s*[：:，,]\\s*$', 'u');
 
   function namedCue(value) {
-    if (!value || /^(?:[他她它你我咱]|众人|两人|有人|那人|一人|对方|男子|女子|男人|女人|女孩|男孩|小声|轻声|低声|大声|悄悄|慢慢|突然|接着|大家|人们)/u.test(value)) return null;
+    if (!value || /^(?:[他她它你我咱]|众人|两人|有人|那人|一人|对方|男子|女子|男人|女人|女孩|男孩|小声|轻声|低声|大声|悄悄|慢慢|突然|接着|大家|人们|笑着|冷冷|急忙|连忙|缓缓|淡淡|轻轻|沉声|高声|柔声)/u.test(value)) return null;
+    if (/^[·]|[·]$/.test(value)) return null;
     return value;
   }
 
@@ -208,8 +211,12 @@ const VoiceTrackChapter = (longform => {
       return intervals.flatMap(([left, right, role], index) => {
         const raw = chapter.source.slice(left, right);
         if (!raw.trim()) return [];
-        return [{ text: raw, speakerId: role, start: left, end: right,
-          slot: index === 0 || (index === 1 && from === segment.start) ? segment.slot : next++ }];
+        const entry = {
+          text: raw, speakerId: role, start: left, end: right,
+          slot: index === 0 || (index === 1 && from === segment.start) ? segment.slot : next++
+        };
+        if (segment.instruction) entry.instruction = segment.instruction;
+        return [entry];
       });
     });
     if (!touched) throw new Error('所选文字没有可分配的台词。');
@@ -266,6 +273,9 @@ const VoiceTrackChapter = (longform => {
       if (typeof segment?.text !== 'string' || (segment.speakerId !== null && !roles.has(segment.speakerId))) {
         throw new Error('第 ' + (index + 1) + ' 段台词或角色无效。');
       }
+      if (segment.instruction !== undefined && (typeof segment.instruction !== 'string' || segment.instruction.length > 1000)) {
+        throw new Error('第 ' + (index + 1) + ' 段的表演指令无效。');
+      }
       const slot = segment.slot ?? index;
       if (!Number.isSafeInteger(slot) || slot < 0 || slot > 1000000 || slots.has(slot)) {
         throw new Error('第 ' + (index + 1) + ' 段的编号无效。');
@@ -287,17 +297,21 @@ const VoiceTrackChapter = (longform => {
       if (role.id !== narratorId && !role.voiceId) {
         throw new Error('请为「' + role.name + '」选择音色库里的参考音色。');
       }
+      const segInst = typeof segment.instruction === 'string' ? segment.instruction.trim() : '';
+      const instruction = segInst
+        ? (role.instruction ? role.instruction + '；' + segInst : segInst)
+        : role.instruction;
       for (const [partIndex, text] of longform.splitScript(segment.text).entries()) {
-        const key = JSON.stringify([segment.slot ?? index, partIndex, text, role.voiceId, role.instruction]);
+        const key = JSON.stringify([segment.slot ?? index, partIndex, text, role.voiceId, instruction]);
         pieces.push({ key, text, segmentIndex: index, speakerId: role.id, speakerName: role.name,
-          voiceId: role.voiceId, instruction: role.instruction });
+          voiceId: role.voiceId, instruction });
         if (pieces.length > maxSegments) throw new Error('合成分段超过 ' + maxSegments + ' 段，请拆成几次生成。');
       }
     });
     return pieces;
   }
 
-  function timeline(pieces, clips, pauseMs, includeSpeakers) {
+  function timeline(pieces, clips, pauseMs, includeSpeakers, options = {}) {
     const gapSamples = pauseMs * longform.sampleRate / 1000;
     const completed = [];
     let samples = 0;
@@ -306,8 +320,16 @@ const VoiceTrackChapter = (longform => {
       if (!clip) break;
       const start = samples + (completed.length ? gapSamples : 0);
       const text = includeSpeakers ? piece.speakerName + '：' + piece.text : piece.text;
-      completed.push({ ...clip, text, start });
+      completed.push({ ...clip, text, start, speakerId: piece.speakerId });
       samples = start + clip.samples;
+    }
+    if (options && options.polish) {
+      return longform.processTimeline(completed, gapSamples, {
+        trimSilence: true,
+        normalize: true,
+        fadeMs: 8,
+        turnGapSamples: options.turnGapSamples
+      });
     }
     return { completed, gapSamples, samples };
   }

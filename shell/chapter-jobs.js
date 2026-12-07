@@ -3,7 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
-const { readFile } = require('node:fs/promises');
+const { once } = require('node:events');
+const { readFile, stat: statFile } = require('node:fs/promises');
 
 const idPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const statuses = new Set(['draft', 'queued', 'running', 'complete', 'canceled', 'failed', 'interrupted']);
@@ -24,6 +25,51 @@ function atomicWrite(target, value) {
   try {
     fs.writeFileSync(temp, value);
     fs.renameSync(temp, target);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+async function writeChunk(stream, buf) {
+  if (!stream.write(buf)) await once(stream, 'drain');
+}
+
+async function writeWavStream(target, completed, gapSamples, wavHeader) {
+  const temp = target + '.' + randomUUID() + '.tmp';
+  const gapCache = new Map();
+  let totalBytes = 0;
+  for (let i = 0; i < completed.length; i++) {
+    if (i > 0) {
+      const g = completed[i].gapBefore ?? gapSamples;
+      if (g > 0) totalBytes += g * 2;
+    }
+    totalBytes += completed[i].samples * 2;
+  }
+  const stream = fs.createWriteStream(temp);
+  try {
+    await writeChunk(stream, wavHeader(totalBytes));
+    for (let i = 0; i < completed.length; i++) {
+      if (i > 0) {
+        const g = completed[i].gapBefore ?? gapSamples;
+        if (g > 0) {
+          let gap = gapCache.get(g);
+          if (!gap) {
+            gap = Buffer.alloc(g * 2);
+            gapCache.set(g, gap);
+          }
+          await writeChunk(stream, gap);
+        }
+      }
+      for (const chunk of completed[i].chunks) {
+        await writeChunk(stream, chunk);
+      }
+    }
+    stream.end();
+    await once(stream, 'finish');
+    fs.renameSync(temp, target);
+  } catch (error) {
+    stream.destroy();
+    throw error;
   } finally {
     fs.rmSync(temp, { force: true });
   }
@@ -66,7 +112,11 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     return {
       pauseMs: input.pauseMs,
       roles: input.roles.map(({ id, name, voiceId, instruction }) => ({ id, name, voiceId, instruction })),
-      segments: input.segments.map(({ text, speakerId, slot }) => ({ text, speakerId, slot }))
+      segments: input.segments.map(({ text, speakerId, slot, instruction }) => {
+        const entry = { text, speakerId, slot };
+        if (typeof instruction === 'string' && instruction.trim()) entry.instruction = instruction.trim();
+        return entry;
+      })
     };
   }
 
@@ -171,9 +221,8 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
       controller.signal.throwIfAborted();
       const time = chapter.timeline(pieces, clips, job.chapter.pauseMs, job.includeSpeakers);
       if (time.completed.length === pieces.length) {
-        const wav = Buffer.from(await audio.wav(time.completed, time.gapSamples).arrayBuffer());
+        await writeWavStream(path.join(folder(job.id), 'chapter.wav'), time.completed, time.gapSamples, audio.wavHeader);
         controller.signal.throwIfAborted();
-        atomicWrite(path.join(folder(job.id), 'chapter.wav'), wav);
         atomicWrite(path.join(folder(job.id), 'chapter.srt'), audio.srt(time.completed));
         job.state = 'complete';
         discardSuperseded(job, pieces);
@@ -286,11 +335,11 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     return describe(queued);
   }
 
-  async function artifact(id, name, { partial = false, speakers, segment } = {}) {
+  async function artifact(id, name, { partial = false, speakers, segment, polish = false, maxLineChars = 0 } = {}) {
     const job = get(id);
     const unavailable = () => new JobError(404, 'artifact_not_found', '该任务的产物尚不可用。');
     if (!artifactNames.includes(name) || job.state === 'draft') throw unavailable();
-    if (!partial && segment === undefined && speakers === undefined) {
+    if (!partial && segment === undefined && speakers === undefined && !polish && !maxLineChars) {
       if (job.state !== 'complete') throw unavailable();
       return readFile(path.join(folder(job.id), name));
     }
@@ -299,10 +348,32 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     const clips = loadParts(job, pieces);
     if (segment !== undefined && clips.size !== pieces.length) throw unavailable();
     const gap = segment === undefined ? job.chapter.pauseMs : 0;
-    const time = chapter.timeline(pieces, clips, gap, speakers ?? job.includeSpeakers);
+    const time = chapter.timeline(pieces, clips, gap, speakers ?? job.includeSpeakers, { polish });
     if (!time.completed.length) throw unavailable();
-    return name === 'chapter.srt' ? Buffer.from(audio.srt(time.completed)) :
+    return name === 'chapter.srt' ? Buffer.from(audio.srt(time.completed, { maxLineChars })) :
       Buffer.from(await audio.wav(time.completed, time.gapSamples).arrayBuffer());
+  }
+
+  async function artifactFile(id, name, options = {}) {
+    const job = get(id);
+    if (!artifactNames.includes(name) || job.state !== 'complete') return null;
+    if (options.partial || options.segment !== undefined || options.speakers !== undefined || options.polish || options.maxLineChars) {
+      return null;
+    }
+    const target = path.join(folder(job.id), name);
+    try {
+      const info = await statFile(target);
+      if (!info.isFile()) return null;
+      return { path: target, size: info.size };
+    } catch { return null; }
+  }
+
+  function remove(id) {
+    const job = get(id);
+    if (busy(job)) throw new JobError(409, 'job_busy', '请先停止任务再删除。');
+    jobs.delete(id);
+    fs.rmSync(folder(id), { recursive: true, force: true });
+    return { deleted: true, id };
   }
 
   function project(id) {
@@ -312,7 +383,7 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
   }
 
   return {
-    create, cancel, resume, revise, status: id => describe(get(id)), artifact, project,
+    create, cancel, resume, revise, remove, status: id => describe(get(id)), artifact, artifactFile, project,
     isBusy: () => [...jobs.values()].some(busy),
     list: () => [...jobs.values()].map(job => describe(job, false))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

@@ -107,19 +107,9 @@ const BreezeLongform = (() => {
     }
   }
 
-  function wav(completed, gapSamples) {
-    const gap = new Uint8Array(gapSamples * 2);
-    const data = [];
-    let bytes = 0;
-    for (const clip of completed) {
-      if (data.length && gap.length) {
-        data.push(gap);
-        bytes += gap.length;
-      }
-      for (const chunk of clip.chunks) data.push(chunk);
-      bytes += clip.samples * 2;
-    }
-    const header = new DataView(new ArrayBuffer(44));
+  function wavHeader(bytes) {
+    const buf = new ArrayBuffer(44);
+    const header = new DataView(buf);
     header.setUint32(0, 0x52494646); // RIFF
     header.setUint32(4, bytes + 36, true);
     header.setUint32(8, 0x57415645); // WAVE
@@ -133,7 +123,143 @@ const BreezeLongform = (() => {
     header.setUint16(34, 16, true);
     header.setUint32(36, 0x64617461); // data
     header.setUint32(40, bytes, true);
-    return new Blob([header].concat(data), { type: 'audio/wav' });
+    return new Uint8Array(buf);
+  }
+
+  function concatInt16(chunks, samples) {
+    const raw = new Uint8Array(samples * 2);
+    let offset = 0;
+    for (const chunk of chunks) {
+      raw.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new Int16Array(raw.buffer, raw.byteOffset, samples);
+  }
+
+  function processClip(clip, options = {}) {
+    const trimSilence = Boolean(options.trimSilence);
+    const normalize = Boolean(options.normalize);
+    const fadeMs = Number(options.fadeMs) || 0;
+    if (!trimSilence && !normalize && fadeMs <= 0) return clip;
+
+    let pcm = concatInt16(clip.chunks, clip.samples);
+    if (!pcm.length) return clip;
+
+    // 1. Trim excessive leading / trailing silence while keeping natural breath padding.
+    if (trimSilence && pcm.length > sampleRate * 0.12) {
+      const frame = Math.floor(sampleRate * 0.01); // 10ms = 240 samples
+      const pad = Math.floor(sampleRate * 0.04);   // 40ms breath margin
+      const threshold = 0.006;                     // ~ -44 dBFS
+      let firstActive = -1;
+      let lastActive = -1;
+      for (let i = 0; i + frame <= pcm.length; i += frame) {
+        let sumSq = 0;
+        for (let j = i; j < i + frame; j++) {
+          const s = pcm[j] / 32768;
+          sumSq += s * s;
+        }
+        if (Math.sqrt(sumSq / frame) >= threshold) {
+          if (firstActive < 0) firstActive = i;
+          lastActive = i + frame;
+        }
+      }
+      if (firstActive >= 0 && lastActive > firstActive) {
+        const start = Math.max(0, firstActive - pad);
+        const end = Math.min(pcm.length, lastActive + pad);
+        if (end - start >= Math.floor(sampleRate * 0.08)) {
+          pcm = pcm.slice(start, end);
+        }
+      }
+    }
+
+    // 2. Gentle RMS loudness leveling with soft-knee peak limiting.
+    if (normalize && pcm.length) {
+      let sumSq = 0;
+      for (let i = 0; i < pcm.length; i++) {
+        const s = pcm[i] / 32768;
+        sumSq += s * s;
+      }
+      const rms = Math.sqrt(sumSq / pcm.length);
+      if (rms > 0.003) {
+        const targetRms = 0.125; // ~ -18 dBFS
+        const gain = Math.max(0.5, Math.min(2.5, targetRms / rms));
+        if (Math.abs(gain - 1) > 0.02) {
+          const knee = 0.92;
+          const headroom = 1 - knee;
+          for (let i = 0; i < pcm.length; i++) {
+            let x = (pcm[i] / 32768) * gain;
+            const abs = Math.abs(x);
+            if (abs > knee) {
+              x = Math.sign(x) * (knee + headroom * Math.tanh((abs - knee) / headroom));
+            }
+            const scaled = Math.round(x * 32767);
+            pcm[i] = scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled;
+          }
+        }
+      }
+    }
+
+    // 3. Raised-cosine edge fade-in / fade-out to eliminate clicks at splice points.
+    if (fadeMs > 0 && pcm.length > 4) {
+      const fadeSamples = Math.min(Math.floor(sampleRate * fadeMs / 1000), Math.floor(pcm.length / 4));
+      for (let i = 0; i < fadeSamples; i++) {
+        const w = 0.5 - 0.5 * Math.cos(Math.PI * i / fadeSamples);
+        pcm[i] = Math.round(pcm[i] * w);
+        const tail = pcm.length - 1 - i;
+        pcm[tail] = Math.round(pcm[tail] * w);
+      }
+    }
+
+    return {
+      ...clip,
+      chunks: [new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)],
+      samples: pcm.length
+    };
+  }
+
+  function processTimeline(completed, gapSamples, options = {}) {
+    const processed = [];
+    let samples = 0;
+    const hasTurnGap = Number.isInteger(options.turnGapSamples) && options.turnGapSamples >= 0;
+    for (let i = 0; i < completed.length; i++) {
+      const prev = i > 0 ? completed[i - 1] : null;
+      const clip = processClip(completed[i], options);
+      let gapBefore = 0;
+      if (i > 0) {
+        const speakerChanged = hasTurnGap && prev.speakerId && clip.speakerId && prev.speakerId !== clip.speakerId;
+        gapBefore = speakerChanged ? options.turnGapSamples : gapSamples;
+      }
+      const start = samples + gapBefore;
+      processed.push({ ...clip, start, gapBefore });
+      samples = start + clip.samples;
+    }
+    return { completed: processed, gapSamples, samples };
+  }
+
+  function wav(completed, gapSamples) {
+    const defaultGap = gapSamples > 0 ? new Uint8Array(gapSamples * 2) : null;
+    const gapCache = new Map();
+    if (defaultGap) gapCache.set(gapSamples, defaultGap);
+    const data = [];
+    let bytes = 0;
+    for (let i = 0; i < completed.length; i++) {
+      const clip = completed[i];
+      if (i > 0) {
+        const gSamples = clip.gapBefore ?? gapSamples;
+        if (gSamples > 0) {
+          let gap = gapCache.get(gSamples);
+          if (!gap) {
+            gap = new Uint8Array(gSamples * 2);
+            gapCache.set(gSamples, gap);
+          }
+          data.push(gap);
+          bytes += gap.length;
+        }
+      }
+      for (const chunk of clip.chunks) data.push(chunk);
+      bytes += clip.samples * 2;
+    }
+    return new Blob([wavHeader(bytes)].concat(data), { type: 'audio/wav' });
   }
 
   function timestamp(ms) {
@@ -142,15 +268,64 @@ const BreezeLongform = (() => {
       pad(Math.floor(ms / 1000) % 60) + ',' + pad(ms % 1000, 3);
   }
 
-  function srt(completed) {
-    return completed.map((clip, index) => {
-      const start = Math.floor(clip.start * 1000 / sampleRate);
-      const end = Math.floor((clip.start + clip.samples) * 1000 / sampleRate);
-      return [index + 1, timestamp(start) + ' --> ' + timestamp(Math.max(start + 1, end)), clip.text].join('\r\n');
-    }).join('\r\n\r\n') + '\r\n';
+  function splitSubtitleText(text, maxLineChars) {
+    const chars = Array.from(String(text || '').trim());
+    if (!maxLineChars || chars.length <= maxLineChars) return [chars.join('')];
+    const parts = [];
+    let start = 0;
+    while (start < chars.length) {
+      let end = Math.min(start + maxLineChars, chars.length);
+      if (end < chars.length) {
+        const minBreak = start + Math.max(2, Math.floor(maxLineChars * 0.4));
+        for (const boundary of [/[。！？!?；;…]/u, /[，、,:：]/u, /\s/u]) {
+          let index = end - 1;
+          while (index >= minBreak && !boundary.test(chars[index])) index--;
+          if (index >= minBreak) {
+            end = index + 1;
+            break;
+          }
+        }
+      }
+      const line = chars.slice(start, end).join('').trim();
+      if (line) parts.push(line);
+      start = end;
+    }
+    return parts.length ? parts : [chars.join('')];
   }
 
-  return { sampleRate, maxChars, maxDraftBytes, maxSamples, splitScript, createJob, runJob, wav, srt, readPcm, encodeDraft, decodeDraft };
+  function srt(completed, options = {}) {
+    const maxLineChars = Number(options?.maxLineChars) || 0;
+    const cues = [];
+    for (const clip of completed) {
+      const startMs = Math.floor(clip.start * 1000 / sampleRate);
+      const endMs = Math.max(startMs + 1, Math.floor((clip.start + clip.samples) * 1000 / sampleRate));
+      const lines = maxLineChars > 0 ? splitSubtitleText(clip.text, maxLineChars) : [clip.text];
+      if (lines.length === 1) {
+        cues.push([cues.length + 1, timestamp(startMs) + ' --> ' + timestamp(endMs), lines[0]].join('\r\n'));
+        continue;
+      }
+      const weights = lines.map(line => Math.max(1, Array.from(line.replace(/[\s，。！？、；：,.!?;:]/gu, '')).length));
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+      const totalDur = Math.max(lines.length, endMs - startMs);
+      let cursorMs = startMs;
+      let usedWeight = 0;
+      for (let i = 0; i < lines.length; i++) {
+        usedWeight += weights[i];
+        const nextMs = i === lines.length - 1
+          ? Math.max(cursorMs + 1, endMs)
+          : Math.max(cursorMs + 1, Math.min(endMs - (lines.length - 1 - i), startMs + Math.round(totalDur * usedWeight / totalWeight)));
+        cues.push([cues.length + 1, timestamp(cursorMs) + ' --> ' + timestamp(nextMs), lines[i]].join('\r\n'));
+        cursorMs = nextMs;
+      }
+    }
+    return cues.join('\r\n\r\n') + '\r\n';
+  }
+
+  return {
+    sampleRate, maxChars, maxDraftBytes, maxSamples,
+    splitScript, splitSubtitleText, createJob, runJob,
+    wavHeader, processClip, processTimeline, wav, srt, readPcm, encodeDraft, decodeDraft
+  };
 })();
 
 if (typeof module === 'object') module.exports = BreezeLongform;
