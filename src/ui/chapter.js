@@ -276,6 +276,12 @@ const VoiceTrackChapter = (longform => {
       if (segment.instruction !== undefined && (typeof segment.instruction !== 'string' || segment.instruction.length > 1000)) {
         throw new Error('第 ' + (index + 1) + ' 段的表演指令无效。');
       }
+      if (segment.cfgScale !== undefined && (typeof segment.cfgScale !== 'number' || !Number.isFinite(segment.cfgScale) || segment.cfgScale < 1 || segment.cfgScale > 3.5)) {
+        throw new Error('第 ' + (index + 1) + ' 段的引导强度无效（需在 1.0–3.5 之间）。');
+      }
+      if (segment.seed !== undefined && (!Number.isInteger(segment.seed) || segment.seed < 0 || segment.seed > 2147483647)) {
+        throw new Error('第 ' + (index + 1) + ' 段的随机种子无效。');
+      }
       const slot = segment.slot ?? index;
       if (!Number.isSafeInteger(slot) || slot < 0 || slot > 1000000 || slots.has(slot)) {
         throw new Error('第 ' + (index + 1) + ' 段的编号无效。');
@@ -301,10 +307,17 @@ const VoiceTrackChapter = (longform => {
       const instruction = segInst
         ? (role.instruction ? role.instruction + '；' + segInst : segInst)
         : role.instruction;
+      const cfgScale = segment.cfgScale && segment.cfgScale !== 1 ? Number(segment.cfgScale.toFixed(2)) : undefined;
+      const seed = Number.isInteger(segment.seed) ? segment.seed : undefined;
       for (const [partIndex, text] of longform.splitScript(segment.text).entries()) {
-        const key = JSON.stringify([segment.slot ?? index, partIndex, text, role.voiceId, instruction]);
-        pieces.push({ key, text, segmentIndex: index, speakerId: role.id, speakerName: role.name,
-          voiceId: role.voiceId, instruction });
+        const keyParts = [segment.slot ?? index, partIndex, text, role.voiceId, instruction];
+        if (cfgScale !== undefined || seed !== undefined) keyParts.push(cfgScale ?? 1, seed ?? '');
+        const key = JSON.stringify(keyParts);
+        const piece = { key, text, segmentIndex: index, speakerId: role.id, speakerName: role.name,
+          voiceId: role.voiceId, instruction };
+        if (cfgScale !== undefined) piece.cfgScale = cfgScale;
+        if (seed !== undefined) piece.seed = seed;
+        pieces.push(piece);
         if (pieces.length > maxSegments) throw new Error('合成分段超过 ' + maxSegments + ' 段，请拆成几次生成。');
       }
     });

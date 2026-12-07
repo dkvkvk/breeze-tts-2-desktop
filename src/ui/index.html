@@ -84,10 +84,26 @@
         <span class="label">台词<em>必填</em></span>
         <textarea id="d-text" rows="4" placeholder="欢迎登机。旅程，从此刻开始。"></textarea>
       </label>
+      <div class="chips vocal-chips" id="d-events" aria-label="插入情绪拟声标签">
+        <span class="chips-label">拟声标签</span>
+        <button class="chip" type="button" data-tag="[叹气] ">[叹气]</button>
+        <button class="chip" type="button" data-tag="[笑] ">[笑]</button>
+        <button class="chip" type="button" data-tag="(sigh) ">(sigh)</button>
+        <button class="chip" type="button" data-tag="(laugh) ">(laugh)</button>
+        <button class="chip" type="button" data-tag="(clears throat) ">(clears throat)</button>
+      </div>
       <label class="field">
         <span class="label">音色描述</span>
         <textarea id="d-inst" rows="2" placeholder="一位语调温和的年轻女性，吐字清晰，语速从容。"></textarea>
       </label>
+      <details class="adv">
+        <summary>生成参数（引导强度 / 随机种子 / 温度）</summary>
+        <div class="grid3">
+          <label class="field"><span class="label">引导强度 <em>1.0 默认 / 2.2 强情绪</em></span><input type="number" id="d-cfg" value="1.0" step="0.1" min="1.0" max="3.5"></label>
+          <label class="field"><span class="label">随机种子 <em>改值换读法</em></span><div class="seed-row"><input type="number" id="d-seed" value="42" min="0" max="2147483647"><button class="btn btn-sm btn-ghost" id="d-rand" type="button">随机</button></div></label>
+          <label class="field"><span class="label">采样温度 <em>0 = 模型默认</em></span><input type="number" id="d-temp" value="0" step="0.05" min="0" max="2"></label>
+        </div>
+      </details>
       <div class="design-presets">
         <label class="label" for="d-preset-list">本地预设</label>
         <div class="preset-row">
@@ -147,6 +163,14 @@
         <span class="label">台词<em>必填</em></span>
         <textarea id="c-text" rows="4" placeholder="好久没有听到你的声音了。"></textarea>
       </label>
+      <details class="adv">
+        <summary>生成参数（引导强度 / 随机种子 / 温度）</summary>
+        <div class="grid3">
+          <label class="field"><span class="label">引导强度 <em>1.0 默认</em></span><input type="number" id="c-cfg" value="1.0" step="0.1" min="1.0" max="3.5"></label>
+          <label class="field"><span class="label">随机种子 <em>改值换读法</em></span><div class="seed-row"><input type="number" id="c-seed" value="42" min="0" max="2147483647"><button class="btn btn-sm btn-ghost" id="c-rand" type="button">随机</button></div></label>
+          <label class="field"><span class="label">采样温度 <em>0 = 模型默认</em></span><input type="number" id="c-temp" value="0" step="0.05" min="0" max="2"></label>
+        </div>
+      </details>
       <div class="btn-row">
         <button class="btn btn-primary" id="c-go">生成语音</button>
         <button class="btn btn-ghost" id="c-stop" disabled>停止</button>
@@ -159,6 +183,14 @@
         <span class="label">台词<em>必填</em></span>
         <textarea id="r-text" rows="4" placeholder="我需要和你谈谈昨晚发生的事。"></textarea>
       </label>
+      <div class="chips vocal-chips" id="r-events" aria-label="插入情绪拟声标签">
+        <span class="chips-label">拟声标签</span>
+        <button class="chip" type="button" data-tag="[叹气] ">[叹气]</button>
+        <button class="chip" type="button" data-tag="[笑] ">[笑]</button>
+        <button class="chip" type="button" data-tag="(sigh) ">(sigh)</button>
+        <button class="chip" type="button" data-tag="(laugh) ">(laugh)</button>
+        <button class="chip" type="button" data-tag="(clears throat) ">(clears throat)</button>
+      </div>
       <label class="field">
         <span class="label">表演指令<em>越具体越准</em></span>
         <textarea id="r-inst" rows="4" placeholder="压低声音，语气克制而严肃，句子之间停顿稍长。"></textarea>
@@ -173,6 +205,14 @@
         <span class="label">参考音色<em>可选</em></span>
         <select id="r-voice"><option value="">不使用（仅靠指令）</option></select>
       </label>
+      <details class="adv">
+        <summary>生成参数（引导强度 / 随机种子 / 温度）</summary>
+        <div class="grid3">
+          <label class="field"><span class="label">引导强度 <em>含标签建议 2.0–2.5</em></span><input type="number" id="r-cfg" value="1.0" step="0.1" min="1.0" max="3.5"></label>
+          <label class="field"><span class="label">随机种子 <em>改值换读法</em></span><div class="seed-row"><input type="number" id="r-seed" value="42" min="0" max="2147483647"><button class="btn btn-sm btn-ghost" id="r-rand" type="button">随机</button></div></label>
+          <label class="field"><span class="label">采样温度 <em>0 = 模型默认</em></span><input type="number" id="r-temp" value="0" step="0.05" min="0" max="2"></label>
+        </div>
+      </details>
       <div class="btn-row">
         <button class="btn btn-primary" id="r-go">生成语音</button>
         <button class="btn btn-ghost" id="r-stop" disabled>停止</button>
@@ -251,6 +291,7 @@
       </label>
       <div class="btn-row longform-use-design">
         <button class="btn btn-sm" id="b-use-design" type="button">使用音色设计的描述</button>
+        <button class="btn btn-sm btn-ghost" id="b-lock-voice" type="button" hidden>先将此描述锁定为固定音色（防漂移）</button>
       </div>
       <div class="grid2">
         <label class="field">

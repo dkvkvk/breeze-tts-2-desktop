@@ -6,21 +6,40 @@ const BreezeLongform = (() => {
   const maxDraftBytes = 128 * 1024;
   const maxPieces = 200;
   const pieceLength = 100;
+  const latinPieceLength = 240;
   const maxSamples = 20 * 60 * sampleRate;
+
+  function lineBudget(chars) {
+    let latin = 0;
+    let cjk = 0;
+    for (const ch of chars) {
+      if (/[A-Za-z]/.test(ch)) latin++;
+      else if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(ch)) cjk++;
+    }
+    return latin > 0 && latin >= cjk * 3 ? latinPieceLength : pieceLength;
+  }
 
   function splitScript(script) {
     if (script.length > maxChars) throw new Error('一次最多处理 ' + maxChars + ' 字，请拆成几次生成。');
     const pieces = [];
     for (const line of script.split(/\r\n?|\n/)) {
       const chars = Array.from(line.trim());
+      const budget = lineBudget(chars);
       let start = 0;
       while (start < chars.length) {
-        let end = Math.min(start + pieceLength, chars.length);
+        let end = Math.min(start + budget, chars.length);
         if (end < chars.length) {
-          const minimum = start + Math.floor(pieceLength / 2);
-          for (const boundary of [/[。！？!?；;…]/u, /[，、,:：]/u, /\s/u]) {
+          const minimum = start + Math.floor(budget / 2);
+          for (const boundary of [/[。！？!?；;…]/u, /(?<=\.)(?=\s|$)/u, /[，、,:：]/u, /\s/u]) {
             let index = end - 1;
-            while (index >= minimum && !boundary.test(chars[index])) index--;
+            while (index >= minimum) {
+              if (boundary.source.startsWith('(?<=')) {
+                if (chars[index] === '.' && (index + 1 >= chars.length || /\s/.test(chars[index + 1]))) break;
+              } else if (boundary.test(chars[index])) {
+                break;
+              }
+              index--;
+            }
             if (index >= minimum) {
               end = index + 1;
               break;

@@ -98,11 +98,17 @@ function pumpWave(waveEl, peak, idx) {
 }
 
 /* ---------------- 流式合成 ---------------- */
-function streamSpeech(url, form, ui, onDone) {
+var PREBUFFER_SAMPLES = Math.round(SR * 0.75);
+
+function streamSpeech(url, form, ui, onDone, opts) {
   if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
+  opts = opts || {};
   var parts = [];
   var total = 0;
   var carry = null;
+  var pendingPlay = [];
+  var pendingSamples = 0;
+  var playbackStarted = false;
   var t0 = performance.now();
   var ttfa = 0;
   var bars = 0;
@@ -112,6 +118,16 @@ function streamSpeech(url, form, ui, onDone) {
   ui.stop.disabled = false;
   ui.go.disabled = true;
   setStatus('busy', '正在生成');
+
+  function flushPrebuffer() {
+    if (!pendingPlay.length) return;
+    playbackStarted = true;
+    for (var i = 0; i < pendingPlay.length; i++) {
+      pumpWave(wave, queuePCM(pendingPlay[i]), bars++);
+    }
+    pendingPlay = [];
+    pendingSamples = 0;
+  }
 
   var card = document.createElement('div');
   card.className = 'card';
@@ -126,13 +142,36 @@ function streamSpeech(url, form, ui, onDone) {
   player.hidden = true;
   card.appendChild(player);
   var dl = document.createElement('button');
+  dl.type = 'button';
   dl.className = 'btn btn-sm';
   dl.textContent = '下载 WAV';
   dl.hidden = true;
+  var saveVoiceBtn = document.createElement('button');
+  saveVoiceBtn.type = 'button';
+  saveVoiceBtn.className = 'btn btn-sm btn-ghost';
+  saveVoiceBtn.textContent = '存为音色';
+  saveVoiceBtn.hidden = true;
   var row = document.createElement('div');
   row.className = 'btn-row';
   row.appendChild(dl);
+  if (opts.saveText) row.appendChild(saveVoiceBtn);
   card.appendChild(row);
+
+  var saveForm = document.createElement('form');
+  saveForm.className = 'save-voice-inline';
+  saveForm.hidden = true;
+  var saveName = document.createElement('input');
+  saveName.type = 'text';
+  saveName.maxLength = 32;
+  saveName.placeholder = '输入音色名称（如 narrator_en）';
+  var saveGo = document.createElement('button');
+  saveGo.type = 'submit';
+  saveGo.className = 'btn btn-sm btn-primary';
+  saveGo.textContent = '确认保存';
+  saveForm.appendChild(saveName);
+  saveForm.appendChild(saveGo);
+  card.appendChild(saveForm);
+
   if (ui.out._blobUrl) {
     URL.revokeObjectURL(ui.out._blobUrl);
     ui.out._blobUrl = null;
@@ -142,7 +181,37 @@ function streamSpeech(url, form, ui, onDone) {
 
   var q = function (k) { return meta.querySelector('[data-k="' + k + '"]'); };
   var blobUrl = null;
+  var finalBlob = null;
   dl.onclick = function () { if (blobUrl) { var a = document.createElement('a'); a.href = blobUrl; a.download = 'breeze-' + Date.now() + '.wav'; a.click(); } };
+  saveVoiceBtn.onclick = function () {
+    saveForm.hidden = !saveForm.hidden;
+    if (!saveForm.hidden) saveName.focus();
+  };
+  saveForm.onsubmit = function (ev) {
+    ev.preventDefault();
+    if (!finalBlob) return;
+    var displayName = saveName.value.trim();
+    if (!displayName) { toast('请先填写音色名称'); saveName.focus(); return; }
+    saveGo.disabled = true;
+    var safeId = impStem(displayName);
+    var fd = new FormData();
+    fd.append('ref_audio', finalBlob, safeId + '.wav');
+    fd.append('ref_text', String(opts.saveText || '').trim());
+    fd.append('name', safeId + '-' + Math.random().toString(36).slice(2, 6));
+    if (opts.saveDescription) fd.append('description', String(opts.saveDescription).slice(0, 1000));
+    fd.append('metadata', JSON.stringify({ display_name: displayName }));
+    fetch('/api/voices', { method: 'POST', body: fd })
+      .then(function (r) { if (!r.ok) throw new Error('保存失败 HTTP ' + r.status); return r.json(); })
+      .then(function () { return loadVoices(); })
+      .then(function () {
+        saveForm.hidden = true;
+        saveVoiceBtn.disabled = true;
+        saveVoiceBtn.textContent = '已存为音色';
+        toast('已将此次声音保存为「' + displayName + '」，可在长文与章节配音中锁定复用。');
+      })
+      .catch(function (e) { toast(String((e && e.message) || e)); })
+      .finally(function () { saveGo.disabled = false; });
+  };
 
   fetch(url, { method: 'POST', body: form, signal: ac.signal })
     .then(function (res) {
@@ -168,13 +237,20 @@ function streamSpeech(url, form, ui, onDone) {
           parts.push(i16);
           total += i16.length;
           q('sec').textContent = (total / SR).toFixed(2);
-          pumpWave(wave, queuePCM(i16), bars++);
+          if (!playbackStarted) {
+            pendingPlay.push(i16);
+            pendingSamples += i16.length;
+            if (pendingSamples >= PREBUFFER_SAMPLES) flushPrebuffer();
+          } else {
+            pumpWave(wave, queuePCM(i16), bars++);
+          }
           return pump();
         });
       }
       return pump();
     })
     .then(function () {
+      flushPrebuffer();
       q('st').textContent = '完成';
       var wall = (performance.now() - t0) / 1000;
       var audio = total / SR;
@@ -183,12 +259,13 @@ function streamSpeech(url, form, ui, onDone) {
         (audio > 0 ? (wall / audio).toFixed(2) : '—') + '</b></span>';
       meta.insertAdjacentHTML('beforeend', extra.innerHTML);
       if (total > 0) {
-        var blob = wavBlob(parts, total);
-        blobUrl = URL.createObjectURL(blob);
+        finalBlob = wavBlob(parts, total);
+        blobUrl = URL.createObjectURL(finalBlob);
         ui.out._blobUrl = blobUrl;
         player.src = blobUrl;
         player.hidden = false;
         dl.hidden = false;
+        if (opts.saveText) saveVoiceBtn.hidden = false;
       }
       setStatus('ok', '就绪');
       ui.go.disabled = false;
@@ -399,13 +476,59 @@ function switchTab(name) {
 /* ---------------- 表单读取 ---------------- */
 function fileOf(input) { return input.files && input.files[0] ? input.files[0] : null; }
 
-function buildSpeechForm(text, instruction, voiceId, refAudio, refText) {
+function buildSpeechForm(text, instruction, voiceId, refAudio, refText, opts) {
   var f = new FormData();
   f.append('text', text);
   if (instruction) f.append('instruction', instruction);
   if (voiceId) f.append('voice_id', voiceId);
   if (refAudio) { f.append('ref_audio', refAudio, refAudio.name); f.append('ref_text', refText || ''); }
+  if (opts) {
+    var cfg = Number(opts.cfgScale);
+    if (isFinite(cfg) && cfg > 1) f.append('cfg_scale', cfg.toFixed(2));
+    var seed = Number(opts.seed);
+    if (Number.isInteger(seed) && seed >= 0) f.append('seed', String(seed));
+    var temp = Number(opts.temperature);
+    if (isFinite(temp) && temp > 0) f.append('temperature', temp.toFixed(2));
+  }
   return f;
+}
+
+function readGenOpts(prefix) {
+  return {
+    cfgScale: Number($(prefix + '-cfg') ? $(prefix + '-cfg').value : 1),
+    seed: Number($(prefix + '-seed') ? $(prefix + '-seed').value : 42),
+    temperature: Number($(prefix + '-temp') ? $(prefix + '-temp').value : 0)
+  };
+}
+
+function bindSeedRandom(prefix) {
+  var btn = $(prefix + '-rand');
+  var input = $(prefix + '-seed');
+  if (!btn || !input) return;
+  btn.onclick = function () {
+    input.value = String(Math.floor(Math.random() * 999999) + 1);
+  };
+}
+
+function bindVocalChips(containerId, textareaId, cfgId) {
+  var box = $(containerId);
+  var ta = $(textareaId);
+  var cfg = $(cfgId);
+  if (!box || !ta) return;
+  Array.prototype.forEach.call(box.querySelectorAll('.chip[data-tag]'), function (btn) {
+    btn.onclick = function () {
+      var tag = btn.dataset.tag || '';
+      var start = ta.selectionStart || 0;
+      var end = ta.selectionEnd || 0;
+      ta.value = ta.value.slice(0, start) + tag + ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = start + tag.length;
+      if (cfg && Number(cfg.value) <= 1.0) {
+        cfg.value = '2.2';
+        toast('已插入标签，并将引导强度设为 2.2 以增强触发效果。');
+      }
+    };
+  });
 }
 
 /* ---------------- 各页面绑定 ---------------- */
@@ -485,11 +608,16 @@ function bindDesignPresets() {
 function bindDesign() {
   var u = ui('d');
   bindDesignPresets();
+  bindSeedRandom('d');
+  bindVocalChips('d-events', 'd-text', 'd-cfg');
   u.stop.onclick = stopStream;
   u.go.onclick = function () {
     var text = $('d-text').value.trim();
     if (!text) { toast('台词不能为空'); return; }
-    streamSpeech('/api/speech', buildSpeechForm(text, $('d-inst').value.trim(), '', null, ''), u);
+    var inst = $('d-inst').value.trim();
+    streamSpeech('/api/speech', buildSpeechForm(text, inst, '', null, '', readGenOpts('d')), u, null, {
+      saveText: text, saveDescription: inst
+    });
   };
 }
 
@@ -503,6 +631,7 @@ function syncCloneMode() {
 }
 function bindClone() {
   var u = ui('c');
+  bindSeedRandom('c');
   u.stop.onclick = stopStream;
   Array.prototype.forEach.call(document.querySelectorAll('#c-src .seg-item'), function (b) {
     b.onclick = function () { cloneMode = b.dataset.mode; syncCloneMode(); };
@@ -563,17 +692,18 @@ function bindClone() {
   u.go.onclick = function () {
     var text = $('c-text').value.trim();
     if (!text) { toast('台词不能为空'); return; }
+    var opts = readGenOpts('c');
     if (cloneMode === 'library') {
       var vid = $('c-voice').value;
       if (!vid) { toast('音色库为空，请改用上传录音'); return; }
-      streamSpeech('/api/speech', buildSpeechForm(text, '', vid, null, ''), u);
+      streamSpeech('/api/speech', buildSpeechForm(text, '', vid, null, '', opts), u);
     } else {
       var file = fileOf($('c-file'));
       var refText = $('c-reftext').value.trim();
       if (!file) { toast('请先选择参考音频'); return; }
       if (!refText) { toast('逐字稿必须填写'); return; }
       prepareUploadWav(file, 30).then(function (wavFile) {
-        streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText), u);
+        streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText, opts), u);
       }).catch(function (e) { toast('参考音频解码失败：' + String((e && e.message) || e)); });
     }
   };
@@ -581,6 +711,8 @@ function bindClone() {
 
 function bindDirect() {
   var u = ui('r');
+  bindSeedRandom('r');
+  bindVocalChips('r-events', 'r-text', 'r-cfg');
   u.stop.onclick = stopStream;
   Array.prototype.forEach.call(document.querySelectorAll('#r-chips .chip'), function (c) {
     c.onclick = function () { $('r-inst').value = c.textContent; };
@@ -589,7 +721,10 @@ function bindDirect() {
     var text = $('r-text').value.trim();
     if (!text) { toast('台词不能为空'); return; }
     var inst = $('r-inst').value.trim();
-    streamSpeech('/api/speech', buildSpeechForm(text, inst, $('r-voice').value, null, ''), u);
+    var vid = $('r-voice').value;
+    streamSpeech('/api/speech', buildSpeechForm(text, inst, vid, null, '', readGenOpts('r')), u, null, {
+      saveText: vid ? '' : text, saveDescription: inst
+    });
   };
 }
 

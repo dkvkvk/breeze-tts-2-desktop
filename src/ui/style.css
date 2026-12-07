@@ -163,6 +163,13 @@ input[type=file]:hover{border-color:var(--fg);color:var(--fg)}
 .seg-item.is-on{background:var(--fg);color:#fff}
 
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 22px}
+.vocal-chips{align-items:center}
+.chips-label{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted)}
+.seed-row{display:flex;gap:6px;align-items:center}
+.seed-row input{min-width:0}
+.seed-row .btn{flex:none}
+.save-voice-inline{display:flex;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.save-voice-inline input{max-width:220px;padding:6px 10px;font-size:13px}
 .chip{background:#fff;border:1px solid var(--line);border-radius:2px;padding:6px 12px;font-size:12px;color:var(--muted);cursor:pointer}
 .chip:hover{border-color:var(--fg);color:var(--fg)}
 

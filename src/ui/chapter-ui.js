@@ -86,9 +86,11 @@ function bindChapter() {
       title: title.value.trim(), source: chapter.source, mode: chapter.mode, pauseMs: Number(gap.value),
       roles: chapter.roles.map(({ id, name, voiceId, instruction }) => ({ id, name, voiceId, instruction })),
       ranges: chapter.segments.map(({ start, end }) => [start, end]),
-      segments: chapter.segments.map(({ text, speakerId, slot, instruction }) => {
+      segments: chapter.segments.map(({ text, speakerId, slot, instruction, cfgScale, seed }) => {
         const entry = { text, speakerId, slot };
         if (typeof instruction === 'string' && instruction.trim()) entry.instruction = instruction.trim();
+        if (typeof cfgScale === 'number' && cfgScale !== 1) entry.cfgScale = cfgScale;
+        if (Number.isInteger(seed)) entry.seed = seed;
         return entry;
       })
     };
@@ -1234,6 +1236,9 @@ function bindChapter() {
   view('preview-mark').onclick = () => play(jobPath() + '/preview/' + range.index);
   view('rerun-mark').onclick = () => {
     const index = range.index;
+    if (chapter?.segments?.[index]) {
+      chapter.segments[index].seed = Math.floor(Math.random() * 999999) + 1;
+    }
     dismissTools();
     submit(false, index);
   };

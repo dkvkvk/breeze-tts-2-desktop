@@ -55,6 +55,8 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         form.append('text', piece.text);
         if (piece.voiceId) form.append('voice_id', piece.voiceId);
         if (piece.instruction) form.append('instruction', piece.instruction);
+        if (piece.cfgScale && piece.cfgScale !== 1) form.append('cfg_scale', String(piece.cfgScale));
+        if (Number.isInteger(piece.seed)) form.append('seed', String(piece.seed));
         const upstreamSignal = AbortSignal.any([signal, AbortSignal.timeout(600000)]);
         // An aborted HTTP request can leave the engine finishing that turn in the background.
         while (true) {

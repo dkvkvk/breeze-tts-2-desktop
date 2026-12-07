@@ -114,9 +114,11 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     return {
       pauseMs: input.pauseMs,
       roles: input.roles.map(({ id, name, voiceId, instruction }) => ({ id, name, voiceId, instruction })),
-      segments: input.segments.map(({ text, speakerId, slot, instruction }) => {
+      segments: input.segments.map(({ text, speakerId, slot, instruction, cfgScale, seed }) => {
         const entry = { text, speakerId, slot };
         if (typeof instruction === 'string' && instruction.trim()) entry.instruction = instruction.trim();
+        if (typeof cfgScale === 'number' && cfgScale !== 1) entry.cfgScale = cfgScale;
+        if (Number.isInteger(seed)) entry.seed = seed;
         return entry;
       })
     };

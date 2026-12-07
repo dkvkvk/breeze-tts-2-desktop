@@ -50,13 +50,16 @@ function bindLongform() {
   const status = $('b-status');
   const list = $('b-list');
   const copyInstruction = $('b-use-design');
+  const lockVoice = $('b-lock-voice');
   const saveDraft = $('b-draft');
   let pieces = [];
   let rows = [];
   let job = null;
   let jobPieces = [];
   let jobKey = '';
+  let segmentSeeds = [];
   let submitting = false;
+  let locking = false;
   let importing = false;
   let pollTimer = null;
   const { clear: clearPlayer, listen } = generatedAudio(player);
@@ -106,9 +109,13 @@ function bindLongform() {
       pieces = [];
       $('b-plan').textContent = error.message;
     }
-    const running = isBusy() || submitting;
+    const running = isBusy() || submitting || locking;
     const controls = [text, file, instruction, voice, gap, copyInstruction];
     controls.forEach(control => { control.disabled = running || importing; });
+    if (lockVoice) {
+      lockVoice.hidden = Boolean(voice.value) || !instruction.value.trim();
+      lockVoice.disabled = running || importing;
+    }
     go.disabled = running || importing || !pieces.length || (sameSettings() && job.state === 'complete');
     stop.disabled = submitting || !isBusy();
     saveDraft.disabled = importing || !pieces.length;
@@ -213,8 +220,12 @@ function bindLongform() {
 
   async function startOrUpdate(redoSegment = null) {
     if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
-    if (importing || submitting || isBusy() || !pieces.length) return;
+    if (importing || submitting || locking || isBusy() || !pieces.length) return;
     const settings = inputs();
+    if (segmentSeeds.length !== pieces.length) segmentSeeds = pieces.map(() => undefined);
+    if (redoSegment !== null) {
+      segmentSeeds[redoSegment] = Math.floor(Math.random() * 999999) + 1;
+    }
     const spec = {
       title: name,
       source: settings.text,
@@ -222,7 +233,11 @@ function bindLongform() {
       pauseMs: settings.pauseMs,
       includeSpeakers: false,
       roles: [{ id: 'narrator', name: '旁白', voiceId: settings.voiceId, instruction: settings.instruction }],
-      segments: pieces.map(line => ({ speakerId: 'narrator', text: line }))
+      segments: pieces.map((line, i) => {
+        const seg = { speakerId: 'narrator', text: line };
+        if (Number.isInteger(segmentSeeds[i])) seg.seed = segmentSeeds[i];
+        return seg;
+      })
     };
 
     const resuming = redoSegment === null && canResume();
@@ -305,6 +320,48 @@ function bindLongform() {
     instruction.value = description;
     refresh();
   };
+
+  if (lockVoice) {
+    lockVoice.onclick = async () => {
+      const desc = instruction.value.trim();
+      if (!desc || locking || isBusy()) return;
+      locking = true;
+      lockVoice.textContent = '正在生成并锁定音色…';
+      refresh();
+      try {
+        const isLatin = /[A-Za-z]/.test(desc) && !/[\p{Script=Han}]/u.test(desc);
+        const refText = isLatin
+          ? 'Good morning. Today we are going to read this passage clearly at a steady, natural pace.'
+          : '天色渐亮，窗外传来轻轻的脚步声。我们先到门口看看，再决定往哪里走。';
+        const signal = AbortSignal.timeout(180000);
+        const response = await req('/api/speech', {
+          method: 'POST', body: buildSpeechForm(refText, desc, '', null, ''), signal
+        });
+        const clip = await BreezeLongform.readPcm(response, BreezeLongform.sampleRate * 30, signal);
+        const wav = BreezeLongform.wav([{ ...clip, start: 0 }], 0);
+        const displayName = '长文锁定-' + new Date().toTimeString().slice(0, 5).replace(':', '');
+        const fd = new FormData();
+        fd.append('ref_audio', wav, 'locked.wav');
+        fd.append('ref_text', refText);
+        fd.append('description', desc.slice(0, 1000));
+        fd.append('metadata', JSON.stringify({ display_name: displayName }));
+        fd.append('name', 'longform-' + crypto.randomUUID().slice(0, 8));
+        const savedVoice = await (await req('/api/voices', { method: 'POST', body: fd, signal })).json();
+        await loadVoices();
+        if (savedVoice?.id) {
+          voice.value = savedVoice.id;
+          instruction.value = '';
+          toast('已将音色锁定为「' + displayName + '」，多段长文不会再音色漂移。');
+        }
+      } catch (error) {
+        toast('锁定音色失败：' + error.message);
+      } finally {
+        locking = false;
+        lockVoice.textContent = '先将此描述锁定为固定音色（防漂移）';
+        refresh();
+      }
+    };
+  }
 
   file.onchange = async () => {
     const script = fileOf(file);

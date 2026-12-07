@@ -263,3 +263,32 @@ test('/local/update and /local/open-release require desktopToken and restrict ex
   });
   assert.equal(openedUrl, 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v2.8.0');
 });
+
+test('splitScript keeps full English sentences intact up to 240 chars and chapter passes cfgScale and seed', () => {
+  const english = 'Today we are going to examine how urban trees significantly reduce summer temperatures across dense metropolitan neighborhoods. A 1998 field study proved that shaded streets stay up to four degrees cooler than exposed asphalt roads.';
+  // 231 chars -> should stay as 1 intact piece instead of being chopped mid-sentence at 100 chars!
+  assert.deepEqual(longform.splitScript(english), [english]);
+
+  const longEnglish = english + ' Furthermore, increasing canopy coverage by thirty-five percent lowers peak afternoon electricity demand during severe heat waves.';
+  const split = longform.splitScript(longEnglish);
+  assert.equal(split.length, 2);
+  assert.ok(split[0].endsWith('.'), 'should split cleanly at sentence period: ' + split[0]);
+
+  const pieces = chapter.prepare({
+    pauseMs: 500,
+    roles: [{ id: 'narrator', name: '旁白', voiceId: '', instruction: '' }],
+    segments: [
+      { speakerId: 'narrator', text: '[叹气] 没事的。', cfgScale: 2.2, seed: 777 },
+      { speakerId: 'narrator', text: '走吧。' }
+    ]
+  });
+  assert.equal(pieces[0].cfgScale, 2.2);
+  assert.equal(pieces[0].seed, 777);
+  assert.equal(pieces[1].cfgScale, undefined);
+  assert.equal(pieces[1].seed, undefined);
+  assert.throws(() => chapter.validate({
+    pauseMs: 500,
+    roles: [{ id: 'narrator', name: '旁白', voiceId: '', instruction: '' }],
+    segments: [{ speakerId: 'narrator', text: '测试', cfgScale: 5.0 }]
+  }), /引导强度/);
+});
