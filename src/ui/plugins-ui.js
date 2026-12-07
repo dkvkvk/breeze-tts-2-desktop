@@ -4,6 +4,57 @@
   const registeredInits = new Map();
   const mountedPlugins = new Map();
   let lastData = { installed: [], catalog: [], modules: [], source: '', catalogError: '' };
+  let bgCheckScheduled = false;
+
+  function compareVer(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map(Number);
+    const pb = String(b || '').replace(/^v/i, '').split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      const da = Number.isFinite(pa[i]) ? pa[i] : 0;
+      const db = Number.isFinite(pb[i]) ? pb[i] : 0;
+      if (da !== db) return da > db ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function findUpdatable(installed, catalog) {
+    const catMap = new Map((catalog || []).map(p => [p.id, p]));
+    const out = [];
+    for (const local of installed || []) {
+      const remote = catMap.get(local.id);
+      if (remote && remote.version && compareVer(remote.version, local.version) > 0) {
+        out.push({ local, remote });
+      }
+    }
+    return out;
+  }
+
+  function updatePluginBadges(installed, catalog) {
+    const updatable = findUpdatable(installed, catalog);
+    const ids = new Set(updatable.map(x => x.local.id));
+    const openBtn = $('plugins-open');
+    if (openBtn) {
+      if (updatable.length > 0) {
+        openBtn.textContent = '插件 · ' + updatable.length + ' 更新';
+        openBtn.classList.add('has-update');
+        openBtn.title = '有 ' + updatable.length + ' 个插件可升级：' + updatable.map(x => x.local.name + ' v' + x.remote.version).join('、');
+      } else {
+        openBtn.textContent = '插件';
+        openBtn.classList.remove('has-update');
+        openBtn.title = '按需下载和启停功能插件';
+      }
+    }
+    const upAll = $('pl-upgrade-all');
+    if (upAll) {
+      upAll.hidden = updatable.length === 0;
+      upAll.textContent = '全部升级 (' + updatable.length + ')';
+    }
+    for (const [id, entry] of mountedPlugins.entries()) {
+      entry.navBtn.classList.toggle('has-plugin-update', ids.has(id));
+      entry.navBtn.title = ids.has(id) ? '有新版本可升级，点击右上角「插件」更新' : '';
+    }
+    return updatable;
+  }
 
   function register(id, initFn) {
     registeredInits.set(id, initFn);
@@ -185,7 +236,7 @@
       const actions = document.createElement('div');
       actions.className = 'lib-actions';
       if (local) {
-        if (item.version && local.version && item.version !== local.version) {
+        if (item.version && local.version && compareVer(item.version, local.version) > 0) {
           const upBtn = document.createElement('button');
           upBtn.type = 'button';
           upBtn.className = 'btn btn-sm btn-primary';
@@ -326,6 +377,24 @@
     applyModuleVisibility(data.modules);
     await syncMounted(data.installed);
     renderPluginModal(data);
+    updatePluginBadges(data.installed, data.catalog);
+  }
+
+  function schedulePluginUpdateCheck() {
+    if (bgCheckScheduled) return;
+    bgCheckScheduled = true;
+    setTimeout(async () => {
+      try {
+        const res = await fetch('/local/plugins?refresh=1');
+        if (!res.ok) return;
+        const data = await res.json();
+        lastData = data;
+        const updatable = updatePluginBadges(data.installed, data.catalog);
+        if (updatable.length > 0) {
+          toast('发现 ' + updatable.length + ' 个插件有新版本（' + updatable.map(x => x.local.name).join('、') + '），点右上角「插件」可一键升级。', 5000);
+        }
+      } catch { /* Offline or network unavailable; ignore silently. */ }
+    }, 4000);
   }
 
   async function bootPlugins() {
@@ -335,6 +404,7 @@
       const data = await res.json();
       applyModuleVisibility(data.modules);
       await syncMounted(data.installed);
+      if ((data.installed || []).length > 0) schedulePluginUpdateCheck();
     } catch { /* Non-fatal if offline or mock server. */ }
   }
 
@@ -350,6 +420,26 @@
     $('pl-refresh').onclick = () => {
       $('pl-source').textContent = '正在刷新 GitHub 插件索引…';
       refreshPlugins(true).then(() => toast('插件目录已刷新')).catch(e => toast(e.message));
+    };
+    $('pl-upgrade-all').onclick = async () => {
+      const updatable = findUpdatable(lastData.installed, lastData.catalog);
+      if (!updatable.length) return;
+      const btn = $('pl-upgrade-all');
+      btn.disabled = true;
+      btn.textContent = '正在升级…';
+      let okCount = 0;
+      try {
+        for (const item of updatable) {
+          const res = await fetch('/local/plugins/install', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.local.id })
+          });
+          if (res.ok) { unmountPlugin(item.local.id); okCount++; }
+        }
+        await refreshPlugins(false);
+        toast('已全部升级完成（共 ' + okCount + ' 个插件）');
+      } catch (e) { toast('升级失败：' + e.message); }
+      finally { btn.disabled = false; }
     };
     $('pl-mode-lite').onclick = async () => {
       for (const id of ['chapter', 'longform', 'convert']) {
