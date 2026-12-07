@@ -1419,15 +1419,11 @@ function maybeShowOnboard() {
   if (!seen) bar.hidden = false;
 }
 
-function loadDemoChapter() {
-  dismissOnboard();
-  $('help-modal').hidden = true;
-  switchTab('chapter');
+function fillDemoChapterSource() {
   var titleEl = $('chapter-title');
   var modeEl = $('chapter-mode');
   var sourceEl = $('chapter-source');
-  var parseBtn = $('chapter-parse');
-  if (!sourceEl || !parseBtn) return;
+  if (!sourceEl) return false;
   titleEl.value = '雨夜码头（新手示例）';
   modeEl.value = 'novel';
   sourceEl.value = [
@@ -1436,6 +1432,15 @@ function loadDemoChapter() {
     '周明叹道：“广播说今晚风浪太大，已经停航了。”',
     '“别慌，年轻人，进值班室喝杯热茶吧。”他笑着说。'
   ].join('\n\n');
+  return true;
+}
+
+function loadDemoChapter() {
+  dismissOnboard();
+  $('help-modal').hidden = true;
+  switchTab('chapter');
+  var parseBtn = $('chapter-parse');
+  if (!fillDemoChapterSource() || !parseBtn) return;
   parseBtn.click();
   toast('已载入示例章节：试试点击彩色下划线、按 Alt+N 跳到待确认对白，或展开角色栏点「一键配音色」。', 4500);
 }
@@ -1553,19 +1558,21 @@ function bindHelpAndUpdates() {
   var modal = $('help-modal');
   var updModal = $('update-modal');
   if (!modal) return;
+  if (window.VoiceTrackTour) VoiceTrackTour.bind();
 
-  function showHelpTab(name) {
-    Array.prototype.forEach.call(document.querySelectorAll('#help-tabs .seg-item'), function (b) {
-      b.classList.toggle('is-on', b.dataset.helpTab === name);
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('.help-pane'), function (p) {
-      p.hidden = p.dataset.helpPane !== name;
-    });
+  function startQuickTour() {
+    dismissOnboard();
+    if (window.VoiceTrackTour) {
+      VoiceTrackTour.startQuick({ onComplete: dismissOnboard });
+    }
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll('#help-tabs .seg-item'), function (b) {
-    b.onclick = function () { showHelpTab(b.dataset.helpTab); };
-  });
+  function startChapterTour() {
+    dismissOnboard();
+    if (window.VoiceTrackTour) {
+      VoiceTrackTour.startChapter({ fillDemoOnly: fillDemoChapterSource, onComplete: dismissOnboard });
+    }
+  }
 
   $('help-open').onclick = function () {
     modal.hidden = false;
@@ -1580,19 +1587,10 @@ function bindHelpAndUpdates() {
   $('help-close').onclick = function () { modal.hidden = true; };
   modal.onclick = function (e) { if (e.target === modal) modal.hidden = true; };
 
-  $('help-load-demo').onclick = loadDemoChapter;
-  $('help-try-design').onclick = function () {
-    dismissOnboard();
-    modal.hidden = true;
-    switchTab('design');
-    var dText = $('d-text');
-    var dInst = $('d-inst');
-    if (dText && !dText.value.trim()) dText.value = '欢迎使用声轨工坊，这是一段由本地模型生成的试听语音。';
-    if (dInst && !dInst.value.trim()) dInst.value = '语调温和清晰的年轻女声，吐字自然从容。';
-    if (dText) dText.focus();
-  };
+  $('help-tour-quick').onclick = startQuickTour;
+  $('help-tour-chapter').onclick = startChapterTour;
 
-  $('onboard-help').onclick = function () { dismissOnboard(); showHelpTab('start'); $('help-open').click(); };
+  $('onboard-help').onclick = startQuickTour;
   $('onboard-demo').onclick = loadDemoChapter;
   $('onboard-dismiss').onclick = dismissOnboard;
 
@@ -1626,6 +1624,7 @@ function bindHelpAndUpdates() {
   }
 
   document.addEventListener('keydown', function (e) {
+    if (window.VoiceTrackTour && VoiceTrackTour.isActive()) return;
     if (e.key === 'F1') {
       e.preventDefault();
       $('help-open').click();

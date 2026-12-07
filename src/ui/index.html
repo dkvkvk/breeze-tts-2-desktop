@@ -75,12 +75,12 @@
     <div id="onboard-bar" class="onboard-bar" hidden>
       <div class="onboard-copy">
         <strong>第一次使用声轨工坊？</strong>
-        <span>3 步上手多角色配音与字幕制作，也可以先一键载入示例体验效果。</span>
+        <span>跟着箭头 30 秒走一遍核心按钮，或直接载入示例听效果。</span>
       </div>
       <div class="onboard-actions">
-        <button class="btn btn-sm btn-primary" id="onboard-help" type="button">查看新手教程</button>
+        <button class="btn btn-sm btn-primary" id="onboard-help" type="button">开始箭头引导</button>
         <button class="btn btn-sm" id="onboard-demo" type="button">载入示例试一试</button>
-        <button class="btn btn-sm btn-ghost" id="onboard-dismiss" type="button">我知道了</button>
+        <button class="btn btn-sm btn-ghost" id="onboard-dismiss" type="button">跳过</button>
       </div>
     </div>
 
@@ -614,82 +614,38 @@
 <div id="help-modal" class="modal" hidden>
   <div class="modal-box help-box">
     <div class="modal-head">
-      <span class="modal-title">使用帮助与新手教程</span>
+      <span class="modal-title">交互引导与帮助</span>
       <button class="btn btn-sm" id="help-close" type="button">关闭</button>
     </div>
     <div class="modal-body">
-      <div class="seg help-tabs" id="help-tabs" role="tablist" aria-label="帮助分类">
-        <button class="seg-item is-on" type="button" data-help-tab="start">快速上手</button>
-        <button class="seg-item" type="button" data-help-tab="chapter">章节配音指南</button>
-        <button class="seg-item" type="button" data-help-tab="faq">音色、更新与 FAQ</button>
+      <div class="tour-launch-grid">
+        <button class="tour-card is-primary" id="help-tour-quick" type="button">
+          <span class="tour-card-badge">推荐 · 7 步 · 30 秒</span>
+          <strong>全界面箭头新手引导 →</strong>
+          <span>一步步高亮每个核心按钮，边看箭头边上手捏声音、插拟声与装插件。</span>
+        </button>
+        <button class="tour-card" id="help-tour-chapter" type="button">
+          <span class="tour-card-badge">实战 · 4 步</span>
+          <strong>章节多角色配音引导 →</strong>
+          <span>自动填入示例小说，带你体验识别对白、划词换角色与多格式导出。</span>
+        </button>
       </div>
 
-      <div class="help-pane" data-help-pane="start">
-        <div class="help-intro">
-          <p>声轨工坊是一款完全运行在本机 Windows 的配音与字幕工具，所有音频在本地生成，不需要上传文稿。</p>
-          <div class="btn-row">
-            <button class="btn btn-sm btn-primary" id="help-load-demo" type="button">载入示例章节试一试</button>
-            <button class="btn btn-sm" id="help-try-design" type="button">去音色设计试听第一句</button>
-          </div>
-        </div>
-        <ol class="help-steps">
-          <li><strong>第 1 步 · 确认模型已就绪</strong>：首次启动会自动下载默认 <code>Q4_K</code>（2.54 GB，支持断点续传与多源加速），也可点击右上角「模型」切换更高精度的 <code>Q6_K / Q8_0</code> 或切换 <code>自动 GPU / 仅 CPU</code>。</li>
-          <li><strong>第 2 步 · 按需求选择左侧功能页</strong>：
-            <table class="api-table help-table">
-              <tr><td><strong>音色设计</strong></td><td>最快体验：用文字描述想要的声音，直接生成单句语音。</td></tr>
-              <tr><td><strong>长文配音</strong></td><td>适合口播、解说、文章朗读：单音色自动分段，进度自动保存在本机。</td></tr>
-              <tr><td><strong>章节配音</strong></td><td>适合小说、广播剧：自动识别对白，给不同角色配不同音色与单句语气。</td></tr>
-              <tr><td><strong>音色克隆 / 音色库</strong></td><td>上传 6–15 秒获授权录音，复制指定人声并在各页面复用。</td></tr>
-            </table>
-          </li>
-          <li><strong>第 3 步 · 试听并导出成品</strong>：生成完成后可直接试听，导出时默认勾选「音频优化」（自动裁剪冗余静音、平衡各角色音量、消除拼接爆音）与「字幕单行字数」，支持导出 <code>WAV</code>、轻量 <code>MP3</code>、按角色对齐的<code>分轨 ZIP</code> 以及 <code>SRT</code> 字幕。</li>
-        </ol>
+      <div class="shortcut-strip" aria-label="快捷键">
+        <span><code>F1</code> 帮助</span>
+        <span><code>Alt + N</code> 下一处待确认</span>
+        <span><code>Ctrl + Z</code> / <code>Y</code> 撤销重做</span>
+        <span><code>Esc</code> 关闭浮窗</span>
       </div>
 
-      <div class="help-pane" data-help-pane="chapter" hidden>
-        <ol class="help-steps">
-          <li><strong>导入并自动识别</strong>：在「章节配音」粘贴小说正文或导入 UTF-8 <code>.txt</code>，点击「识别对白并标注」。明确标有说话人的对白会自动用彩色下划线标出，无法确定的会用虚线标为待确认。</li>
-          <li><strong>批注角色与单句语气</strong>：拖选任意文字或点击已有下划线，在浮窗里可「选用音色」「新建音色」或点击「语气」为这一句单独设置情绪（例如：<code>压低声音，带着焦急</code>）。</li>
-          <li><strong>快速配齐音色</strong>：展开「章节角色与音色」→ 点「一键配音色」使用内置 4 套基础音色，或展开「AI 标定」接入本机 Ollama / 在线兼容 OpenAI 的模型自动标定待确认对白。</li>
-          <li><strong>整本书复用剧组与批量挂机</strong>：配好一章后可「存为剧组表」，导入后续章节时自动沿用同班人马；点击顶部「批量导入多章」可一次选入多个 TXT 排队顺序生成。</li>
-        </ol>
-        <div class="api-block">
-          <div class="api-label">常用快捷键</div>
-          <table class="api-table">
-            <tr><td><code>Alt + N</code></td><td>跳到下一处待确认对白（虚线标注）</td></tr>
-            <tr><td><code>Ctrl + Z</code> / <code>Ctrl + Y</code></td><td>撤销 / 重做正文音色批注（最多 40 步）</td></tr>
-            <tr><td><code>F1</code></td><td>随时打开本使用帮助</td></tr>
-            <tr><td><code>Esc</code></td><td>关闭当前悬浮工具条或弹窗</td></tr>
-          </table>
+      <div class="api-block help-update-box">
+        <div class="help-update-row">
+          <span id="help-version">当前版本：—</span>
+          <button class="btn btn-sm" id="help-update-check" type="button">立即检查更新</button>
+          <button class="btn btn-sm btn-primary" id="help-update-open" type="button" hidden>前往下载新版</button>
         </div>
-      </div>
-
-      <div class="help-pane" data-help-pane="faq" hidden>
-        <div class="api-block">
-          <div class="api-label">音色克隆小贴士</div>
-          <ul class="help-list">
-            <li>支持直接上传 <code>WAV / MP3 / M4A / FLAC / OGG</code>，程序会自动转为模型所需的 24 kHz 单声道 WAV。</li>
-            <li>参考录音建议 <strong>6–15 秒、无背景音乐、干净单人声</strong>，且<strong>参考逐字稿必须与录音一字不差</strong>，否则音色相似度会明显下降。</li>
-            <li>在「音色克隆」页可将参考录音和逐字稿打包导出为 <code>.btv</code> 音色包分享给他人直接拖入导入。</li>
-          </ul>
-        </div>
-        <div class="api-block">
-          <div class="api-label">性能、数据与升级</div>
-          <ul class="help-list">
-            <li><strong>生成卡顿或核显不兼容？</strong> 点右上角「模型」将推理设备切为「仅 CPU」，短句首音响应通常更快。</li>
-            <li><strong>数据存在哪里？</strong> 模型、音色、剧组表和章节项目全部保存在安装目录下，不占 C 盘用户目录；覆盖升级安装时会自动暂存并恢复所有数据。</li>
-          </ul>
-        </div>
-        <div class="api-block help-update-box">
-          <div class="api-label">版本与更新监测</div>
-          <div class="help-update-row">
-            <span id="help-version">当前版本：—</span>
-            <button class="btn btn-sm" id="help-update-check" type="button">立即检查更新</button>
-            <button class="btn btn-sm btn-primary" id="help-update-open" type="button" hidden>前往下载新版</button>
-          </div>
-          <div class="api-hint" id="help-update-status">应用每次启动后会自动在后台静默监测一次新版本。</div>
-          <pre class="api-code help-update-notes" id="help-update-notes" hidden></pre>
-        </div>
+        <div class="api-hint" id="help-update-status">每次启动会自动在后台检查新版本。</div>
+        <pre class="api-code help-update-notes" id="help-update-notes" hidden></pre>
       </div>
     </div>
   </div>
@@ -746,6 +702,30 @@
   </div>
 </div>
 
+<div id="tour-layer" class="tour-layer" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
+  <div id="tour-ring" class="tour-ring"></div>
+  <div id="tour-pop" class="tour-pop">
+    <div id="tour-arrow" class="tour-arrow"></div>
+    <div class="tour-head">
+      <div class="tour-progress">
+        <span id="tour-step-num" class="tour-step-num">1 / 7</span>
+        <span id="tour-dots" class="tour-dots"></span>
+      </div>
+      <button id="tour-close" class="tour-close" type="button" aria-label="退出引导">×</button>
+    </div>
+    <h3 id="tour-title" class="tour-title"></h3>
+    <p id="tour-desc" class="tour-desc"></p>
+    <button id="tour-action" class="btn btn-sm tour-action" type="button" hidden></button>
+    <div class="tour-foot">
+      <button id="tour-skip" class="btn btn-sm btn-ghost" type="button">跳过</button>
+      <div class="tour-nav">
+        <button id="tour-prev" class="btn btn-sm btn-ghost" type="button">← 上一步</button>
+        <button id="tour-next" class="btn btn-sm btn-primary" type="button">下一步 →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 <script src="audio.js"></script>
 <script src="longform.js"></script>
@@ -753,6 +733,7 @@
 <script src="longform-ui.js"></script>
 <script src="chapter-ui.js"></script>
 <script src="plugins-ui.js"></script>
+<script src="tour.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
