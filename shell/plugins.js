@@ -13,9 +13,8 @@ const REGISTRY_BASES = [
 ];
 
 const BUILTIN_MODULES = [
-  { id: 'chapter', name: '章节配音工作台', group: '配音制作', description: '多角色正文批注、AI 标定、剧组表与多章批量排队。' },
-  { id: 'longform', name: '长文配音', group: '配音制作', description: '单音色长文自动分段、磁盘持久化与断点续跑。' },
-  { id: 'direct', name: '表演指挥', group: '配音制作', description: '针对单个音色精细调节语气、情绪、引导强度与拟声标签。' },
+  { id: 'chapter', name: '整篇配音（章节 + 长文）', group: '配音创作', description: '多角色正文批注、剧组表批量排队，以及单音色长文断点续跑。' },
+  { id: 'outputs', name: '成品库', group: '素材成品', description: '自动永久保存所有页面和插件生成的 WAV 音频与 SRT 字幕。' },
   { id: 'convert', name: '变声转换', group: '音频工具', description: '保留原录音节奏，将说话人替换为音色库中的目标音色。' }
 ];
 

@@ -152,7 +152,7 @@ test('local server enforces desktop token, installs plugin, mounts static + back
   assert.equal(listBody.source, '本地内置索引');
   assert.equal(listBody.installed.length, 0);
   assert.ok(listBody.catalog.some(p => p.id === 'text-normalizer'));
-  assert.equal(listBody.modules.length, 4);
+  assert.equal(listBody.modules.length, 3);
 
   // Toggle a built-in module off and verify persistence
   const modOff = await fetch(base + '/local/plugins/toggle', {

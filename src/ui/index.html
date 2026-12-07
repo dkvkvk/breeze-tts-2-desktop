@@ -22,25 +22,22 @@
     </div>
     <nav class="nav" id="nav" aria-label="功能导航">
       <section class="nav-group" aria-labelledby="nav-production">
-        <h2 id="nav-production" class="nav-heading">配音制作</h2>
+        <h2 id="nav-production" class="nav-heading">配音创作</h2>
         <div class="nav-group-items">
-          <button class="nav-item" type="button" data-tab="chapter">章节配音</button>
-          <button class="nav-item" type="button" data-tab="longform">长文配音</button>
-          <button class="nav-item" type="button" data-tab="direct">表演指挥</button>
+          <button class="nav-item" type="button" data-tab="chapter">整篇配音</button>
+          <button class="nav-item" type="button" data-tab="design">快速配音</button>
         </div>
       </section>
       <section class="nav-group" aria-labelledby="nav-voices">
-        <h2 id="nav-voices" class="nav-heading">音色管理</h2>
+        <h2 id="nav-voices" class="nav-heading">素材成品</h2>
         <div class="nav-group-items">
           <button class="nav-item" type="button" data-tab="library">音色库</button>
-          <button class="nav-item" type="button" data-tab="design">音色设计</button>
-          <button class="nav-item" type="button" data-tab="clone">音色克隆</button>
+          <button class="nav-item" type="button" data-tab="outputs">成品库</button>
         </div>
       </section>
       <section class="nav-group" aria-labelledby="nav-tools">
         <h2 id="nav-tools" class="nav-heading">音频工具</h2>
         <div class="nav-group-items">
-          <button class="nav-item" type="button" data-tab="outputs">成品库</button>
           <button class="nav-item" type="button" data-tab="convert">变声转换</button>
         </div>
       </section>
@@ -72,6 +69,8 @@
         <button class="btn btn-sm api-open" id="api-open" title="接口说明与调用地址">API</button>
       </div>
     </header>
+
+    <div id="subtabs" class="subtabs" role="tablist" aria-label="工作模式切换" hidden></div>
 
     <div id="onboard-bar" class="onboard-bar" hidden>
       <div class="onboard-copy">
@@ -645,7 +644,7 @@
     <div class="modal-body">
       <div class="tour-launch-grid">
         <button class="tour-card is-primary" id="help-tour-quick" type="button">
-          <span class="tour-card-badge">推荐 · 7 步 · 30 秒</span>
+          <span class="tour-card-badge">推荐 · 8 步 · 30 秒</span>
           <strong>全界面箭头新手引导 →</strong>
           <span>一步步高亮每个核心按钮，边看箭头边上手捏声音、插拟声与装插件。</span>
         </button>

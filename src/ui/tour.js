@@ -248,20 +248,27 @@
         {
           selector: '[data-tab="chapter"]',
           side: 'right',
-          title: '⑤ 小说与多角色章节配音',
-          desc: '粘贴整章小说，自动识别对白、分角色配音与单句语气，还能一次导出 WAV / MP3 / 分轨 ZIP / SRT。'
+          title: '⑤ 整篇配音（多角色章节 + 单音色长文）',
+          desc: '一个入口搞定整篇文章：可按需切换「多角色章节」自动识别对白，或「单音色长文」断点续跑，支持 WAV / MP3 / 分轨 / SRT。'
         },
         {
-          selector: '[data-tab="clone"]',
+          selector: '#subtabs',
+          side: 'bottom',
+          before: function () { switchTab('clone'); },
+          title: '⑥ 快速配音三合一：捏声 · 表演 · 克隆',
+          desc: '顶部子模式条一键切换「文字捏声」「选音色表演」和「录音克隆」，6 秒录音就能克隆专属人声并永久存入音色库。'
+        },
+        {
+          selector: '[data-tab="outputs"]',
           side: 'right',
-          title: '⑥ 6 秒录音克隆指定人声',
-          desc: '上传任意 MP3 / WAV / M4A 干净单人录音与逐字稿，就能克隆出专属音色并永久保存在音色库。'
+          title: '⑦ 成品库：自动归档不怕丢',
+          desc: '所有页面和插件生成的音频、字幕都会自动归档到这里，重启和升级均保留，随时回听下载。'
         },
         {
           selector: '#plugins-open',
           side: 'bottom',
-          title: '⑦ 插件中心：按需装高阶玩法',
-          desc: '点这里可从 GitHub 一键下载「声音实验室」「英语听力工坊」「读音规范化」等插件，或切换精简基础版。'
+          title: '⑧ 插件中心：按需装高阶玩法',
+          desc: '点这里可从 GitHub 一键下载「AI 导演」「英语听力」「声音实验室」等插件，有新版还会自动亮标提醒！'
         }
       ]
     };

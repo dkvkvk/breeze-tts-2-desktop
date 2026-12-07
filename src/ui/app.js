@@ -460,20 +460,50 @@ function renderVoices() {
   });
 }
 
-/* ---------------- 页面切换 ---------------- */
+/* ---------------- 页面切换（5 个侧栏入口 + 合并子模式条） ---------------- */
 var PAGES = {
-  design: ['音色设计', '用一段文字描述你想要的声音，模型直接合成。'],
-  clone: ['音色克隆', '给一段参考录音，让模型用那个声音说话。'],
-  direct: ['表演指挥', '用自然语言指挥语气、语速与情绪。'],
+  design: ['快速配音', '文字捏声、选音色表演与录音克隆统一入口，单句边算边听。'],
+  clone: ['快速配音', '上传 6–15 秒获授权录音，即刻克隆人声并可存入音色库复用。'],
+  direct: ['快速配音', '选择音色库中的声音，用自然语言精细指挥语气、语速与情绪。'],
   convert: ['变声转换', '保留原录音的说话节奏，只换掉说话的人。'],
   outputs: ['成品库', '自动保存所有页面与插件生成的音频和字幕，随时回听与导出。'],
-  library: ['音色库', '管理已保存的音色，供其余页面直接调用。'],
-  longform: ['长文配音', '把脚本分段合成，导出一份完整语音和时间对齐的字幕。'],
-  chapter: ['章节配音', '为旁白和角色分配音色，再按原文顺序生成配音。']
+  library: ['音色库', '管理已保存的音色，支持批量导入、一键试听与彻底删除。'],
+  longform: ['整篇配音', '单音色长文自动分段、断点续跑，导出完整音频与对齐字幕。'],
+  chapter: ['整篇配音', '多角色章节自动识别对白、分配音色与单句语气，支持分轨导出。']
 };
+var SUBTAB_GROUPS = [
+  { navTab: 'chapter', tabs: [{ id: 'chapter', label: '多角色章节' }, { id: 'longform', label: '单音色长文' }] },
+  { navTab: 'design', tabs: [{ id: 'design', label: '文字捏声' }, { id: 'direct', label: '选音色表演' }, { id: 'clone', label: '录音克隆' }] }
+];
+function findSubtabGroup(name) {
+  for (var i = 0; i < SUBTAB_GROUPS.length; i++) {
+    if (SUBTAB_GROUPS[i].tabs.some(function (t) { return t.id === name; })) return SUBTAB_GROUPS[i];
+  }
+  return null;
+}
+function renderSubtabs(group, activeName) {
+  var bar = $('subtabs');
+  if (!bar) return;
+  if (!group) { bar.hidden = true; bar.replaceChildren(); return; }
+  bar.replaceChildren();
+  group.tabs.forEach(function (t) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'subtab-btn' + (t.id === activeName ? ' is-on' : '');
+    btn.dataset.subtab = t.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', t.id === activeName ? 'true' : 'false');
+    btn.textContent = t.label;
+    btn.onclick = function () { switchTab(t.id); };
+    bar.appendChild(btn);
+  });
+  bar.hidden = false;
+}
 function switchTab(name) {
+  var group = findSubtabGroup(name);
+  var activeNav = group ? group.navTab : name;
   Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b) {
-    var active = b.dataset.tab === name;
+    var active = b.dataset.tab === activeNav;
     b.classList.toggle('is-on', active);
     if (active) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -481,6 +511,7 @@ function switchTab(name) {
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (p) {
     p.hidden = p.dataset.panel !== name;
   });
+  renderSubtabs(group, name);
   $('pageTitle').textContent = PAGES[name][0];
   $('pageDesc').textContent = PAGES[name][1];
   if (name === 'library') loadVoices();

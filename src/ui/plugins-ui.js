@@ -443,17 +443,17 @@
       finally { btn.disabled = false; }
     };
     $('pl-mode-lite').onclick = async () => {
-      for (const id of ['chapter', 'longform', 'convert']) {
+      for (const id of ['chapter', 'convert']) {
         await fetch('/local/plugins/toggle', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ kind: 'module', id, enabled: false })
         });
       }
       await refreshPlugins(false);
-      toast('已切换为「精简基础版」，仅保留核心配音与音色管理。');
+      toast('已切换为「精简基础版」，仅保留快速配音、音色库与成品库。');
     };
     $('pl-mode-full').onclick = async () => {
-      for (const id of ['chapter', 'longform', 'direct', 'convert']) {
+      for (const id of ['chapter', 'outputs', 'convert']) {
         await fetch('/local/plugins/toggle', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ kind: 'module', id, enabled: true })

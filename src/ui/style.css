@@ -96,7 +96,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .side-update-btn.has-update:hover:not(:disabled){background:#2b2b2b;color:#fff}
 .side-update-hint{font-family:var(--mono);font-size:10px;color:var(--muted);line-height:1.4}
 
-.onboard-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 16px;margin:-18px 0 26px;border:1px solid var(--fg);border-radius:2px;background:var(--soft)}
+.onboard-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 16px;margin:0 0 22px;border:1px solid var(--fg);border-radius:2px;background:var(--soft)}
 .onboard-copy{display:flex;flex-direction:column;gap:2px;font-size:13px}
 .onboard-copy span{color:var(--muted);font-size:12px}
 .onboard-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -153,7 +153,11 @@ button,input,textarea,select{font:inherit;color:inherit}
 .tour-nav{display:flex;gap:6px}
 
 .main{flex:1;min-width:0;padding:44px clamp(32px,4vw,64px) 100px;max-width:1280px;margin:0 auto;width:100%}
-.top{margin-bottom:38px}
+.top{margin-bottom:24px}
+.subtabs{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--line-strong);border-radius:4px;background:var(--soft);margin-bottom:24px}
+.subtab-btn{height:30px;padding:0 14px;border:none;border-radius:3px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;transition:background .12s,color .12s}
+.subtab-btn:hover{color:var(--fg)}
+.subtab-btn.is-on{background:var(--fg);color:#fff;font-weight:500}
 h1{font-size:26px;font-weight:500;letter-spacing:-.01em}
 .page-desc{color:var(--muted);font-size:13px;margin-top:8px}
 

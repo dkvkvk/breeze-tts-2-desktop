@@ -340,9 +340,9 @@ async function selftest() {
         const groups = Array.from(document.querySelectorAll('.nav-group'));
         if (groups.length !== 3 || document.querySelector('.nav-idx')) return false;
         const expected = [
-          ['配音制作', 'chapter', 'longform', 'direct'],
-          ['音色管理', 'library', 'design', 'clone'],
-          ['音频工具', 'outputs', 'convert']
+          ['配音创作', 'chapter', 'design'],
+          ['素材成品', 'library', 'outputs'],
+          ['音频工具', 'convert']
         ];
         return groups.every((group, index) => {
           const buttons = [...group.querySelectorAll('button[data-tab]')];
@@ -357,9 +357,12 @@ async function selftest() {
       })()`);
       check('侧栏三组功能均可打开对应页面', groupedNavigation);
       const longformReady = await w.webContents.executeJavaScript(`(() => {
-        const tab = document.querySelector('[data-tab="longform"]');
-        if (!tab || typeof BreezeLongform === 'undefined') return false;
-        tab.click();
+        const fullTab = document.querySelector('[data-tab="chapter"]');
+        if (!fullTab || typeof BreezeLongform === 'undefined') return false;
+        fullTab.click();
+        const sub = document.querySelector('#subtabs [data-subtab="longform"]');
+        if (!sub) return false;
+        sub.click();
         const script = document.getElementById('b-text');
         script.value = '第一段\\n第二段';
         script.dispatchEvent(new Event('input'));
