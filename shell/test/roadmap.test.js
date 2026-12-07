@@ -208,3 +208,58 @@ test('updater compares semver accurately and parses GitHub release responses', a
   assert.equal(infoSame.hasUpdate, false);
   assert.equal(infoSame.releaseUrl, updater.RELEASES_PAGE);
 });
+
+test('/local/update and /local/open-release require desktopToken and restrict external URLs', { timeout: 5000 }, async t => {
+  const desktopToken = 'desktop-update-token-0000000000';
+  let openedUrl = '';
+  let lastForce = null;
+  const { server, port } = await startServer({
+    port: 32670,
+    srvPort: 1,
+    uiDir: path.resolve(__dirname, '../../src/ui'),
+    desktopToken,
+    backend: { VERSION: '2.7.0', getPaths: () => ({ dataRoot: os.tmpdir(), srvPort: 1 }), status: () => ({ version: '2.7.0', serverReady: true, downloading: false }) },
+    checkForUpdates: async (ver, opt) => {
+      lastForce = Boolean(opt?.force);
+      return {
+        ok: true, hasUpdate: true, currentVersion: ver, latestVersion: '2.8.0',
+        releaseUrl: 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v2.8.0',
+        notes: '新版本说明'
+      };
+    },
+    hooks: { openExternal: url => { openedUrl = url; } }
+  });
+  t.after(async () => {
+    server.closeAllConnections();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+
+  const base = 'http://127.0.0.1:' + port;
+  const headers = { 'X-VoiceTrack-Desktop': desktopToken, 'Content-Type': 'application/json' };
+
+  // Unauthenticated -> 403
+  assert.equal((await fetch(base + '/local/update')).status, 403);
+  assert.equal((await fetch(base + '/local/open-release', { method: 'POST', body: '{}' })).status, 403);
+
+  // Authenticated GET /local/update?force=1
+  const res = await fetch(base + '/local/update?force=1', { headers });
+  assert.equal(res.status, 200);
+  const info = await res.json();
+  assert.equal(info.hasUpdate, true);
+  assert.equal(info.latestVersion, '2.8.0');
+  assert.equal(lastForce, true);
+
+  // Disallowed external URL falls back to official releases page
+  await fetch(base + '/local/open-release', {
+    method: 'POST', headers,
+    body: JSON.stringify({ url: 'https://evil.example/phish' })
+  });
+  assert.equal(openedUrl, updater.RELEASES_PAGE);
+
+  // Official GitHub release URL is allowed
+  await fetch(base + '/local/open-release', {
+    method: 'POST', headers,
+    body: JSON.stringify({ url: 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v2.8.0' })
+  });
+  assert.equal(openedUrl, 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v2.8.0');
+});

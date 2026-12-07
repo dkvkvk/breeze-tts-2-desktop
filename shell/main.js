@@ -144,10 +144,11 @@ function buildMenu() {
     {
       label: '帮助',
       submenu: [
+        { label: '使用帮助 / 新手教程', accelerator: 'F1', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('help-open').click()"); } },
         { label: '接口说明', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('api-open').click()"); } },
         { label: '检查更新', click: async () => {
             try {
-              const info = await updater.checkForUpdates(backend.VERSION);
+              const info = await updater.checkForUpdates(backend.VERSION, undefined, { force: true });
               if (info.hasUpdate) {
                 const r = await dialog.showMessageBox(win, {
                   type: 'info',
@@ -262,6 +263,7 @@ async function boot() {
       quit: () => { quitting = true; app.quit(); },
       openVoices: () => shell.openPath(paths.voicesDir),
       openLogs: () => shell.openPath(paths.logsDir),
+      openExternal: url => shell.openExternal(url),
       pickModel: pickModel
     }
   });

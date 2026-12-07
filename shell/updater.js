@@ -2,6 +2,9 @@
 
 const RELEASES_API = 'https://api.github.com/repos/dkvkvk/breeze-tts-2-desktop/releases/latest';
 const RELEASES_PAGE = 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+let cachedCheck = null;
 
 function parseSemver(value) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/i.exec(String(value || '').trim());
@@ -19,7 +22,12 @@ function compareSemver(a, b) {
   return 0;
 }
 
-async function checkForUpdates(currentVersion, fetcher = fetch) {
+async function checkForUpdates(currentVersion, fetcher = fetch, { force = false } = {}) {
+  const now = Date.now();
+  if (!force && fetcher === fetch && cachedCheck && cachedCheck.currentVersion === currentVersion &&
+      now - cachedCheck.checkedAt < CACHE_TTL_MS) {
+    return cachedCheck;
+  }
   const response = await fetcher(RELEASES_API, {
     headers: {
       'Accept': 'application/vnd.github+json',
@@ -36,7 +44,11 @@ async function checkForUpdates(currentVersion, fetcher = fetch) {
     ? data.html_url
     : RELEASES_PAGE;
   const notes = typeof data?.body === 'string' ? data.body.trim().slice(0, 600) : '';
-  return { ok: true, hasUpdate, currentVersion, latestVersion, releaseUrl, notes };
+  const result = { ok: true, hasUpdate, currentVersion, latestVersion, releaseUrl, notes, checkedAt: now };
+  if (fetcher === fetch) cachedCheck = result;
+  return result;
 }
 
-module.exports = { parseSemver, compareSemver, checkForUpdates, RELEASES_PAGE };
+function clearCache() { cachedCheck = null; }
+
+module.exports = { parseSemver, compareSemver, checkForUpdates, clearCache, RELEASES_PAGE };

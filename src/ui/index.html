@@ -47,6 +47,10 @@
     <div class="side-foot">
       <div class="status" id="status"><i class="dot"></i><span id="statusText">连接中</span></div>
       <div class="side-meta" id="sideMeta"></div>
+      <div class="side-update" id="side-update">
+        <button class="btn btn-sm btn-ghost side-update-btn" id="update-check-btn" type="button">检查更新</button>
+        <div class="side-update-hint" id="update-hint"></div>
+      </div>
     </div>
   </aside>
 
@@ -57,10 +61,23 @@
         <p id="pageDesc" class="page-desc">为旁白和角色分配音色，再按原文顺序生成配音。</p>
       </div>
       <div class="top-actions">
+        <button class="btn btn-sm" id="help-open" type="button" title="新手教程与使用帮助 (F1)">帮助</button>
         <button class="btn btn-sm" id="model-open" title="切换或下载模型">模型</button>
         <button class="btn btn-sm api-open" id="api-open" title="接口说明与调用地址">API</button>
       </div>
     </header>
+
+    <div id="onboard-bar" class="onboard-bar" hidden>
+      <div class="onboard-copy">
+        <strong>第一次使用声轨工坊？</strong>
+        <span>3 步上手多角色配音与字幕制作，也可以先一键载入示例体验效果。</span>
+      </div>
+      <div class="onboard-actions">
+        <button class="btn btn-sm btn-primary" id="onboard-help" type="button">查看新手教程</button>
+        <button class="btn btn-sm" id="onboard-demo" type="button">载入示例试一试</button>
+        <button class="btn btn-sm btn-ghost" id="onboard-dismiss" type="button">我知道了</button>
+      </div>
+    </div>
 
     <section class="tab" data-panel="design">
       <label class="field">
@@ -543,6 +560,114 @@
         <div class="md-bar"><i id="model-dl-bar"></i></div>
         <div class="md-dl-foot"><span id="model-dl-stat"></span><button class="btn btn-sm" id="model-dl-stop" type="button">取消</button></div>
         <div class="api-hint">速度过慢会自动换源（HuggingFace → hf-mirror → hf-mirror.net），已下载部分会续传。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="help-modal" class="modal" hidden>
+  <div class="modal-box help-box">
+    <div class="modal-head">
+      <span class="modal-title">使用帮助与新手教程</span>
+      <button class="btn btn-sm" id="help-close" type="button">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="seg help-tabs" id="help-tabs" role="tablist" aria-label="帮助分类">
+        <button class="seg-item is-on" type="button" data-help-tab="start">快速上手</button>
+        <button class="seg-item" type="button" data-help-tab="chapter">章节配音指南</button>
+        <button class="seg-item" type="button" data-help-tab="faq">音色、更新与 FAQ</button>
+      </div>
+
+      <div class="help-pane" data-help-pane="start">
+        <div class="help-intro">
+          <p>声轨工坊是一款完全运行在本机 Windows 的配音与字幕工具，所有音频在本地生成，不需要上传文稿。</p>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-primary" id="help-load-demo" type="button">载入示例章节试一试</button>
+            <button class="btn btn-sm" id="help-try-design" type="button">去音色设计试听第一句</button>
+          </div>
+        </div>
+        <ol class="help-steps">
+          <li><strong>第 1 步 · 确认模型已就绪</strong>：首次启动会自动下载默认 <code>Q4_K</code>（2.54 GB，支持断点续传与多源加速），也可点击右上角「模型」切换更高精度的 <code>Q6_K / Q8_0</code> 或切换 <code>自动 GPU / 仅 CPU</code>。</li>
+          <li><strong>第 2 步 · 按需求选择左侧功能页</strong>：
+            <table class="api-table help-table">
+              <tr><td><strong>音色设计</strong></td><td>最快体验：用文字描述想要的声音，直接生成单句语音。</td></tr>
+              <tr><td><strong>长文配音</strong></td><td>适合口播、解说、文章朗读：单音色自动分段，进度自动保存在本机。</td></tr>
+              <tr><td><strong>章节配音</strong></td><td>适合小说、广播剧：自动识别对白，给不同角色配不同音色与单句语气。</td></tr>
+              <tr><td><strong>音色克隆 / 音色库</strong></td><td>上传 6–15 秒获授权录音，复制指定人声并在各页面复用。</td></tr>
+            </table>
+          </li>
+          <li><strong>第 3 步 · 试听并导出成品</strong>：生成完成后可直接试听，导出时默认勾选「音频优化」（自动裁剪冗余静音、平衡各角色音量、消除拼接爆音）与「字幕单行字数」，支持导出 <code>WAV</code>、轻量 <code>MP3</code>、按角色对齐的<code>分轨 ZIP</code> 以及 <code>SRT</code> 字幕。</li>
+        </ol>
+      </div>
+
+      <div class="help-pane" data-help-pane="chapter" hidden>
+        <ol class="help-steps">
+          <li><strong>导入并自动识别</strong>：在「章节配音」粘贴小说正文或导入 UTF-8 <code>.txt</code>，点击「识别对白并标注」。明确标有说话人的对白会自动用彩色下划线标出，无法确定的会用虚线标为待确认。</li>
+          <li><strong>批注角色与单句语气</strong>：拖选任意文字或点击已有下划线，在浮窗里可「选用音色」「新建音色」或点击「语气」为这一句单独设置情绪（例如：<code>压低声音，带着焦急</code>）。</li>
+          <li><strong>快速配齐音色</strong>：展开「章节角色与音色」→ 点「一键配音色」使用内置 4 套基础音色，或展开「AI 标定」接入本机 Ollama / 在线兼容 OpenAI 的模型自动标定待确认对白。</li>
+          <li><strong>整本书复用剧组与批量挂机</strong>：配好一章后可「存为剧组表」，导入后续章节时自动沿用同班人马；点击顶部「批量导入多章」可一次选入多个 TXT 排队顺序生成。</li>
+        </ol>
+        <div class="api-block">
+          <div class="api-label">常用快捷键</div>
+          <table class="api-table">
+            <tr><td><code>Alt + N</code></td><td>跳到下一处待确认对白（虚线标注）</td></tr>
+            <tr><td><code>Ctrl + Z</code> / <code>Ctrl + Y</code></td><td>撤销 / 重做正文音色批注（最多 40 步）</td></tr>
+            <tr><td><code>F1</code></td><td>随时打开本使用帮助</td></tr>
+            <tr><td><code>Esc</code></td><td>关闭当前悬浮工具条或弹窗</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <div class="help-pane" data-help-pane="faq" hidden>
+        <div class="api-block">
+          <div class="api-label">音色克隆小贴士</div>
+          <ul class="help-list">
+            <li>支持直接上传 <code>WAV / MP3 / M4A / FLAC / OGG</code>，程序会自动转为模型所需的 24 kHz 单声道 WAV。</li>
+            <li>参考录音建议 <strong>6–15 秒、无背景音乐、干净单人声</strong>，且<strong>参考逐字稿必须与录音一字不差</strong>，否则音色相似度会明显下降。</li>
+            <li>在「音色克隆」页可将参考录音和逐字稿打包导出为 <code>.btv</code> 音色包分享给他人直接拖入导入。</li>
+          </ul>
+        </div>
+        <div class="api-block">
+          <div class="api-label">性能、数据与升级</div>
+          <ul class="help-list">
+            <li><strong>生成卡顿或核显不兼容？</strong> 点右上角「模型」将推理设备切为「仅 CPU」，短句首音响应通常更快。</li>
+            <li><strong>数据存在哪里？</strong> 模型、音色、剧组表和章节项目全部保存在安装目录下，不占 C 盘用户目录；覆盖升级安装时会自动暂存并恢复所有数据。</li>
+          </ul>
+        </div>
+        <div class="api-block help-update-box">
+          <div class="api-label">版本与更新监测</div>
+          <div class="help-update-row">
+            <span id="help-version">当前版本：—</span>
+            <button class="btn btn-sm" id="help-update-check" type="button">立即检查更新</button>
+            <button class="btn btn-sm btn-primary" id="help-update-open" type="button" hidden>前往下载新版</button>
+          </div>
+          <div class="api-hint" id="help-update-status">应用每次启动后会自动在后台静默监测一次新版本。</div>
+          <pre class="api-code help-update-notes" id="help-update-notes" hidden></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="update-modal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <span class="modal-title" id="upd-title">发现新版本</span>
+      <button class="btn btn-sm" id="upd-close" type="button">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="api-block">
+        <div class="api-label">版本信息</div>
+        <div class="md-active" id="upd-ver">—</div>
+        <div class="api-hint">下载新版安装包覆盖安装即可，原有模型、音色、剧组表和章节项目会自动保留。</div>
+      </div>
+      <div class="api-block" id="upd-notes-wrap" hidden>
+        <div class="api-label">更新说明</div>
+        <pre class="api-code help-update-notes" id="upd-notes"></pre>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-sm" id="upd-download" type="button">前往下载页</button>
+        <button class="btn btn-sm btn-ghost" id="upd-skip" type="button">忽略此版本</button>
       </div>
     </div>
   </div>

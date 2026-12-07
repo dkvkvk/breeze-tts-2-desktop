@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID, timingSafeEqual } = require('crypto');
 const { createAgentApi } = require('./agent-api');
+const updater = require('./updater');
 
 const MAX_LOCAL_BODY = 1024 * 1024;
 
@@ -312,6 +313,24 @@ function start(opts) {
       }
       if (p === '/local/voices-dir' && req.method === 'POST') { hooks && hooks.openVoices && hooks.openVoices(); return json(res, { ok: true }); }
       if (p === '/local/logs-dir' && req.method === 'POST') { hooks && hooks.openLogs && hooks.openLogs(); return json(res, { ok: true }); }
+      if (p === '/local/update' && req.method === 'GET') {
+        const force = url.searchParams.get('force') === '1';
+        const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));
+        const currentVersion = (backend && backend.VERSION) || (backend?.status?.().version) || '0.0.0';
+        try {
+          return json(res, await checker(currentVersion, { force }));
+        } catch (e) {
+          return json(res, { ok: false, currentVersion, error: (e && e.message) || String(e) });
+        }
+      }
+      if (p === '/local/open-release' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const target = typeof body?.url === 'string' && body.url.startsWith('https://github.com/dkvkvk/breeze-tts-2-desktop')
+          ? body.url
+          : updater.RELEASES_PAGE;
+        hooks && hooks.openExternal && hooks.openExternal(target);
+        return json(res, { ok: true, url: target });
+      }
       if (p.startsWith('/local/voices/') && req.method === 'DELETE') {
         let voiceId;
         try { voiceId = decodeURIComponent(p.slice('/local/voices/'.length)); }

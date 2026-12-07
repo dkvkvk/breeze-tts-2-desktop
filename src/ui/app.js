@@ -823,10 +823,13 @@ function boot() {
     setStatus('ok', '就绪');
     loadVoices().then(function () { if (restoreLastLongform) restoreLastLongform(); });
     startBackendWatch();
+    maybeShowOnboard();
+    scheduleAutoUpdateCheck();
     var h = (location.hash || '').replace('#', '');
     switchTab(Object.hasOwn(PAGES, h) ? h : 'chapter');
     if (h === 'api') $('api-open').click();
     if (h === 'model') $('model-open').click();
+    if (h === 'help') $('help-open').click();
   }).catch(function (e) {
     $('bootText').textContent = '无法连接本地服务';
     $('bootHint').textContent = String(e.message || e);
@@ -1089,6 +1092,7 @@ function bindApi() {
 
 bindImport();
 bindApi();
+bindHelpAndUpdates();
 
 
 /* ---------------- 模型：切换与下载 ---------------- */
@@ -1255,6 +1259,243 @@ function bindModel() {
   $('model-modal').onclick = function (e) { if (e.target === $('model-modal')) $('model-close').click(); };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !$('model-modal').hidden) $('model-close').click();
+  });
+}
+
+/* ---------------- 使用帮助、新手引导与更新监测 ---------------- */
+var ONBOARD_KEY = 'voicetrack.onboarded.v1';
+var SKIP_UPDATE_KEY = 'voicetrack.skipUpdateVersion';
+var latestUpdateInfo = null;
+var autoUpdateScheduled = false;
+
+function dismissOnboard() {
+  var bar = $('onboard-bar');
+  if (bar) bar.hidden = true;
+  try { localStorage.setItem(ONBOARD_KEY, '1'); } catch (e) {}
+}
+
+function maybeShowOnboard() {
+  var bar = $('onboard-bar');
+  if (!bar) return;
+  var seen = false;
+  try { seen = localStorage.getItem(ONBOARD_KEY) === '1'; } catch (e) {}
+  if (!seen) bar.hidden = false;
+}
+
+function loadDemoChapter() {
+  dismissOnboard();
+  $('help-modal').hidden = true;
+  switchTab('chapter');
+  var titleEl = $('chapter-title');
+  var modeEl = $('chapter-mode');
+  var sourceEl = $('chapter-source');
+  var parseBtn = $('chapter-parse');
+  if (!sourceEl || !parseBtn) return;
+  titleEl.value = '雨夜码头（新手示例）';
+  modeEl.value = 'novel';
+  sourceEl.value = [
+    '雨停之后，老码头只剩下一盏昏黄的灯。',
+    '林夏追问道：“周明，末班渡船真的不会再来了吗？”',
+    '周明叹道：“广播说今晚风浪太大，已经停航了。”',
+    '“别慌，年轻人，进值班室喝杯热茶吧。”他笑着说。'
+  ].join('\n\n');
+  parseBtn.click();
+  toast('已载入示例章节：试试点击彩色下划线、按 Alt+N 跳到待确认对白，或展开角色栏点「一键配音色」。', 4500);
+}
+
+function openExternalRelease(url) {
+  fetch('/local/open-release', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url || '' })
+  }).catch(function () {});
+}
+
+function applyUpdateState(info, manual) {
+  latestUpdateInfo = info;
+  var btn = $('update-check-btn');
+  var hint = $('update-hint');
+  var helpVer = $('help-version');
+  var helpStatus = $('help-update-status');
+  var helpOpen = $('help-update-open');
+  var helpNotes = $('help-update-notes');
+
+  if (helpVer && info && info.currentVersion) {
+    helpVer.textContent = '当前版本：v' + info.currentVersion;
+  }
+
+  if (!info || !info.ok) {
+    var errMsg = (info && info.error) || '检查更新失败，请检查网络连接。';
+    if (manual) {
+      if (hint) hint.textContent = '检查失败';
+      if (helpStatus) helpStatus.textContent = errMsg;
+      toast(errMsg);
+    }
+    return;
+  }
+
+  var skipped = '';
+  try { skipped = localStorage.getItem(SKIP_UPDATE_KEY) || ''; } catch (e) {}
+
+  if (info.hasUpdate) {
+    if (helpStatus) helpStatus.textContent = '发现新版本 v' + info.latestVersion + '（当前 v' + info.currentVersion + '）。';
+    if (helpOpen) helpOpen.hidden = false;
+    if (helpNotes) {
+      helpNotes.textContent = info.notes || '包含最新功能与修复，覆盖安装自动保留模型与音色。';
+      helpNotes.hidden = false;
+    }
+    if (manual || skipped !== info.latestVersion) {
+      if (btn) {
+        btn.textContent = '发现新版 v' + info.latestVersion;
+        btn.classList.add('has-update');
+      }
+      if (hint) hint.textContent = '点击查看更新说明';
+    } else if (hint) {
+      hint.textContent = '已忽略 v' + info.latestVersion;
+    }
+    if (manual) openUpdateModal(info);
+  } else {
+    if (btn) {
+      btn.textContent = '检查更新';
+      btn.classList.remove('has-update');
+    }
+    var checkedMsg = '已是最新版（v' + info.currentVersion + '）';
+    if (hint) hint.textContent = checkedMsg;
+    if (helpStatus) helpStatus.textContent = checkedMsg;
+    if (helpOpen) helpOpen.hidden = true;
+    if (helpNotes) helpNotes.hidden = true;
+    if (manual) toast(checkedMsg);
+  }
+}
+
+function openUpdateModal(info) {
+  if (!info || !info.hasUpdate) return;
+  $('upd-title').textContent = '发现新版本 v' + info.latestVersion;
+  $('upd-ver').textContent = 'v' + info.currentVersion + '  →  v' + info.latestVersion;
+  var notesWrap = $('upd-notes-wrap');
+  var notesEl = $('upd-notes');
+  if (info.notes) {
+    notesEl.textContent = info.notes;
+    notesWrap.hidden = false;
+  } else {
+    notesWrap.hidden = true;
+  }
+  $('update-modal').hidden = false;
+}
+
+function runUpdateCheck(manual) {
+  var btn = $('update-check-btn');
+  var helpBtn = $('help-update-check');
+  var hint = $('update-hint');
+  var helpStatus = $('help-update-status');
+  if (manual) {
+    if (btn) btn.disabled = true;
+    if (helpBtn) helpBtn.disabled = true;
+    if (hint) hint.textContent = '正在检查…';
+    if (helpStatus) helpStatus.textContent = '正在连接 GitHub Releases 检查更新…';
+  }
+  return fetch('/local/update' + (manual ? '?force=1' : ''))
+    .then(function (r) { return r.json(); })
+    .then(function (info) { applyUpdateState(info, manual); })
+    .catch(function (e) {
+      applyUpdateState({ ok: false, error: (e && e.message) || '网络异常' }, manual);
+    })
+    .finally(function () {
+      if (btn) btn.disabled = false;
+      if (helpBtn) helpBtn.disabled = false;
+    });
+}
+
+function scheduleAutoUpdateCheck() {
+  if (autoUpdateScheduled) return;
+  autoUpdateScheduled = true;
+  setTimeout(function () { runUpdateCheck(false); }, 3000);
+}
+
+function bindHelpAndUpdates() {
+  var modal = $('help-modal');
+  var updModal = $('update-modal');
+  if (!modal) return;
+
+  function showHelpTab(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('#help-tabs .seg-item'), function (b) {
+      b.classList.toggle('is-on', b.dataset.helpTab === name);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.help-pane'), function (p) {
+      p.hidden = p.dataset.helpPane !== name;
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('#help-tabs .seg-item'), function (b) {
+    b.onclick = function () { showHelpTab(b.dataset.helpTab); };
+  });
+
+  $('help-open').onclick = function () {
+    modal.hidden = false;
+    if (latestUpdateInfo && latestUpdateInfo.currentVersion) {
+      $('help-version').textContent = '当前版本：v' + latestUpdateInfo.currentVersion;
+    } else {
+      fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
+        if (s && s.version) $('help-version').textContent = '当前版本：v' + s.version;
+      }).catch(function () {});
+    }
+  };
+  $('help-close').onclick = function () { modal.hidden = true; };
+  modal.onclick = function (e) { if (e.target === modal) modal.hidden = true; };
+
+  $('help-load-demo').onclick = loadDemoChapter;
+  $('help-try-design').onclick = function () {
+    dismissOnboard();
+    modal.hidden = true;
+    switchTab('design');
+    var dText = $('d-text');
+    var dInst = $('d-inst');
+    if (dText && !dText.value.trim()) dText.value = '欢迎使用声轨工坊，这是一段由本地模型生成的试听语音。';
+    if (dInst && !dInst.value.trim()) dInst.value = '语调温和清晰的年轻女声，吐字自然从容。';
+    if (dText) dText.focus();
+  };
+
+  $('onboard-help').onclick = function () { dismissOnboard(); showHelpTab('start'); $('help-open').click(); };
+  $('onboard-demo').onclick = loadDemoChapter;
+  $('onboard-dismiss').onclick = dismissOnboard;
+
+  $('update-check-btn').onclick = function () {
+    if (latestUpdateInfo && latestUpdateInfo.ok && latestUpdateInfo.hasUpdate &&
+        $('update-check-btn').classList.contains('has-update')) {
+      openUpdateModal(latestUpdateInfo);
+      return;
+    }
+    runUpdateCheck(true);
+  };
+  $('help-update-check').onclick = function () { runUpdateCheck(true); };
+  $('help-update-open').onclick = function () { openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl); };
+
+  if (updModal) {
+    $('upd-close').onclick = function () { updModal.hidden = true; };
+    updModal.onclick = function (e) { if (e.target === updModal) updModal.hidden = true; };
+    $('upd-download').onclick = function () {
+      openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl);
+      updModal.hidden = true;
+    };
+    $('upd-skip').onclick = function () {
+      if (latestUpdateInfo && latestUpdateInfo.latestVersion) {
+        try { localStorage.setItem(SKIP_UPDATE_KEY, latestUpdateInfo.latestVersion); } catch (e) {}
+        var btn = $('update-check-btn');
+        if (btn) { btn.textContent = '检查更新'; btn.classList.remove('has-update'); }
+        $('update-hint').textContent = '已忽略 v' + latestUpdateInfo.latestVersion;
+      }
+      updModal.hidden = true;
+    };
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'F1') {
+      e.preventDefault();
+      $('help-open').click();
+    } else if (e.key === 'Escape') {
+      if (!modal.hidden) modal.hidden = true;
+      if (updModal && !updModal.hidden) updModal.hidden = true;
+    }
   });
 }
 
