@@ -67,6 +67,9 @@ function normalizeStoryboard(raw, availableVoices = []) {
   for (const s of rawShots.slice(0, 120)) {
     const text = String(s?.text || '').trim();
     if (!text) continue;
+    // Skip non-spoken stage directions like "（合上笔记本）" or pure punctuation "……"
+    if (/^[（(【\[][^）)】\]]+[）)】\]]$/.test(text) && !/^\[(?:叹气|笑)\]$/.test(text)) continue;
+    if (/^[….,，。！？!?—\-\s]+$/.test(text)) continue;
     const speaker = String(s?.speaker || '旁白').trim().slice(0, 32) || '旁白';
     if (!castMap.has(speaker)) {
       castMap.set(speaker, { name: speaker, voiceId: '', voiceDesign: '自然沉稳的旁白声线，吐字清晰' });
@@ -75,12 +78,16 @@ function normalizeStoryboard(raw, availableVoices = []) {
     const cfgScale = Number.isFinite(cfgRaw) ? Math.max(1.0, Math.min(3.0, Math.round(cfgRaw * 10) / 10)) : 1.6;
     const pauseRaw = Number(s?.pauseMs);
     const pauseMs = Number.isFinite(pauseRaw) ? Math.max(100, Math.min(3000, Math.round(pauseRaw))) : 550;
+    const cleanInst = String(s?.instruction || '')
+      .replace(/[，,\s]*(?:cfgScale|pauseMs)\s*[:=：]?\s*\d+(?:\.\d+)?/gi, '')
+      .trim()
+      .slice(0, 200);
     shots.push({
       index: shots.length + 1,
       scene: String(s?.scene || ('镜头 ' + (shots.length + 1))).trim().slice(0, 60),
       speaker,
       text: text.slice(0, 500),
-      instruction: String(s?.instruction || '').trim().slice(0, 200),
+      instruction: cleanInst,
       cfgScale,
       pauseMs
     });
@@ -167,32 +174,60 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
     '严格只输出一个 JSON 对象，不要包含解释性文字。JSON 结构：',
     '{"title":"短标题","cast":[{"name":"角色名","voiceId":"若匹配已有音色则填其id否则留空","voiceDesign":"给TTS模型的音色外貌与声线描述"}],"shots":[{"scene":"简短画面/情绪分镜标签","speaker":"对应cast中的name","text":"适合朗读的台词(必要时可自然嵌入[叹气]或[笑])","instruction":"本句具体表演语气、情绪、语速指导","cfgScale":1.6,"pauseMs":600}]}',
     '规则：',
-    '1. 每条 shot.text 建议 15~90 个中文字（或 1~2 句完整英文），避免过长导致语调平淡。',
+    '1. 每条 shot.text 必须是真正要由人声朗读出来的台词或旁白句子（15~90 个中文字或 1~2 句完整英文）。严禁输出纯动作括号（如“（合上笔记本）”）或纯省略号“……”，动作描写请作为旁白句子保留！',
     '2. 若有情绪叹息或轻笑，可在台词中自然加入 [叹气] / [笑]（英文用 (sigh) / (laugh)）并将该句 cfgScale 设为 2.1~2.3；普通叙述句 cfgScale 为 1.3~1.7。',
-    '3. pauseMs 根据情绪转折在 300~1200 之间动态编排（激烈接话 300ms，章节悬念 900ms）。',
-    '4. 已有音色库列表：' + JSON.stringify(voiceSummary)
+    '3. instruction 只写自然语言语气与语速表演指导（不要出现 cfgScale / pauseMs 等参数名）。',
+    '4. pauseMs 根据情绪转折在 300~1200 之间动态编排（激烈接话 300ms，章节悬念 900ms）。',
+    '5. 已有音色库列表：' + JSON.stringify(voiceSummary)
   ].join('\n');
 
+  const cleanBase = sanitizeBaseUrl(baseURL);
+  const isOpenRouter = /^https:\/\/openrouter\.ai\b/i.test(cleanBase);
   const headers = {
     'Content-Type': 'application/json',
     'HTTP-Referer': 'https://github.com/dkvkvk/breeze-tts-2-desktop',
     'X-Title': 'VoiceTrack Studio'
   };
   if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
-  const res = await fetcher(sanitizeBaseUrl(baseURL) + '/chat/completions', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      max_tokens: 8192,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: '请为以下文章生成完整分镜与配音表演脚本：\n\n' + article }
-      ]
-    }),
-    signal: signal || AbortSignal.timeout(120000)
-  });
+
+  async function postOnce(extraBody = {}) {
+    return fetcher(cleanBase + '/chat/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 4096,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: '请为以下文章生成完整分镜与配音表演脚本：\n\n' + article }
+        ],
+        ...extraBody
+      }),
+      signal: signal || AbortSignal.timeout(120000)
+    });
+  }
+
+  let res;
+  try {
+    // OpenRouter free models often default to slow multi-thousand-token reasoning unless capped
+    res = await postOnce(isOpenRouter ? { reasoning: { effort: 'none', exclude: true } } : {});
+    if (isOpenRouter && res.status === 400) {
+      const peek = await res.text().catch(() => '');
+      if (/reasoning/i.test(peek)) {
+        res = await postOnce({ reasoning: { effort: 'low', exclude: true } });
+      } else {
+        throw new Error('AI 接口返回 HTTP 400：' + peek.slice(0, 140));
+      }
+    }
+  } catch (firstErr) {
+    // Single automatic retry on transient socket/TLS hiccups
+    if (firstErr && firstErr.name !== 'AbortError' && !/^AI 接口返回/.test(firstErr.message)) {
+      res = await postOnce(isOpenRouter ? { reasoning: { effort: 'low', exclude: true } } : {});
+    } else {
+      throw firstErr;
+    }
+  }
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error('AI 接口返回 HTTP ' + res.status + (errText ? '：' + errText.slice(0, 120) : ''));
