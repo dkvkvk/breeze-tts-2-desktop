@@ -6,6 +6,7 @@ const fs = require('fs');
 const { randomBytes } = require('node:crypto');
 const backend = require('./backend');
 const uiServer = require('./server');
+const updater = require('./updater');
 const PRODUCT_NAME = require('./package.json').productName;
 const desktopToken = randomBytes(32).toString('hex');
 
@@ -144,6 +145,36 @@ function buildMenu() {
       label: '帮助',
       submenu: [
         { label: '接口说明', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('api-open').click()"); } },
+        { label: '检查更新', click: async () => {
+            try {
+              const info = await updater.checkForUpdates(backend.VERSION);
+              if (info.hasUpdate) {
+                const r = await dialog.showMessageBox(win, {
+                  type: 'info',
+                  title: PRODUCT_NAME + ' 更新提示',
+                  message: '发现新版本 v' + info.latestVersion + '（当前 v' + info.currentVersion + '）',
+                  detail: info.notes || '可前往 GitHub Releases 下载新版安装包（升级自动保留模型与音色）。',
+                  buttons: ['打开下载页', '稍后再说'],
+                  defaultId: 0,
+                  cancelId: 1
+                });
+                if (r.response === 0) shell.openExternal(info.releaseUrl);
+              } else {
+                dialog.showMessageBox(win, {
+                  type: 'info',
+                  title: PRODUCT_NAME,
+                  message: '当前已是最新版本（v' + info.currentVersion + '）'
+                });
+              }
+            } catch (e) {
+              dialog.showMessageBox(win, {
+                type: 'warning',
+                title: PRODUCT_NAME,
+                message: '检查更新失败',
+                detail: (e && e.message) || String(e)
+              });
+            }
+          } },
         { label: '版本信息', click: () => {
             const st = backend.status();
             dialog.showMessageBox(win, {

@@ -7,7 +7,8 @@
   "author": "dkvkvk",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "npm run build:mcp && node --test test/*.test.js",
+    "check": "node check.js",
+    "test": "npm run check && npm run build:mcp && node --test test/*.test.js",
     "build:mcp": "node build-mcp.js",
     "sync-ui": "node sync-ui.js",
     "start": "npm run sync-ui && electron .",
@@ -32,9 +33,11 @@
       "backend.js",
       "server.js",
       "agent-api.js",
+      "audio-export.js",
       "chapter-ai.js",
       "OPENCODE_LICENSE.txt",
       "chapter-jobs.js",
+      "updater.js",
       "sync-ui.js",
       "ui/**/*",
       "assets/**/*"
@@ -99,6 +102,7 @@
     }
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@opencode/ai": "2.3.2"
   }
 }
