@@ -17,41 +17,30 @@
 --------------------------------------------------
 来源：https://github.com/HoppouAI/Breeze-TTS-2.cpp
 许可：Apache License 2.0
-分发内容：breeze-server.exe / breeze-cli.exe / breeze-convert.exe /
-          breeze-quantize.exe / libbreeze.dll 及其内置的第三方库
+分发内容：breeze-server.exe 及其内置的第三方库
           （ggml、Vulkan 运行时等，遵循各自原许可）。
 
 --------------------------------------------------
-3. Microsoft WebView2 SDK
+3. Electron 与 Chromium 运行时
 --------------------------------------------------
-来源：https://www.nuget.org/packages/Microsoft.Web.WebView2
-许可：Microsoft 提供的 BSD 风格许可（见包内 LICENSE.txt）
-分发内容：Microsoft.Web.WebView2.Core.dll / Microsoft.Web.WebView2.WinForms.dll /
-          WebView2Loader.dll（构建时由 build\build.ps1 从 nuget.org 拉取）
-运行前提：目标机器需安装 WebView2 Runtime（Windows 10/11 通常预装）。
-          缺失时程序自动回退到默认浏览器打开界面。
+来源：https://www.electronjs.org/
+许可：MIT（内置 Chromium 与 Node.js 组件遵循各自开源许可）
+用途：Windows 桌面窗口封装与本机静态/代理服务运行环境。
 
 --------------------------------------------------
-4. 界面与启动器
+4. 界面源码
 --------------------------------------------------
-src/ui 为原生 HTML/CSS/JavaScript，未使用任何前端框架或第三方库。
-src/launcher、src/setup 为 C# 源码，仅依赖 .NET Framework 4.x 基础类库。
+src/ui 与官方扩展插件（plugins/）均为原生 HTML/CSS/JavaScript，未使用任何前端框架。
+src/launcher、src/setup 为 v1.x 历史 C# 源码参考，不包含在桌面版安装包内。
 
 --------------------------------------------------
-5. OpenCode AI SDK
---------------------------------------------------
-来源：https://github.com/anomalyco/opencode/tree/dev/packages/ai
-许可：MIT（见 shell/OPENCODE_LICENSE.txt）
-用途：兼容 OpenAI Chat Completions 的章节标定模型接入。
-
---------------------------------------------------
-6. 内置参考音色
+5. 内置参考音色
 --------------------------------------------------
 由 Breeze TTS 2 合成，遵循上游 BreezeBlue Research and Non-Commercial License。
 模型与许可：https://huggingface.co/BreezeBlue/Breeze-TTS-2
 
 --------------------------------------------------
-7. @breezystack/lamejs
+6. @breezystack/lamejs
 --------------------------------------------------
 来源：https://www.npmjs.com/package/@breezystack/lamejs
 许可：LGPL-3.0

@@ -40,7 +40,7 @@ test('one-click voices fill gaps and keep existing selections and instructions',
   assert.equal(chapter.fillDefaultVoices(roles, chapter.defaultVoices), 0);
 });
 
-test('OpenCode uses the configured provider and a scoped MCP token only opens the chosen chapter', { timeout: 15000 }, async t => {
+test('Chapter AI uses the configured provider and a scoped MCP token only opens the chosen chapter', { timeout: 15000 }, async t => {
   const baseDir = path.resolve(os.tmpdir());
   const root = fs.mkdtempSync(path.join(baseDir, 'voicetrack-ai-test-'));
   assert.equal(path.dirname(root), baseDir);
