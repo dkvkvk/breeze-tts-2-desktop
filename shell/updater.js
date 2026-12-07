@@ -80,25 +80,35 @@ async function fetchFromPkgJson(pkgUrl, sourceName, currentVersion, fetcher, now
   return buildResult(currentVersion, data?.version, RELEASES_PAGE, '', sourceName, now);
 }
 
-async function checkForUpdates(currentVersion, fetcher = fetch, { force = false } = {}) {
+function defaultFetcher() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
+  } catch { /* Running outside Electron. */ }
+  return fetch;
+}
+
+async function checkForUpdates(currentVersion, fetcher, { force = false } = {}) {
+  const useDefault = !fetcher;
+  const activeFetch = fetcher || defaultFetcher();
   const now = Date.now();
-  if (!force && fetcher === fetch && cachedCheck && cachedCheck.currentVersion === currentVersion &&
+  if (!force && useDefault && cachedCheck && cachedCheck.currentVersion === currentVersion &&
       now - cachedCheck.checkedAt < CACHE_TTL_MS) {
     return cachedCheck;
   }
 
   const attempts = [
-    () => fetchFromApi(currentVersion, fetcher, now),
-    () => fetchFromReleaseRedirect(currentVersion, fetcher, now),
-    () => fetchFromPkgJson(JSDELIVR_PKG, 'jsDelivr', currentVersion, fetcher, now),
-    () => fetchFromPkgJson(RAW_PKG, 'GitHub Raw', currentVersion, fetcher, now)
+    () => fetchFromApi(currentVersion, activeFetch, now),
+    () => fetchFromReleaseRedirect(currentVersion, activeFetch, now),
+    () => fetchFromPkgJson(JSDELIVR_PKG, 'jsDelivr', currentVersion, activeFetch, now),
+    () => fetchFromPkgJson(RAW_PKG, 'GitHub Raw', currentVersion, activeFetch, now)
   ];
 
   let lastErr;
   for (const run of attempts) {
     try {
       const result = await run();
-      if (fetcher === fetch) cachedCheck = result;
+      if (useDefault) cachedCheck = result;
       return result;
     } catch (e) {
       lastErr = e;

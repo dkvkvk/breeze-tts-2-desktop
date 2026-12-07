@@ -69,10 +69,18 @@ function providerURL(value) {
   return url.href.replace(/\/+$/, '');
 }
 
+function defaultFetcher() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
+  } catch { /* Running outside Electron. */ }
+  return fetch;
+}
+
 async function callChatCompletions({ baseURL, apiKey, model, system, prompt, maxTokens = 8192, signal }) {
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
-  const response = await fetch(providerURL(baseURL) + '/chat/completions', {
+  const response = await defaultFetcher()(providerURL(baseURL) + '/chat/completions', {
     method: 'POST',
     headers,
     body: JSON.stringify({

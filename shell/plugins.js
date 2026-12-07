@@ -71,7 +71,15 @@ function validateManifest(raw) {
   };
 }
 
-function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTRY_BASES, fetcher = fetch }) {
+function defaultFetcher() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
+  } catch { /* Running outside Electron. */ }
+  return fetch;
+}
+
+function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTRY_BASES, fetcher = defaultFetcher() }) {
   const pluginsDir = path.join(dataRoot, 'plugins');
   const stateFile = path.join(pluginsDir, 'state.json');
   fs.mkdirSync(pluginsDir, { recursive: true });

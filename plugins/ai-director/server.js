@@ -4,6 +4,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
+function defaultFetcher() {
+  try {
+    const { net } = require('electron');
+    if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
+  } catch { /* Outside Electron (unit tests / CLI). */ }
+  return fetch;
+}
+
+function formatNetError(err) {
+  const cause = err && err.cause;
+  const detail = (cause && (cause.code || cause.message)) || '';
+  const msg = (err && err.message) || String(err);
+  if (msg === 'fetch failed') {
+    return '网络连接失败' + (detail ? '（' + detail + '）' : '') + '，请检查网络或系统代理是否正常。';
+  }
+  return detail && !msg.includes(detail) ? (msg + '（' + detail + '）') : msg;
+}
+
 const STYLE_GUIDES = {
   audiobook: '有声书/广播剧风格：区分旁白与各个角色，保留故事画面感；情绪转折处适当加入 [叹气] 或 [笑] 拟声词（仅在自然处点缀），句间停顿 450–900ms。',
   video: '短视频/纪录片解说风格：单人或双人解说，短句有力、信息密度高，用 scene 标注画面分镜，重点转折句放慢节奏并延长停顿至 700–1000ms。',
@@ -161,7 +179,7 @@ function heuristicStoryboard(article, style, voices = []) {
   return normalizeStoryboard({ title: '本地规则快速分镜', cast: [...cast.values()], shots }, voices);
 }
 
-async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher = fetch, signal }) {
+async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher = defaultFetcher(), signal }) {
   const styleDesc = STYLE_GUIDES[style] || STYLE_GUIDES.audiobook;
   const voiceSummary = voices.slice(0, 12).map(v => ({
     id: v.id,
@@ -254,7 +272,7 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
   return normalizeStoryboard(extractJsonObject(content), voices);
 }
 
-async function scanModels({ baseURL, apiKey, fetcher = fetch, signal }) {
+async function scanModels({ baseURL, apiKey, fetcher = defaultFetcher(), signal }) {
   const cleanBase = sanitizeBaseUrl(baseURL);
   const headers = {
     'Accept': 'application/json',
@@ -399,10 +417,10 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           const baseURL = body.baseURL ? sanitizeBaseUrl(body.baseURL) : saved.baseURL;
           if (!baseURL) throw new Error('请先填写或选择一个 API 地址后再扫描模型。');
           const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
-          const scanned = await scanModels({ baseURL, apiKey, fetcher: ctx.fetcher || fetch });
+          const scanned = await scanModels({ baseURL, apiKey, fetcher: ctx.fetcher || defaultFetcher() });
           return sendJson(res, ctx, { ok: true, ...scanned });
         } catch (e) {
-          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+          return sendJson(res, ctx, { ok: false, error: formatNetError(e) }, 400);
         }
       }
       if (sub === '/config' && req.method === 'POST') {
@@ -443,11 +461,11 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           }
           const sb = await callLlm({
             baseURL, apiKey, model, article, style, voices,
-            fetcher: ctx.fetcher || fetch
+            fetcher: ctx.fetcher || defaultFetcher()
           });
           return sendJson(res, ctx, { ok: true, mode: 'llm', storyboard: sb });
         } catch (e) {
-          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+          return sendJson(res, ctx, { ok: false, error: formatNetError(e) }, 400);
         }
       }
       return false;
