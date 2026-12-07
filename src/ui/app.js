@@ -77,6 +77,10 @@ function queuePCM(int16) {
   src.start(at);
   state.playHead = at + b.duration;
   state.nodes.push(src);
+  src.onended = function () {
+    var idx = state.nodes.indexOf(src);
+    if (idx >= 0) state.nodes.splice(idx, 1);
+  };
   return peak;
 }
 
@@ -129,6 +133,10 @@ function streamSpeech(url, form, ui, onDone) {
   row.className = 'btn-row';
   row.appendChild(dl);
   card.appendChild(row);
+  if (ui.out._blobUrl) {
+    URL.revokeObjectURL(ui.out._blobUrl);
+    ui.out._blobUrl = null;
+  }
   ui.out.innerHTML = '';
   ui.out.appendChild(card);
 
@@ -177,6 +185,7 @@ function streamSpeech(url, form, ui, onDone) {
       if (total > 0) {
         var blob = wavBlob(parts, total);
         blobUrl = URL.createObjectURL(blob);
+        ui.out._blobUrl = blobUrl;
         player.src = blobUrl;
         player.hidden = false;
         dl.hidden = false;
@@ -209,7 +218,7 @@ function stopStream() { if (state.abort) state.abort.abort(); }
 /* ---------------- 状态 ---------------- */
 function setStatus(kind, text) {
   var s = $('status');
-  s.className = 'status ' + (kind === 'busy' ? 'busy' : 'ok');
+  s.className = 'status ' + (kind === 'busy' ? 'busy' : (kind === 'err' ? 'err' : 'ok'));
   $('statusText').textContent = text;
 }
 
@@ -224,6 +233,46 @@ function loadVoices() {
 
 function voiceDisplayName(voice) {
   return voice?.metadata?.display_name || voice?.id || '';
+}
+
+var libPreviewAudio = null;
+var libPreviewUrl = null;
+var libPreviewAbort = null;
+
+function stopLibPreview() {
+  if (libPreviewAbort) { try { libPreviewAbort.abort(); } catch (e) {} libPreviewAbort = null; }
+  if (libPreviewAudio) { try { libPreviewAudio.pause(); } catch (e) {} libPreviewAudio = null; }
+  if (libPreviewUrl) { URL.revokeObjectURL(libPreviewUrl); libPreviewUrl = null; }
+}
+
+function previewLibraryVoice(v, btn) {
+  if (state.abort) { toast('已有合成任务正在运行，请稍后试听。'); return; }
+  stopLibPreview();
+  var orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '生成中…';
+  var ac = new AbortController();
+  libPreviewAbort = ac;
+  var sampleText = '你好，这是当前音色的试听效果。';
+  fetch('/api/speech', {
+    method: 'POST',
+    body: buildSpeechForm(sampleText, '', v.id, null, ''),
+    signal: ac.signal
+  }).then(function (res) {
+    return BreezeLongform.readPcm(res, BreezeLongform.sampleRate * 15, ac.signal);
+  }).then(function (clip) {
+    var blob = BreezeLongform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
+    libPreviewUrl = URL.createObjectURL(blob);
+    libPreviewAudio = new Audio(libPreviewUrl);
+    libPreviewAudio.onended = function () { stopLibPreview(); };
+    return libPreviewAudio.play();
+  }).catch(function (e) {
+    if (e && e.name !== 'AbortError') toast('试听失败：' + String(e.message || e));
+  }).finally(function () {
+    btn.disabled = false;
+    btn.textContent = orig;
+    if (libPreviewAbort === ac) libPreviewAbort = null;
+  });
 }
 
 function renderVoices() {
@@ -255,14 +304,39 @@ function renderVoices() {
     len.className = 'lib-len';
     len.textContent = fmtSec(v.seconds || 0);
     row.appendChild(len);
+    var actions = document.createElement('div');
+    actions.className = 'lib-actions';
+    var playBtn = document.createElement('button');
+    playBtn.className = 'btn btn-sm';
+    playBtn.type = 'button';
+    playBtn.textContent = '试听';
+    playBtn.onclick = function () { previewLibraryVoice(v, playBtn); };
+    actions.appendChild(playBtn);
     var del = document.createElement('button');
     del.className = 'btn btn-sm btn-ghost';
+    del.type = 'button';
     del.textContent = '移除';
     del.onclick = function () {
       if (!confirm('从列表移除「' + voiceDisplayName(v) + '」？磁盘文件会保留。')) return;
       fetch('/api/voices/' + encodeURIComponent(v.id), { method: 'DELETE' }).then(loadVoices).then(function () { toast('已移除 ' + voiceDisplayName(v)); });
     };
-    row.appendChild(del);
+    actions.appendChild(del);
+    var purge = document.createElement('button');
+    purge.className = 'btn btn-sm btn-ghost';
+    purge.type = 'button';
+    purge.textContent = '彻底删除';
+    purge.onclick = function () {
+      if (!confirm('确定彻底删除「' + voiceDisplayName(v) + '」？将同时删除磁盘上的 .breeze 文件，无法恢复。')) return;
+      fetch('/local/voices/' + encodeURIComponent(v.id), { method: 'DELETE' })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.error || '删除失败');
+          return loadVoices().then(function () { toast('已彻底删除 ' + voiceDisplayName(v)); });
+        })
+        .catch(function (err) { toast(String(err.message || err)); });
+    };
+    actions.appendChild(purge);
+    row.appendChild(actions);
     list.appendChild(row);
   });
 
@@ -433,6 +507,13 @@ function bindClone() {
   Array.prototype.forEach.call(document.querySelectorAll('#c-src .seg-item'), function (b) {
     b.onclick = function () { cloneMode = b.dataset.mode; syncCloneMode(); };
   });
+  function prepareUploadWav(file, maxSec) {
+    return BreezeAudio.prepare(file, maxSec).then(function (res) {
+      var base = String(file.name || 'audio').replace(/\.[^.]+$/, '') || 'audio';
+      return new File([res.blob], base + '.wav', { type: 'audio/wav' });
+    });
+  }
+
   $('c-save').onclick = function () {
     var file = fileOf($('c-file'));
     var refText = $('c-reftext').value.trim();
@@ -440,18 +521,45 @@ function bindClone() {
     if (!file) { toast('请先选择参考音频'); return; }
     if (!refText) { toast('逐字稿必须填写'); return; }
     if (!name) { toast('请填写保存名'); return; }
-    var f = new FormData();
-    f.append('ref_audio', file, file.name);
-    f.append('ref_text', refText);
-    f.append('name', name);
-    if ($('c-desc').value.trim()) f.append('description', $('c-desc').value.trim());
-    setStatus('busy', '正在保存音色');
-    fetch('/api/voices', { method: 'POST', body: f })
+    setStatus('busy', '正在转码并保存音色');
+    prepareUploadWav(file, 30).then(function (wavFile) {
+      var f = new FormData();
+      f.append('ref_audio', wavFile, wavFile.name);
+      f.append('ref_text', refText);
+      f.append('name', name);
+      if ($('c-desc').value.trim()) f.append('description', $('c-desc').value.trim());
+      return fetch('/api/voices', { method: 'POST', body: f });
+    })
       .then(function (r) { if (!r.ok) throw new Error('保存失败 ' + r.status); return r.json(); })
       .then(function () { toast('已保存 ' + name); return loadVoices(); })
       .then(function () { setStatus('ok', '就绪'); })
       .catch(function (e) { toast(String(e.message || e)); setStatus('ok', '就绪'); });
   };
+  var exportBtv = $('c-export-btv');
+  if (exportBtv) {
+    exportBtv.onclick = function () {
+      var file = fileOf($('c-file'));
+      var refText = $('c-reftext').value.trim();
+      var name = $('c-name').value.trim() || impStem(file ? file.name : 'voice');
+      var desc = $('c-desc').value.trim();
+      if (!file) { toast('请先选择参考音频'); return; }
+      if (!refText) { toast('请先填写与录音一致的逐字稿'); return; }
+      exportBtv.disabled = true;
+      BreezeAudio.prepare(file, 30).then(function (res) {
+        return res.blob.arrayBuffer();
+      }).then(function (wavBuf) {
+        var meta = JSON.stringify({ name: name, ref_text: refText, description: desc, audio: 'ref.wav' }, null, 2) + '\n';
+        var zipBlob = BreezeAudio.buildZip([
+          { name: 'voice.json', data: new TextEncoder().encode(meta) },
+          { name: 'ref.wav', data: new Uint8Array(wavBuf) }
+        ]);
+        downloadBlob(zipBlob, name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') + '.btv');
+        toast('已导出音色包 ' + name + '.btv');
+      }).catch(function (e) {
+        toast('导出失败：' + String((e && e.message) || e));
+      }).finally(function () { exportBtv.disabled = false; });
+    };
+  }
   u.go.onclick = function () {
     var text = $('c-text').value.trim();
     if (!text) { toast('台词不能为空'); return; }
@@ -464,7 +572,9 @@ function bindClone() {
       var refText = $('c-reftext').value.trim();
       if (!file) { toast('请先选择参考音频'); return; }
       if (!refText) { toast('逐字稿必须填写'); return; }
-      streamSpeech('/api/speech', buildSpeechForm(text, '', '', file, refText), u);
+      prepareUploadWav(file, 30).then(function (wavFile) {
+        streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText), u);
+      }).catch(function (e) { toast('参考音频解码失败：' + String((e && e.message) || e)); });
     }
   };
 }
@@ -491,63 +601,216 @@ function bindConvert() {
     if (!file) { toast('请先选择源录音'); return; }
     var vid = $('v-voice').value;
     if (!vid) { toast('请选择目标音色'); return; }
-    var f = new FormData();
-    f.append('source', file, file.name);
-    f.append('voice_id', vid);
-    if ($('v-text').value.trim()) f.append('text', $('v-text').value.trim());
-    f.append('keep_acoustic', $('v-keep').value || '0');
-    f.append('temperature', $('v-temp').value || '0.3');
-    f.append('seed', $('v-seed').value || '42');
-    streamSpeech('/api/convert', f, u);
+    BreezeAudio.prepare(file, 120).then(function (res) {
+      var base = String(file.name || 'source').replace(/\.[^.]+$/, '') || 'source';
+      var wavFile = new File([res.blob], base + '.wav', { type: 'audio/wav' });
+      var f = new FormData();
+      f.append('source', wavFile, wavFile.name);
+      f.append('voice_id', vid);
+      if ($('v-text').value.trim()) f.append('text', $('v-text').value.trim());
+      f.append('keep_acoustic', $('v-keep').value || '0');
+      f.append('temperature', $('v-temp').value || '0.3');
+      f.append('seed', $('v-seed').value || '42');
+      streamSpeech('/api/convert', f, u);
+    }).catch(function (e) { toast('源录音解码失败：' + String((e && e.message) || e)); });
   };
 }
 
 /* ---------------- 首次运行：下载模型 ---------------- */
-function downloadFlow() {
+var bootDlTimer = null;
+var backendWatchTimer = null;
+
+function renderBootActions(prefixText) {
+  var hint = $('bootHint');
+  hint.innerHTML = '';
+  if (prefixText) {
+    var msg = document.createElement('div');
+    msg.className = 'boot-msg';
+    msg.textContent = prefixText;
+    hint.appendChild(msg);
+  }
+  var b = document.createElement('button');
+  b.className = 'btn btn-primary boot-pick';
+  b.textContent = '下载模型（2.54 GB）';
+  b.onclick = function () { downloadFlow(false); };
+  hint.appendChild(b);
+  var b2 = document.createElement('button');
+  b2.className = 'btn btn-sm boot-pick boot-alt';
+  b2.textContent = '使用本地模型文件…';
+  b2.onclick = function () {
+    fetch('/local/pick-model', { method: 'POST' }).then(function () { boot(); });
+  };
+  hint.appendChild(b2);
+}
+
+function downloadFlow(attachOnly) {
   var bar = $('bootBar'), hint = $('bootHint'), txt = $('bootText');
-  txt.textContent = '正在下载模型（约 2.4 GB）';
-  hint.textContent = '首次运行需要下载模型文件，可关闭窗口稍后继续（支持断点续传）。';
-  fetch('/local/download', { method: 'POST' });
-  var timer = setInterval(function () {
+  if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
+  txt.textContent = '正在下载模型（约 2.54 GB）';
+  hint.innerHTML = '';
+  var info = document.createElement('div');
+  info.className = 'boot-msg';
+  info.textContent = '首次运行需要下载模型文件，可关闭窗口稍后继续（支持断点续传）。';
+  var cancel = document.createElement('button');
+  cancel.className = 'btn btn-sm btn-ghost';
+  cancel.textContent = '取消下载';
+  cancel.onclick = function () {
+    cancel.disabled = true;
+    if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
+    fetch('/local/download-stop', { method: 'POST' }).catch(function () {}).then(function () {
+      bar.style.width = '0%';
+      $('bootText').textContent = '已取消下载';
+      renderBootActions('已下载部分会保留，下次可继续续传。');
+    });
+  };
+  hint.appendChild(info);
+  hint.appendChild(cancel);
+
+  function pollDownload() {
     fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
-      if (s.modelBytes && s.modelTotal) {
-        var pct = Math.min(100, s.modelBytes / s.modelTotal * 100);
+      var dl = s.download || {};
+      var got = dl.bytes || s.downloadBytes || 0;
+      var total = dl.total || s.modelTotal || 0;
+      if (total > 0) {
+        var pct = Math.min(100, got / total * 100);
         bar.style.width = pct.toFixed(1) + '%';
-        hint.textContent = fmtSize(s.modelBytes) + ' / ' + fmtSize(s.modelTotal) + '　' +
-          pct.toFixed(1) + '%　' + (s.speedText || '');
+        var speed = dl.speed ? (dl.speed.toFixed(1) + ' MB/s') : (s.speedText || '');
+        var mirror = dl.mirror ? (' · ' + dl.mirror) : '';
+        info.textContent = fmtSize(got) + ' / ' + fmtSize(total) + '　' +
+          pct.toFixed(1) + '%' + (speed ? ('　' + speed) : '') + mirror;
       }
-      if (s.modelPresent) { clearInterval(timer); boot(); }
-      if (s.error) {
-        clearInterval(timer);
+      if (s.modelPresent) {
+        if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
+        boot();
+        return;
+      }
+      var err = dl.error || s.error;
+      if (!dl.running && !s.downloading && err) {
+        if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
         txt.textContent = '下载失败';
-        hint.textContent = s.error + '　刷新页面可重试（已下载部分会续传）。';
+        renderBootActions(err + '（已下载部分会保留，点击可续传）');
       }
     }).catch(function () {});
-  }, 1500);
+  }
+
+  var startReq = attachOnly
+    ? Promise.resolve({ ok: true })
+    : fetch('/local/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      }).then(function (r) { return r.json(); });
+
+  startReq.then(function (res) {
+    if (!res || res.ok === false) {
+      txt.textContent = '下载失败';
+      renderBootActions((res && res.error) || '无法开始下载');
+      return;
+    }
+    pollDownload();
+    bootDlTimer = setInterval(pollDownload, 1000);
+  }).catch(function (e) {
+    txt.textContent = '下载失败';
+    renderBootActions(String((e && e.message) || e));
+  });
+}
+
+function updateSideMeta(s) {
+  $('sideMeta').innerHTML = 'v' + (s.version || '?') + '<br>' + (s.backend || '') + (s.serverPort ? ('　端口 ' + s.serverPort) : '');
+}
+
+function ensureRestartButton() {
+  var btn = $('side-restart');
+  if (btn) return btn;
+  btn = document.createElement('button');
+  btn.id = 'side-restart';
+  btn.type = 'button';
+  btn.className = 'btn btn-sm side-restart';
+  btn.textContent = '重启推理服务';
+  btn.onclick = function () {
+    btn.disabled = true;
+    btn.textContent = '正在重启…';
+    setStatus('busy', '正在重启');
+    fetch('/local/restart', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res && res.ok === false) {
+          toast(res.error || '无法重启服务');
+          btn.disabled = false;
+          btn.textContent = '重启推理服务';
+        }
+      })
+      .catch(function (e) {
+        toast('重启失败：' + e.message);
+        btn.disabled = false;
+        btn.textContent = '重启推理服务';
+      });
+  };
+  document.querySelector('.side-foot').appendChild(btn);
+  return btn;
+}
+
+function startBackendWatch() {
+  if (backendWatchTimer) return;
+  backendWatchTimer = setInterval(function () {
+    fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
+      updateSideMeta(s);
+      var btn = $('side-restart');
+      if (s.crashed && !s.serverReady && !s.starting) {
+        setStatus('err', '推理服务已退出');
+        var restartBtn = ensureRestartButton();
+        restartBtn.hidden = false;
+        restartBtn.disabled = false;
+        restartBtn.textContent = '重启推理服务';
+      } else if (s.starting) {
+        if (btn) btn.hidden = true;
+        if (!state.abort) setStatus('busy', '正在加载模型');
+      } else if (s.serverReady) {
+        if (btn) btn.hidden = true;
+        if (!state.abort && ($('status').classList.contains('err') ||
+            $('statusText').textContent === '正在加载模型' ||
+            $('statusText').textContent === '正在重启')) {
+          setStatus('ok', '就绪');
+          loadVoices();
+        }
+      }
+    }).catch(function () {});
+  }, 4000);
 }
 
 function boot() {
   fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
-    $('sideMeta').innerHTML = 'v' + (s.version || '?') + '<br>' + (s.backend || '') + (s.serverPort ? ('　端口 ' + s.serverPort) : '');
+    updateSideMeta(s);
     if (!s.modelPresent) {
+      if (s.downloading) {
+        downloadFlow(true);
+        return;
+      }
       $('bootText').textContent = '尚未安装模型';
       if ($('bootHint').querySelector('.boot-pick')) return;
-      var b = document.createElement('button');
-      b.className = 'btn btn-primary';
-      b.textContent = '下载模型（2.4 GB）';
-      b.onclick = function () { b.remove(); downloadFlow(); };
-      b.classList.add('boot-pick');
-      $('bootHint').appendChild(b);
-      var b2 = document.createElement('button');
-      b2.className = 'btn btn-sm boot-pick boot-alt';
-      b2.textContent = '使用本地模型文件…';
-      b2.onclick = function () {
-        fetch('/local/pick-model', { method: 'POST' }).then(function () { boot(); });
-      };
-      $('bootHint').appendChild(b2);
+      renderBootActions('');
       return;
     }
     if (!s.serverReady) {
+      if (s.crashed && !s.starting) {
+        $('bootText').textContent = '推理服务未能启动';
+        $('bootBar').style.width = '0%';
+        var hint = $('bootHint');
+        hint.innerHTML = '';
+        var msg = document.createElement('div');
+        msg.className = 'boot-msg';
+        msg.textContent = s.message || ('推理进程意外退出' + (s.exitCode !== null && s.exitCode !== undefined ? ('（退出码 ' + s.exitCode + '）') : ''));
+        var retry = document.createElement('button');
+        retry.className = 'btn btn-primary btn-sm';
+        retry.textContent = '重试启动';
+        retry.onclick = function () {
+          retry.disabled = true;
+          fetch('/local/restart', { method: 'POST' }).then(function () { boot(); });
+        };
+        hint.appendChild(msg);
+        hint.appendChild(retry);
+        return;
+      }
       $('bootText').textContent = s.starting ? '正在加载模型' : '正在启动推理服务';
       $('bootHint').textContent = s.message || '首次加载约需 10–20 秒。';
       $('bootBar').style.width = '55%';
@@ -559,6 +822,7 @@ function boot() {
     $('app').hidden = false;
     setStatus('ok', '就绪');
     loadVoices();
+    startBackendWatch();
     var h = (location.hash || '').replace('#', '');
     switchTab(Object.hasOwn(PAGES, h) ? h : 'chapter');
     if (h === 'api') $('api-open').click();
@@ -705,6 +969,12 @@ function impClear() {
 function impRun() {
   var todo = impQueue.filter(function (it) { return it.status === 'ready'; });
   if (!todo.length) { toast('没有待导入的文件'); return; }
+  var missingText = todo.filter(function (it) { return !String(it.refText || '').trim(); });
+  if (missingText.length) {
+    toast('还有 ' + missingText.length + ' 个文件未填写参考文本，请先补全逐字稿。');
+    if (missingText[0].el && missingText[0].el.text) missingText[0].el.text.focus();
+    return;
+  }
   $('imp-go').disabled = true;
   var ok = 0, fail = 0;
   var chain = Promise.resolve();
@@ -829,6 +1099,8 @@ function mdRender(data) {
   var active = data.active || '';
   $('model-active').textContent = active ? active.split(/[\\/]/).pop() : '（未选择）';
   $('model-dir').textContent = '模型目录：' + (data.modelsDir || '') + '　·　放进去的 .gguf 会自动出现在下面';
+  var devSel = $('model-device');
+  if (devSel && data.device) devSel.value = data.device === 'cpu' ? 'cpu' : 'auto';
 
   var list = $('model-list');
   list.innerHTML = '';
@@ -962,6 +1234,23 @@ function bindModel() {
   $('model-dl-stop').onclick = function () {
     fetch('/local/download-stop', { method: 'POST' }).then(function () { toast('已取消下载'); mdRefresh(); });
   };
+  var devSel = $('model-device');
+  if (devSel) {
+    devSel.onchange = function () {
+      var device = devSel.value;
+      devSel.disabled = true;
+      fetch('/local/runtime-settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device: device })
+      }).then(function (r) { return r.json(); }).then(function (res) {
+        if (!res.ok) { toast('切换失败：' + (res.error || '未知错误')); mdRefresh(); return; }
+        toast(res.restarted ? '推理设备已切换，服务重启中' : '推理设备设置已保存');
+      }).catch(function (e) {
+        toast('切换失败：' + e.message);
+        mdRefresh();
+      }).finally(function () { devSel.disabled = false; });
+    };
+  }
   $('model-modal').onclick = function (e) { if (e.target === $('model-modal')) $('model-close').click(); };
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !$('model-modal').hidden) $('model-close').click();

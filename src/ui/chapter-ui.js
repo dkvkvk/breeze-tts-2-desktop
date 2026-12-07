@@ -17,6 +17,7 @@ function bindChapter() {
   const tools = view('selection-tools');
   const choice = view('speaker-choice');
   const createForm = view('create-form');
+  const instForm = view('inst-form');
   const voiceOptions = view('voice-options');
   const roleColors = ['#1f5cb5', '#16704f', '#7444aa', '#ab4825', '#a23567',
     '#0d6879', '#896013', '#4053a2', '#975035', '#386321', '#844481', '#246572'];
@@ -46,9 +47,29 @@ function bindChapter() {
   let aiRunning = false;
   let proposal;
   let share;
+  let undoStack = [];
+  let redoStack = [];
 
   const jobPath = () => api + '/' + job.id;
   const busy = () => job && (job.state === 'queued' || job.state === 'running');
+
+  function recordUndo() {
+    if (!chapter) return;
+    undoStack.push(structuredClone({ roles: chapter.roles, segments: chapter.segments }));
+    if (undoStack.length > 40) undoStack.shift();
+    redoStack = [];
+  }
+
+  function applyHistory(fromStack, toStack) {
+    if (!chapter || editor.disabled || !fromStack.length) return;
+    toStack.push(structuredClone({ roles: chapter.roles, segments: chapter.segments }));
+    const snap = fromStack.pop();
+    chapter.roles = snap.roles;
+    chapter.segments = snap.segments;
+    renderRoles();
+    renderDocument();
+    refresh();
+  }
 
   async function request(route, options) {
     const response = await fetch(route, options);
@@ -64,7 +85,11 @@ function bindChapter() {
       title: title.value.trim(), source: chapter.source, mode: chapter.mode, pauseMs: Number(gap.value),
       roles: chapter.roles.map(({ id, name, voiceId, instruction }) => ({ id, name, voiceId, instruction })),
       ranges: chapter.segments.map(({ start, end }) => [start, end]),
-      segments: chapter.segments.map(({ text, speakerId, slot }) => ({ text, speakerId, slot }))
+      segments: chapter.segments.map(({ text, speakerId, slot, instruction }) => {
+        const entry = { text, speakerId, slot };
+        if (typeof instruction === 'string' && instruction.trim()) entry.instruction = instruction.trim();
+        return entry;
+      })
     };
   }
   const dirty = () => Boolean(chapter) && (JSON.stringify(payload()) !== saved ||
@@ -124,17 +149,18 @@ function bindChapter() {
         (voiceDisplayName(voice) || role.voiceId || '待选音色');
       listing.append(item);
     }
-    for (const { index, speakerId } of plan.marks) {
+    for (const { index, speakerId, instruction } of plan.marks) {
       const item = document.createElement('li');
       const role = [...chapter.roles, ...plan.roles].find(candidate => candidate.id === speakerId);
-      item.textContent = role.name + ' · ' + chapter.segments[index].text;
+      item.textContent = role.name + (instruction ? '（' + instruction + '）' : '') + ' · ' + chapter.segments[index].text;
       listing.append(item);
     }
     proposal = listing.childElementCount ? { plan, snapshot } : undefined;
     view('ai-review').hidden = !proposal;
+    const skippedNote = plan.skipped ? '（已忽略 ' + plan.skipped + ' 条无效项）' : '';
     aiStatus.textContent = proposal
-      ? '建议为 ' + plan.marks.length + ' 处对白标注说话人，并更新 ' + plan.roles.length + ' 个角色。'
-      : '没有需要应用的建议。';
+      ? '建议为 ' + plan.marks.length + ' 处对白标注说话人，并更新 ' + plan.roles.length + ' 个角色。' + skippedNote
+      : '没有需要应用的建议。' + skippedNote;
   }
 
   async function runAI(task) {
@@ -249,6 +275,7 @@ function bindChapter() {
     tools.hidden = note.hidden = true;
     range = null;
     voiceOptions.hidden = createForm.hidden = true;
+    if (instForm) instForm.hidden = true;
   }
 
   function renderDocument() {
@@ -288,6 +315,8 @@ function bindChapter() {
     view('legend').replaceChildren(...items);
     const pending = chapter.segments.filter(segment => segment.speakerId === null).length;
     view('pending-count').textContent = pending ? pending + ' 处对白待确认' : '';
+    const nextPending = view('next-pending');
+    if (nextPending) nextPending.hidden = pending === 0;
   }
 
   function textPosition(node, offset) {
@@ -319,14 +348,20 @@ function bindChapter() {
     range = { start, end, index, anchor };
     const segment = chapter.segments[index];
     const role = chapter.roles.find(item => item.id === segment?.speakerId);
-    note.hidden = !segment || (role?.id === VoiceTrackChapter.narratorId && !hasNarratorMark(role));
+    note.hidden = !segment || (role?.id === VoiceTrackChapter.narratorId && !hasNarratorMark(role) && !segment.instruction);
     if (!note.hidden) {
       colorRole(note, segment.speakerId);
       view('note-role').textContent = role?.name || '待确认说话人';
       const voice = state.voices.find(item => item.id === role?.voiceId);
       view('note-voice').textContent = voice ? voiceDisplayName(voice) : role?.voiceId || '尚未指定音色';
+      const noteInst = view('note-inst');
+      if (noteInst) {
+        noteInst.textContent = segment.instruction ? ('语气：' + segment.instruction) : '';
+        noteInst.hidden = !segment.instruction;
+      }
     }
     voiceOptions.hidden = createForm.hidden = true;
+    if (instForm) instForm.hidden = true;
     updateTools();
     tools.hidden = false;
     positionTools();
@@ -334,6 +369,8 @@ function bindChapter() {
 
   function updateTools() {
     const index = range?.index ?? -1;
+    const lineInst = view('line-inst');
+    if (lineInst) lineInst.hidden = index < 0;
     view('preview-mark').hidden = index < 0 || dirty() || !job?.readySegments.includes(index);
     view('rerun-mark').hidden = index < 0 || !job || job.state === 'draft' || !canGenerate();
   }
@@ -364,8 +401,10 @@ function bindChapter() {
     } catch (error) { return false; }
   }
 
-  function applyRole(id) {
-    chapter.segments = VoiceTrackChapter.assignRange(chapter, range.start, range.end, id);
+  function applyRole(id, skipUndo = false) {
+    const nextSegments = VoiceTrackChapter.assignRange(chapter, range.start, range.end, id);
+    if (!skipUndo) recordUndo();
+    chapter.segments = nextSegments;
     getSelection().removeAllRanges();
     renderDocument();
     refresh();
@@ -389,6 +428,7 @@ function bindChapter() {
     if (voices.children.length) choice.append(voices);
     view('apply-voice').disabled = true;
     createForm.hidden = true;
+    if (instForm) instForm.hidden = true;
     voiceOptions.hidden = false;
     positionTools();
     choice.focus();
@@ -404,8 +444,11 @@ function bindChapter() {
         segment.start < range.end && segment.end > range.start).map(segment => segment.speakerId));
       let role = speakers.size === 1 && chapter.roles.find(item =>
         item.id !== VoiceTrackChapter.narratorId && !item.voiceId && speakers.has(item.id));
+      let pushedUndo = false;
       if (role) {
         VoiceTrackChapter.assignRange(chapter, range.start, range.end, role.id);
+        recordUndo();
+        pushedUndo = true;
         role.voiceId = value;
         renderRoles();
       } else role = chapter.roles.find(item => item.voiceId === value);
@@ -414,10 +457,12 @@ function bindChapter() {
         try { name = VoiceTrackChapter.roleName(voiceDisplayName(state.voices.find(item => item.id === value))); } catch (error) { /* Voice IDs may contain punctuation. */ }
         if (chapter.roles.some(item => item.name === name)) name = '音色 ' + nextRoleNumber;
         VoiceTrackChapter.assignRange(chapter, range.start, range.end, 'role-' + nextRoleNumber);
+        recordUndo();
+        pushedUndo = true;
         role = addRole(name, value);
         renderRoles();
       }
-      applyRole(role.id);
+      applyRole(role.id, pushedUndo);
     } catch (error) { toast(error.message); }
   }
 
@@ -429,6 +474,7 @@ function bindChapter() {
     view('voice-name').value = role?.name || '';
     view('create-status').textContent = '';
     voiceOptions.hidden = true;
+    if (instForm) instForm.hidden = true;
     createForm.hidden = false;
     view('design-label').hidden = true;
     positionTools();
@@ -504,6 +550,12 @@ function bindChapter() {
     editor.disabled = locked;
     history.disabled = submitting || history.options.length < 2;
     view('open-history').disabled = submitting || !history.value;
+    const delHist = view('delete-history');
+    if (delHist) delHist.disabled = submitting || !history.value || (job && history.value === job.id && active);
+    const undoBtn = view('undo');
+    const redoBtn = view('redo');
+    if (undoBtn) undoBtn.disabled = locked || !undoStack.length;
+    if (redoBtn) redoBtn.disabled = locked || !redoStack.length;
     view('new').disabled = submitting;
     view('refresh-history').disabled = submitting;
     const unchanged = job && !dirty();
@@ -546,6 +598,8 @@ function bindChapter() {
   function showProject(nextChapter, nextJob) {
     clearTimeout(timer);
     resetAIReview();
+    undoStack = [];
+    redoStack = [];
     chapter = nextChapter;
     job = nextJob;
     saved = job ? JSON.stringify(payload()) : '';
@@ -602,6 +656,7 @@ function bindChapter() {
     const from = chapter.roles.find(role => role.id === aliasSource.value);
     const to = chapter.roles.find(role => role.id === aliasTarget.value);
     if (!confirm('把「' + from.name + '」的全部台词分给「' + to.name + '」？')) return;
+    recordUndo();
     for (const segment of chapter.segments) {
       if (segment.speakerId === from.id) segment.speakerId = to.id;
     }
@@ -619,7 +674,13 @@ function bindChapter() {
     const current = chapter;
     await loadVoices();
     if (chapter !== current || editor.disabled) return;
+    const before = structuredClone({ roles: chapter.roles, segments: chapter.segments });
     const count = VoiceTrackChapter.fillDefaultVoices(chapter.roles, state.voices.filter(voice => voice.saved).map(voice => voice.id));
+    if (count > 0) {
+      undoStack.push(before);
+      if (undoStack.length > 40) undoStack.shift();
+      redoStack = [];
+    }
     renderRoles();
     renderDocument();
     refresh(count ? '已为 ' + count + ' 个角色分配默认音色。' : '没有角色需要补配默认音色。');
@@ -686,12 +747,16 @@ function bindChapter() {
     if (!proposal) return;
     const { plan, snapshot } = proposal;
     assertCurrent(snapshot);
+    recordUndo();
     for (const role of plan.roles) {
       const existing = chapter.roles.find(item => item.id === role.id);
       if (existing) existing.voiceId = role.voiceId;
       else chapter.roles.push(role);
     }
-    for (const { index, speakerId } of plan.marks) chapter.segments[index].speakerId = speakerId;
+    for (const { index, speakerId, instruction } of plan.marks) {
+      chapter.segments[index].speakerId = speakerId;
+      if (instruction) chapter.segments[index].instruction = instruction;
+    }
     proposal = undefined;
     view('ai-review').hidden = true;
     renderRoles();
@@ -730,6 +795,8 @@ function bindChapter() {
       if (entries.some(entry => entry.id === previous)) history.value = previous;
       history.disabled = submitting || !entries.length;
       view('open-history').disabled = submitting || !history.value;
+      const delHist = view('delete-history');
+      if (delHist) delHist.disabled = submitting || !history.value || (job && history.value === job.id && Boolean(busy()));
     } catch (error) {
       refresh('无法加载章节历史。' + error.message);
     }
@@ -845,7 +912,13 @@ function bindChapter() {
   }
 
   function partial(name) {
-    return jobPath() + '/partial/chapter.' + name + (view('include-speakers').checked ? '?speakers=1' : '');
+    const params = new URLSearchParams();
+    if (view('include-speakers').checked) params.set('speakers', '1');
+    if (view('polish')?.checked) params.set('polish', '1');
+    const maxChars = Number(view('srt-max')?.value || 0);
+    if (name === 'srt' && maxChars > 0) params.set('maxChars', String(maxChars));
+    const query = params.toString();
+    return jobPath() + '/partial/chapter.' + name + (query ? '?' + query : '');
   }
 
   async function download(ext) {
@@ -854,13 +927,96 @@ function bindChapter() {
     catch (error) { toast(error.message); }
   }
 
-  history.onchange = () => { view('open-history').disabled = submitting || !history.value; };
+  async function deleteProject() {
+    const id = history.value;
+    if (!id || submitting) return;
+    const label = history.selectedOptions[0]?.textContent || id;
+    if (!confirm('永久删除章节项目「' + label + '」及其已生成的音频缓存？')) return;
+    submitting = true;
+    refresh();
+    try {
+      await request(api + '/' + id, { method: 'DELETE' });
+      if (job?.id === id) {
+        clearTimeout(timer);
+        resetAIReview();
+        undoStack = [];
+        redoStack = [];
+        chapter = job = null;
+        source.value = title.value = '';
+        saved = '';
+        review.hidden = true;
+        entry.hidden = false;
+        dismissTools();
+        player.clear();
+      }
+      await refreshHistory();
+      toast('已删除章节项目。');
+    } catch (error) { toast(error.message); }
+    finally {
+      submitting = false;
+      refresh();
+    }
+  }
+
+  function jumpNextPending() {
+    if (!chapter || editor.disabled) return;
+    const marks = Array.from(paper.querySelectorAll('.chapter-mark.is-unassigned[data-index]'));
+    if (!marks.length) { toast('当前没有待确认的对白。'); return; }
+    const current = range?.index ?? -1;
+    const target = marks.find(el => Number(el.dataset.index) > current) || marks[0];
+    const index = Number(target.dataset.index);
+    const segment = chapter.segments[index];
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showTools(segment.start, segment.end, target);
+  }
+
+  function openLineInst() {
+    if (!range || range.index < 0 || !instForm) return;
+    const seg = chapter.segments[range.index];
+    view('line-inst-input').value = seg?.instruction || '';
+    voiceOptions.hidden = createForm.hidden = true;
+    instForm.hidden = false;
+    positionTools();
+    view('line-inst-input').focus();
+  }
+
+  function applyLineInst(event) {
+    event.preventDefault();
+    if (!range || range.index < 0) return;
+    const seg = chapter.segments[range.index];
+    if (!seg) return;
+    const next = view('line-inst-input').value.trim();
+    if ((seg.instruction || '') !== next) {
+      recordUndo();
+      if (next) seg.instruction = next;
+      else delete seg.instruction;
+      renderDocument();
+      refresh();
+      toast(next ? '已设置单句语气。' : '已清除单句语气。');
+    } else {
+      dismissTools();
+    }
+  }
+
+  history.onchange = () => {
+    view('open-history').disabled = submitting || !history.value;
+    const delHist = view('delete-history');
+    if (delHist) delHist.disabled = submitting || !history.value || (job && history.value === job.id && Boolean(busy()));
+  };
   view('open-history').onclick = openProject;
+  if (view('delete-history')) view('delete-history').onclick = deleteProject;
   view('refresh-history').onclick = refreshHistory;
+  if (view('undo')) view('undo').onclick = () => applyHistory(undoStack, redoStack);
+  if (view('redo')) view('redo').onclick = () => applyHistory(redoStack, undoStack);
+  if (view('next-pending')) view('next-pending').onclick = jumpNextPending;
+  if (view('line-inst')) view('line-inst').onclick = openLineInst;
+  if (instForm) instForm.onsubmit = applyLineInst;
   view('new').onclick = () => {
     if (!maySwitch()) return;
     clearTimeout(timer);
     resetAIReview();
+    undoStack = [];
+    redoStack = [];
     chapter = job = null;
     source.value = title.value = history.value = '';
     mode.value = 'novel';
@@ -882,6 +1038,22 @@ function bindChapter() {
   });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !submitting) dismissTools();
+    const panel = document.querySelector('[data-panel="chapter"]');
+    if (!panel || panel.hidden || !chapter || editor.disabled) return;
+    const tag = document.activeElement?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (event.altKey && event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      jumpNextPending();
+    } else if (!typing && (event.ctrlKey || event.metaKey) && !event.altKey) {
+      if (event.key.toLowerCase() === 'z' && !event.shiftKey && undoStack.length) {
+        event.preventDefault();
+        applyHistory(undoStack, redoStack);
+      } else if ((event.key.toLowerCase() === 'y' || (event.key.toLowerCase() === 'z' && event.shiftKey)) && redoStack.length) {
+        event.preventDefault();
+        applyHistory(redoStack, undoStack);
+      }
+    }
   });
   window.addEventListener('scroll', positionTools, { passive: true });
   window.addEventListener('resize', positionTools);

@@ -41,6 +41,8 @@ function bindLongform() {
   const playAll = $('b-play');
   const wave = $('b-wav');
   const subtitles = $('b-srt');
+  const polish = $('b-polish');
+  const srtMax = $('b-srt-max');
   const progress = $('b-progress');
   const status = $('b-status');
   const list = $('b-list');
@@ -165,10 +167,29 @@ function bindLongform() {
     }
   };
 
+  function exportTimeline() {
+    if (polish && polish.checked) {
+      return BreezeLongform.processTimeline(job.completed, job.gapSamples, {
+        trimSilence: true, normalize: true, fadeMs: 8
+      });
+    }
+    return { completed: job.completed, gapSamples: job.gapSamples };
+  }
+
   stop.onclick = () => { if (active) stopStream(); };
-  playAll.onclick = () => listen(BreezeLongform.wav(job.completed, job.gapSamples));
-  wave.onclick = () => downloadBlob(BreezeLongform.wav(job.completed, job.gapSamples), job.name + '.wav');
-  subtitles.onclick = () => downloadBlob(new Blob([BreezeLongform.srt(job.completed)], { type: 'text/plain;charset=utf-8' }), job.name + '.srt');
+  playAll.onclick = () => {
+    const out = exportTimeline();
+    listen(BreezeLongform.wav(out.completed, out.gapSamples));
+  };
+  wave.onclick = () => {
+    const out = exportTimeline();
+    downloadBlob(BreezeLongform.wav(out.completed, out.gapSamples), job.name + '.wav');
+  };
+  subtitles.onclick = () => {
+    const out = exportTimeline();
+    const maxLineChars = Number(srtMax?.value || 0);
+    downloadBlob(new Blob([BreezeLongform.srt(out.completed, { maxLineChars })], { type: 'text/plain;charset=utf-8' }), job.name + '.srt');
+  };
 
   go.onclick = async () => {
     if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }

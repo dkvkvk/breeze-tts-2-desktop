@@ -104,8 +104,8 @@
       </div>
       <div id="c-upload" hidden>
         <label class="field">
-          <span class="label">参考音频<em>WAV</em></span>
-          <input type="file" id="c-file" accept=".wav,audio/wav,audio/x-wav">
+          <span class="label">参考音频<em>支持常见音频，自动转 24kHz WAV</em></span>
+          <input type="file" id="c-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg">
         </label>
         <label class="field">
           <span class="label">参考音频的逐字稿<em>必须完全一致</em></span>
@@ -122,7 +122,8 @@
           </label>
         </div>
         <div class="btn-row">
-          <button class="btn btn-ghost" id="c-save">保存音色</button>
+          <button class="btn btn-ghost" id="c-save" type="button">保存音色</button>
+          <button class="btn btn-ghost" id="c-export-btv" type="button">导出 .btv 音色包</button>
         </div>
       </div>
       <label class="field">
@@ -164,8 +165,8 @@
 
     <section class="tab" data-panel="convert" hidden>
       <label class="field">
-        <span class="label">源录音<em>必填 WAV</em></span>
-        <input type="file" id="v-file" accept=".wav,audio/wav,audio/x-wav">
+        <span class="label">源录音<em>必填 · 支持常见音频，自动转 24kHz WAV</em></span>
+        <input type="file" id="v-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg">
       </label>
       <label class="field">
         <span class="label">目标音色</span>
@@ -214,7 +215,7 @@
       </div>
       <div id="libList" class="lib-list"></div>
       <div class="hint-box">
-        删除只从内存与列表移除，磁盘上的 <code>.breeze</code> 文件会保留，重启后回来。
+        「移除」仅从当前列表卸载（重启后会恢复）；「彻底删除」会同时删除磁盘上的 <code>.breeze</code> 文件。
       </div>
     </section>
     <section class="tab" data-panel="longform" hidden>
@@ -263,6 +264,17 @@
             <button class="btn btn-sm" id="b-wav" disabled>导出 WAV</button>
             <button class="btn btn-sm" id="b-srt" disabled>导出 SRT</button>
           </div>
+          <div class="export-opts">
+            <label><input id="b-polish" type="checkbox" checked> 音频优化（去静音 · 淡入淡出 · 均衡音量）</label>
+            <label>字幕单行
+              <select id="b-srt-max" aria-label="字幕单行字数">
+                <option value="0">按原段不拆</option>
+                <option value="15">≤ 15 字</option>
+                <option value="20" selected>≤ 20 字</option>
+                <option value="28">≤ 28 字</option>
+              </select>
+            </label>
+          </div>
           <audio id="b-player" controls hidden></audio>
           <ol id="b-list" class="longform-list"></ol>
         </div>
@@ -272,6 +284,7 @@
       <div class="chapter-actions">
         <select id="chapter-history" aria-label="章节项目历史" disabled></select>
         <button id="chapter-open-history" class="btn btn-sm" type="button" disabled>打开项目</button>
+        <button id="chapter-delete-history" class="btn btn-sm btn-ghost" type="button" disabled>删除项目</button>
         <button id="chapter-refresh-history" class="btn btn-sm btn-ghost" type="button">刷新历史</button>
         <button id="chapter-new" class="btn btn-sm btn-ghost" type="button">新建章节</button>
       </div>
@@ -300,7 +313,11 @@
                 <h2>正文批注</h2>
                 <p>选中文字分配音色。点击下划线可以查看或修改批注。</p>
               </div>
-              <button id="chapter-edit-source" class="btn btn-sm btn-ghost" type="button">编辑正文</button>
+              <div class="chapter-paper-controls">
+                <button id="chapter-undo" class="btn btn-sm btn-ghost" type="button" title="撤销批注 (Ctrl+Z)" disabled>撤销</button>
+                <button id="chapter-redo" class="btn btn-sm btn-ghost" type="button" title="重做批注 (Ctrl+Y)" disabled>重做</button>
+                <button id="chapter-edit-source" class="btn btn-sm btn-ghost" type="button">编辑正文</button>
+              </div>
             </header>
             <div class="chapter-page">
               <h3 id="chapter-page-title" class="chapter-page-title"></h3>
@@ -308,21 +325,32 @@
               <aside id="chapter-margin-note" class="chapter-margin-note" aria-label="当前音色批注" hidden>
                 <strong id="chapter-note-role"></strong>
                 <p id="chapter-note-voice"></p>
+                <p id="chapter-note-inst" class="chapter-note-inst" hidden></p>
               </aside>
             </div>
             <div class="chapter-paper-foot">
               <div id="chapter-legend" class="chapter-legend" aria-label="音色标记"></div>
-              <p id="chapter-pending-count" role="status"></p>
+              <div class="chapter-pending-bar">
+                <p id="chapter-pending-count" role="status"></p>
+                <button id="chapter-next-pending" class="btn btn-sm" type="button" title="跳到下一处待确认对白 (Alt+N)" hidden>下一处待确认</button>
+              </div>
             </div>
           </section>
           <div id="chapter-selection-tools" class="chapter-selection-tools" role="group" aria-label="所选文字的音色" hidden>
             <div class="chapter-selection-actions">
               <button id="chapter-use-voice" type="button">选用音色</button>
               <button id="chapter-new-voice" type="button">新建音色</button>
+              <button id="chapter-line-inst" type="button" hidden>语气</button>
               <button id="chapter-preview-mark" type="button" hidden>试听</button>
               <button id="chapter-rerun-mark" type="button" hidden>重录</button>
               <button id="chapter-dismiss-tools" type="button" aria-label="关闭批注工具">×</button>
             </div>
+            <form id="chapter-inst-form" class="chapter-selection-panel" hidden>
+              <label class="field"><span class="label">单句表演指令（留空沿用角色默认）</span>
+                <input id="chapter-line-inst-input" type="text" maxlength="200" placeholder="例如：压低声音，带着犹豫">
+              </label>
+              <button class="btn btn-sm btn-primary" type="submit">应用语气</button>
+            </form>
             <div id="chapter-voice-options" class="chapter-selection-panel" hidden>
               <label class="field"><span class="label">章节角色或音色库预设</span>
                 <select id="chapter-speaker-choice"></select>
@@ -406,7 +434,18 @@
           <button id="chapter-play" class="btn btn-sm" type="button" disabled>试听连续片段</button>
           <button id="chapter-wav" class="btn btn-sm" type="button" disabled>导出 WAV</button>
           <button id="chapter-srt" class="btn btn-sm" type="button" disabled>导出 SRT</button>
+        </div>
+        <div class="export-opts">
           <label><input id="chapter-include-speakers" type="checkbox"> 字幕显示角色名</label>
+          <label><input id="chapter-polish" type="checkbox" checked> 音频优化（去静音 · 淡入淡出 · 均衡音量）</label>
+          <label>字幕单行
+            <select id="chapter-srt-max" aria-label="章节字幕单行字数">
+              <option value="0">按原段不拆</option>
+              <option value="15">≤ 15 字</option>
+              <option value="20" selected>≤ 20 字</option>
+              <option value="28">≤ 28 字</option>
+            </select>
+          </label>
         </div>
         <audio id="chapter-player" controls hidden></audio>
       </div>
@@ -462,6 +501,16 @@
         <div class="api-label">当前使用</div>
         <div class="md-active" id="model-active">—</div>
         <div class="api-hint" id="model-dir"></div>
+      </div>
+      <div class="api-block">
+        <div class="api-label">推理设备</div>
+        <div class="md-device-row">
+          <select id="model-device" aria-label="推理设备">
+            <option value="auto">自动（优先 Vulkan GPU）</option>
+            <option value="cpu">仅 CPU（兼容模式 · 短句首音更快）</option>
+          </select>
+        </div>
+        <div class="api-hint">切换设备会重启推理服务，设置自动保存。</div>
       </div>
       <div class="api-block">
         <div class="api-label">本地已有 <em id="model-count">0</em></div>
