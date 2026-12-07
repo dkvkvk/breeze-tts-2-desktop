@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "repository": "dkvkvk/breeze-tts-2-desktop",
+  "plugins": [
+    {
+      "id": "english-listening-studio",
+      "name": "英语听力工坊",
+      "version": "1.0.0",
+      "category": "英语学习",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "英语听力",
+      "tabDesc": "雅思/托福级英语听力制作、防漂移考官音色锁定、点句循环精听与时间轴导出。",
+      "description": "支持双轨脚本/JSON 导入、英美音考官音色防漂移锁定、点句复读与遮罩听写，导出 WAV + SRT + 时间轴 JSON 供英语学习软件接入。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css"
+      },
+      "files": [
+        {
+          "path": "panel.css",
+          "bytes": 1957,
+          "sha256": "bf9da533f96f20db5eca823b26af183dd3a0fcf6e2776611fb2fb2e0240b961b"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 2950,
+          "sha256": "5494bc165a188d740a0f696157a1214e8bd2bdf8912dd5c6ab565133f979b8c0"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 13473,
+          "sha256": "6def605c825aa80b724f36e49d671c773817416bb89f0aea7cda52731a765b52"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 585,
+          "sha256": "f7e437686dc4f98d61d35675d637e36f49dba58ecc9c6741c8bc5f598fc2254a"
+        }
+      ]
+    },
+    {
+      "id": "text-normalizer",
+      "name": "中英文读音规范化",
+      "version": "1.0.0",
+      "category": "文本预处理",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "读音规范化",
+      "tabDesc": "把数字、年份、日期、金额、百分比、房间号与 Markdown 杂符号转换成自然朗读文本，并暴露本地 API。",
+      "description": "纯本地中英文 TTS 读音清洗引擎：修复数字/日期/缩写/链接杂音，一键发送到「长文配音」或「章节配音」，并开放 /plugins/text-normalizer/api/normalize。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css",
+        "server": "server.js"
+      },
+      "files": [
+        {
+          "path": "panel.css",
+          "bytes": 596,
+          "sha256": "48dfbc2499564e59d6aed1521cc1903a0b5af2e8393266ecd502ef6a1bda747b"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 1741,
+          "sha256": "fe83b00bb64f448af1278ce5a525ed61423b5698f339746f6dcc43c64bf47220"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 2095,
+          "sha256": "bf8b3612a8f94c2f1b1c05345af1d817f2e386672376a2493712767e41bc866b"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 671,
+          "sha256": "18e9bdb29929f02f548369f377ba488e04023357421f475597c9e134a79a420e"
+        },
+        {
+          "path": "server.js",
+          "bytes": 7738,
+          "sha256": "b86051362109d892b82c0fec3da5aa00035f93784ea61c3649850a6073d80383"
+        }
+      ]
+    },
+    {
+      "id": "voice-director-pro",
+      "name": "声音实验室",
+      "version": "1.0.0",
+      "category": "核心增强",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "声音实验室",
+      "tabDesc": "多参数 A/B 批量试音、随机种子抽卡与中英文表演指令模板库，把模型表现力拉满。",
+      "description": "输入一句台词，一次批量生成多组引导强度 / 种子 / 情绪变体并列盲测，满意结果一键存入音色库。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css"
+      },
+      "files": [
+        {
+          "path": "panel.css",
+          "bytes": 975,
+          "sha256": "ec02f1d924ebf014a415e82559dda668bcdb9a86c2309fe373a986078b6b60aa"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 2775,
+          "sha256": "4266bba4f3d7ea75fe5aba2949e83d037f2b522691f7ca6f9d989e3312a9e1f9"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 7367,
+          "sha256": "7ea767c14ca845c438c9c50941b54d861b44c209e6fe402117ea528762c3b408"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 549,
+          "sha256": "f7a388291406cf84c542d0e12a343fc99e08378c59fee150e4c16d71fbc9e4fa"
+        }
+      ]
+    }
+  ]
+}

@@ -236,7 +236,7 @@ function createWindow(show) {
   win.on('closed', () => { win = null; });
   const origin = 'http://127.0.0.1:' + uiPort;
   const webContentsId = win.webContents.id;
-  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [origin + '/api/v1/*', origin + '/local/*'] }, (details, callback) => {
+  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [origin + '/api/v1/*', origin + '/local/*', origin + '/plugins/*'] }, (details, callback) => {
     if (details.webContentsId === webContentsId && details.initiatorOrigin === origin) {
       callback({ requestHeaders: { ...details.requestHeaders, 'X-VoiceTrack-Desktop': desktopToken } });
     } else callback({});

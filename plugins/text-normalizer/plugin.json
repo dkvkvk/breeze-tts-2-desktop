@@ -1,0 +1,16 @@
+{
+  "id": "text-normalizer",
+  "name": "中英文读音规范化",
+  "version": "1.0.0",
+  "category": "文本预处理",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "读音规范化",
+  "tabDesc": "把数字、年份、日期、金额、百分比、房间号与 Markdown 杂符号转换成自然朗读文本，并暴露本地 API。",
+  "description": "纯本地中英文 TTS 读音清洗引擎：修复数字/日期/缩写/链接杂音，一键发送到「长文配音」或「章节配音」，并开放 /plugins/text-normalizer/api/normalize。",
+  "entry": {
+    "html": "panel.html",
+    "js": "panel.js",
+    "css": "panel.css",
+    "server": "server.js"
+  }
+}

@@ -1,0 +1,52 @@
+<div class="vdp-wrap">
+  <div class="vdp-grid">
+    <div class="field">
+      <label class="label">试音方式</label>
+      <div class="seg vdp-seg">
+        <button type="button" class="is-on" data-vdp-mode="design">文字捏声</button>
+        <button type="button" data-vdp-mode="voice">已有音色</button>
+      </div>
+    </div>
+    <div class="field" data-vdp-box="voice" hidden>
+      <label class="label" for="vdp-voice">选择音色</label>
+      <select id="vdp-voice"></select>
+    </div>
+    <div class="field">
+      <label class="label" for="vdp-batch-mode">对比维度</label>
+      <select id="vdp-batch-mode">
+        <option value="cfg">引导强度 A/B/C（1.0 / 1.8 / 2.4）</option>
+        <option value="seeds">同参数抽 3 个随机种子</option>
+        <option value="moods">4 种表演情绪对比（沉稳 / 温暖 / 紧张 / 俏皮）</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="field" data-vdp-box="design">
+    <label class="label" for="vdp-inst">基础音色 / 表演描述</label>
+    <input id="vdp-inst" type="text" placeholder="例：温暖清澈的青年女声，语速适中，播客访谈感" value="温暖清澈的青年女声，语速适中，播客访谈感">
+  </div>
+
+  <div class="field">
+    <label class="label">快捷指令模板（点击填入）</label>
+    <div class="chips" id="vdp-templates">
+      <button type="button" class="chip" data-tpl="沉稳磁性的中年男声，语速偏慢，纪录片旁白质感">纪录片旁白</button>
+      <button type="button" class="chip" data-tpl="元气明快的年轻女声，带轻微笑意，咬字清脆">元气播客</button>
+      <button type="button" class="chip" data-tpl="低沉克制的悬疑男声，贴近话筒轻声讲述，停顿略长">悬疑低语</button>
+      <button type="button" class="chip" data-tpl="Clear British RP female narrator, calm exam studio tone, crisp enunciation, moderate pace">英音考官</button>
+      <button type="button" class="chip" data-tpl="Warm American male podcast host, conversational and articulate, natural rhythm">美音主播</button>
+    </div>
+  </div>
+
+  <div class="field">
+    <label class="label" for="vdp-text">试音台词（支持 [叹气] / [笑] / (sigh) / (laugh)）</label>
+    <textarea id="vdp-text" rows="3" placeholder="输入 1~2 句用于对比的台词…">夜深了，[叹气] 这盏灯亮了一整晚，终于等到你回来。</textarea>
+  </div>
+
+  <div class="vdp-actions">
+    <button type="button" class="btn btn-primary" id="vdp-run">批量生成对比</button>
+    <button type="button" class="btn btn-ghost" id="vdp-stop" disabled>停止</button>
+    <span class="vdp-status" id="vdp-status"></span>
+  </div>
+
+  <div class="vdp-results" id="vdp-results"></div>
+</div>

@@ -1,0 +1,15 @@
+{
+  "id": "english-listening-studio",
+  "name": "英语听力工坊",
+  "version": "1.0.0",
+  "category": "英语学习",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "英语听力",
+  "tabDesc": "雅思/托福级英语听力制作、防漂移考官音色锁定、点句循环精听与时间轴导出。",
+  "description": "支持双轨脚本/JSON 导入、英美音考官音色防漂移锁定、点句复读与遮罩听写，导出 WAV + SRT + 时间轴 JSON 供英语学习软件接入。",
+  "entry": {
+    "html": "panel.html",
+    "js": "panel.js",
+    "css": "panel.css"
+  }
+}

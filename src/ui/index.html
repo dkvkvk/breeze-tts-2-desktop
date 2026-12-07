@@ -43,6 +43,10 @@
           <button class="nav-item" type="button" data-tab="convert">变声转换</button>
         </div>
       </section>
+      <section class="nav-plugin-group" id="nav-plugins" aria-labelledby="nav-plugins-title" hidden>
+        <h2 id="nav-plugins-title" class="nav-heading">扩展插件</h2>
+        <div class="nav-group-items" id="nav-plugins-items"></div>
+      </section>
     </nav>
     <div class="side-foot">
       <div class="status" id="status"><i class="dot"></i><span id="statusText">连接中</span></div>
@@ -61,6 +65,7 @@
         <p id="pageDesc" class="page-desc">为旁白和角色分配音色，再按原文顺序生成配音。</p>
       </div>
       <div class="top-actions">
+        <button class="btn btn-sm" id="plugins-open" type="button" title="按需下载和启停功能插件">插件</button>
         <button class="btn btn-sm" id="help-open" type="button" title="新手教程与使用帮助 (F1)">帮助</button>
         <button class="btn btn-sm" id="model-open" title="切换或下载模型">模型</button>
         <button class="btn btn-sm api-open" id="api-open" title="接口说明与调用地址">API</button>
@@ -714,12 +719,40 @@
   </div>
 </div>
 
+<div id="plugin-modal" class="modal" hidden>
+  <div class="modal-box help-box">
+    <div class="modal-head">
+      <span class="modal-title">插件中心</span>
+      <div class="btn-row" style="margin-top:0">
+        <button class="btn btn-sm btn-ghost" id="pl-refresh" type="button">刷新目录</button>
+        <button class="btn btn-sm" id="pl-close" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="api-block">
+        <div class="api-label">GitHub 插件市场（按需下载）</div>
+        <div class="api-hint" id="pl-source">正在读取插件列表…</div>
+        <div id="pl-catalog" class="md-list"></div>
+      </div>
+      <div class="api-block">
+        <div class="api-label">内置模块开关（精简基础版 / 完整工作室）</div>
+        <div class="btn-row" style="margin-bottom:10px">
+          <button class="btn btn-sm btn-ghost" id="pl-mode-lite" type="button">切换精简基础版</button>
+          <button class="btn btn-sm btn-ghost" id="pl-mode-full" type="button">开启全部内置模块</button>
+        </div>
+        <div id="pl-modules" class="md-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 <script src="audio.js"></script>
 <script src="longform.js"></script>
 <script src="chapter.js"></script>
 <script src="longform-ui.js"></script>
 <script src="chapter-ui.js"></script>
+<script src="plugins-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

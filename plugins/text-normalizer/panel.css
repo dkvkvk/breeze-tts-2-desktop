@@ -1,0 +1,8 @@
+.tn-wrap { display: flex; flex-direction: column; gap: 16px; }
+.tn-bar { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.tn-bar .field { min-width: 260px; flex: 1; }
+.tn-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding-bottom: 8px; cursor: pointer; }
+.tn-tpls { display: flex; gap: 6px; padding-bottom: 4px; }
+.tn-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.tn-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tn-meta { font-size: 12px; color: var(--muted); }

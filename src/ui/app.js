@@ -957,6 +957,7 @@ function boot() {
     $('app').hidden = false;
     setStatus('ok', '就绪');
     loadVoices().then(function () { if (restoreLastLongform) restoreLastLongform(); });
+    if (window.VoiceTrackPlugins) window.VoiceTrackPlugins.bootPlugins();
     startBackendWatch();
     maybeShowOnboard();
     scheduleAutoUpdateCheck();
@@ -1228,6 +1229,7 @@ function bindApi() {
 bindImport();
 bindApi();
 bindHelpAndUpdates();
+if (window.VoiceTrackPlugins) window.VoiceTrackPlugins.bindPluginCenter();
 
 
 /* ---------------- 模型：切换与下载 ---------------- */

@@ -50,7 +50,7 @@ button,input,textarea,select{font:inherit;color:inherit}
   overflow-y: auto;
   padding: 0 12px 12px;
 }
-.nav-group + .nav-group { border-top: 1px solid var(--line); padding-top: 13px; }
+.nav-group + .nav-group, .nav-plugin-group { border-top: 1px solid var(--line); padding-top: 13px; }
 .nav-heading {
   margin: 0 0 3px;
   padding: 0 12px;

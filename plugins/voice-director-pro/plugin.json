@@ -1,0 +1,15 @@
+{
+  "id": "voice-director-pro",
+  "name": "声音实验室",
+  "version": "1.0.0",
+  "category": "核心增强",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "声音实验室",
+  "tabDesc": "多参数 A/B 批量试音、随机种子抽卡与中英文表演指令模板库，把模型表现力拉满。",
+  "description": "输入一句台词，一次批量生成多组引导强度 / 种子 / 情绪变体并列盲测，满意结果一键存入音色库。",
+  "entry": {
+    "html": "panel.html",
+    "js": "panel.js",
+    "css": "panel.css"
+  }
+}

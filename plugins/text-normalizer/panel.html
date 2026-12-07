@@ -1,0 +1,35 @@
+<div class="tn-wrap">
+  <div class="tn-bar">
+    <div class="field">
+      <label class="label" for="tn-mode">规范化模式</label>
+      <select id="tn-mode">
+        <option value="zh">中文朗读（日期 / 金额 / 百分比 / 时间 / 数字）</option>
+        <option value="en">英文听力（年份 / 房间号 / 英镑美元 / 缩写 / 时间）</option>
+      </select>
+    </div>
+    <label class="tn-chk"><input type="checkbox" id="tn-strip" checked> 清理 Markdown 标记与网址链接</label>
+    <div class="tn-tpls">
+      <button type="button" class="btn btn-sm btn-ghost" id="tn-sample-zh">中文示例</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="tn-sample-en">英文示例</button>
+    </div>
+  </div>
+
+  <div class="tn-cols">
+    <div class="field">
+      <label class="label" for="tn-in">原始文本</label>
+      <textarea id="tn-in" rows="10" placeholder="粘贴包含数字、日期、金额或 Markdown 的原始文稿…"></textarea>
+    </div>
+    <div class="field">
+      <label class="label" for="tn-out">朗读规范化结果（可继续手动微调）</label>
+      <textarea id="tn-out" rows="10" placeholder="点击「一键规范化」生成适合语音合成的自然文本…"></textarea>
+    </div>
+  </div>
+
+  <div class="tn-actions">
+    <button type="button" class="btn btn-primary" id="tn-run">一键规范化</button>
+    <button type="button" class="btn btn-ghost" id="tn-send-long">发送到长文配音</button>
+    <button type="button" class="btn btn-ghost" id="tn-send-chap">发送到章节配音</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="tn-copy">复制结果</button>
+    <span class="tn-meta" id="tn-meta"></span>
+  </div>
+</div>

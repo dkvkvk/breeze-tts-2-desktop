@@ -12,11 +12,23 @@ const backend = require('./backend');
 const errors = [];
 const fail = msg => errors.push(msg);
 
-// 1. Node syntax check on all shell & UI JS files
+// 1. Node syntax check on all shell, UI, and plugin JS files
+const pluginsDir = path.resolve(shellDir, '..', 'plugins');
+const pluginJsFiles = [];
+if (fs.existsSync(pluginsDir)) {
+  for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(pluginsDir, entry.name);
+    for (const f of fs.readdirSync(dir).filter(name => /\.js$/.test(name))) {
+      pluginJsFiles.push(path.join(dir, f));
+    }
+  }
+}
 const jsFiles = [
   ...fs.readdirSync(shellDir).filter(f => /\.(?:js|cjs)$/.test(f)).map(f => path.join(shellDir, f)),
   ...fs.readdirSync(path.join(shellDir, 'test')).filter(f => /\.js$/.test(f)).map(f => path.join(shellDir, 'test', f)),
-  ...fs.readdirSync(uiDir).filter(f => /\.js$/.test(f)).map(f => path.join(uiDir, f))
+  ...fs.readdirSync(uiDir).filter(f => /\.js$/.test(f)).map(f => path.join(uiDir, f)),
+  ...pluginJsFiles
 ];
 
 for (const file of jsFiles) {

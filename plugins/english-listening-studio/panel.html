@@ -1,0 +1,59 @@
+<div class="els-wrap">
+  <div class="els-bar">
+    <div class="field">
+      <label class="label" for="els-accent">口音与场景</label>
+      <select id="els-accent">
+        <option value="uk">英式考官（British RP · 雅思风）</option>
+        <option value="us">美式主播（General American · 托福/播客）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="els-speed">语速档位</label>
+      <select id="els-speed">
+        <option value="slow">慢速精听（清晰慢读）</option>
+        <option value="normal" selected>常速考试（标准语速）</option>
+        <option value="fast">进阶实战（自然偏快）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="label" for="els-voice">锁定主音色（强烈推荐，彻底防漂移）</label>
+      <div class="els-inline">
+        <select id="els-voice"></select>
+        <button type="button" class="btn btn-sm btn-ghost" id="els-lock-anchor" title="按当前口音合成一条参考语并自动存入音色库锁定">一键生成考官音色</button>
+      </div>
+    </div>
+    <div class="field">
+      <label class="label" for="els-pause">句间停顿（毫秒）</label>
+      <input id="els-pause" type="number" min="200" max="3000" step="100" value="700">
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="els-head">
+      <label class="label" for="els-script">听力脚本（支持 <code>Speaker: 句子</code> 或 JSON 格式，<code>显示文本 || 朗读文本</code> 双轨）</label>
+      <div class="els-tpls">
+        <button type="button" class="btn btn-sm btn-ghost" id="els-tpl-ielts">载入雅思示例</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="els-tpl-toefl">载入托福示例</button>
+      </div>
+    </div>
+    <textarea id="els-script" rows="8" placeholder="Examiner: Good morning, could I have your booking reference please?"></textarea>
+  </div>
+
+  <div class="els-actions">
+    <button type="button" class="btn btn-primary" id="els-go">生成听力材料</button>
+    <button type="button" class="btn btn-ghost" id="els-stop" disabled>停止</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="els-dl-wav" disabled>下载 WAV</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="els-dl-srt" disabled>下载 SRT</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="els-dl-json" disabled>导出时间轴 JSON</button>
+    <span class="els-status" id="els-status"></span>
+  </div>
+
+  <div class="els-player-box" id="els-player-box" hidden>
+    <div class="els-player-top">
+      <audio id="els-audio" controls></audio>
+      <label class="els-toggle"><input type="checkbox" id="els-loop"> 单句循环</label>
+      <label class="els-toggle"><input type="checkbox" id="els-mask"> 遮罩盲听</label>
+    </div>
+    <div class="els-lines" id="els-lines"></div>
+  </div>
+</div>

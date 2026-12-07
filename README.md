@@ -4,6 +4,7 @@
 <p align="center">
   <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载 · Windows x64</strong></a>
   · <a href="docs/quickstart.md"><strong>新手教程</strong></a>
+  · <a href="docs/plugins.md"><strong>插件中心</strong></a>
   · <a href="docs/guide.md">使用手册</a>
   · <a href="docs/development.md">开发文档</a>
 </p>

@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID, timingSafeEqual } = require('crypto');
 const { createAgentApi } = require('./agent-api');
+const { createPluginManager } = require('./plugins');
 const updater = require('./updater');
 
 const MAX_LOCAL_BODY = 1024 * 1024;
@@ -169,6 +170,21 @@ function start(opts) {
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
     foregroundBusy: () => foreground > 0 || changingModel
   });
+  let pluginManager = opts.pluginManager || null;
+  function getPlugins() {
+    if (!pluginManager) {
+      const root = backend?.getPaths?.()?.dataRoot;
+      if (!root) return null;
+      const repoPluginsDir = opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins');
+      pluginManager = createPluginManager({
+        dataRoot: root,
+        repoPluginsDir,
+        registryBases: opts.pluginRegistryBases,
+        fetcher: opts.pluginFetcher
+      });
+    }
+    return pluginManager;
+  }
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
   let port = opts.port || 18080;
   let server = null;
@@ -179,7 +195,7 @@ function start(opts) {
     try {
       if (p.startsWith('/api/v1/')) return agentApi.handle(req, res, url);
       if (!isAllowedLoopback(req)) return json(res, { error: '接口仅接受本机请求。' }, 403);
-      if (p.startsWith('/local/') && desktopBytes.length) {
+      if ((p.startsWith('/local/') || p.startsWith('/plugins/')) && desktopBytes.length) {
         const received = req.headers['x-voicetrack-desktop'];
         if (typeof received !== 'string' || !equalToken(desktopBytes, received)) {
           return json(res, { error: '仅限桌面应用内部调用。' }, 403);
@@ -355,6 +371,78 @@ function start(opts) {
           removedFile = true;
         }
         return json(res, { ok: true, id: voiceId, removedFile });
+      }
+      if (p.startsWith('/plugins/')) {
+        const pm = getPlugins();
+        if (!pm) return json(res, { error: '插件服务未就绪' }, 503);
+        const match = /^\/plugins\/([a-z0-9][a-z0-9-]{1,31})\/(.+)$/.exec(p);
+        if (!match) return json(res, { error: '无效的插件路径' }, 404);
+        const [, pluginId, rest] = match;
+        if (rest.startsWith('api/')) {
+          const routePath = '/' + rest.slice(4);
+          const pluginCtx = {
+            inferUrl: () => 'http://127.0.0.1:' + activeSrvPort(),
+            dataRoot: backend.getPaths().dataRoot,
+            backend,
+            json,
+            readBody
+          };
+          const pluginHandler = pm.getBackendHandler(pluginId, pluginCtx);
+          if (!pluginHandler || typeof pluginHandler.handle !== 'function') {
+            return json(res, { error: '该插件未提供后端接口' }, 404);
+          }
+          const handled = await pluginHandler.handle(req, res, url, routePath);
+          if (handled === false && !res.writableEnded) {
+            return json(res, { error: '插件接口路径不存在' }, 404);
+          }
+          return;
+        }
+        const file = pm.resolveStaticFile(pluginId, rest);
+        if (!file) { res.writeHead(404); res.end('not found'); return; }
+        const buf = fs.readFileSync(file);
+        res.writeHead(200, {
+          'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+          'Content-Length': buf.length,
+          'Cache-Control': 'no-store'
+        });
+        res.end(buf);
+        return;
+      }
+      if (p === '/local/plugins' && req.method === 'GET') {
+        const pm = getPlugins();
+        if (!pm) return json(res, { installed: [], catalog: [], modules: [], source: '' });
+        const force = url.searchParams.get('refresh') === '1';
+        const includeCatalog = url.searchParams.get('catalog') !== '0';
+        const cat = includeCatalog ? await pm.fetchCatalog({ force }) : { plugins: [], source: '', error: '' };
+        return json(res, {
+          installed: pm.listInstalled().map(({ dir, ...pub }) => pub),
+          catalog: cat.plugins,
+          source: cat.source,
+          catalogError: cat.error || '',
+          modules: pm.listModules()
+        });
+      }
+      if (p === '/local/plugins/install' && req.method === 'POST') {
+        const pm = getPlugins();
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const result = await pm.install(body.id);
+        return json(res, result, 201);
+      }
+      if (p === '/local/plugins/toggle' && req.method === 'POST') {
+        const pm = getPlugins();
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        if (body.kind === 'module') {
+          return json(res, { ok: true, modules: pm.setModuleEnabled(body.id, Boolean(body.enabled)) });
+        }
+        return json(res, {
+          ok: true,
+          installed: pm.setPluginEnabled(body.id, Boolean(body.enabled)).map(({ dir, ...pub }) => pub)
+        });
+      }
+      if (p.startsWith('/local/plugins/') && req.method === 'DELETE') {
+        const pm = getPlugins();
+        const id = p.slice('/local/plugins/'.length);
+        return json(res, pm.uninstall(id));
       }
       return serveStatic(res, uiDir, p);
     } catch (e) {
