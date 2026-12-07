@@ -5,12 +5,12 @@
     {
       "id": "ai-director",
       "name": "AI 导演（自动分镜配音）",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
-      "tabDesc": "丢入文章，由 AI 自动拆解分镜、分配角色音色、编排每句语气/拟声与停顿，并一键全自动合成成品。",
-      "description": "接入任意 OpenAI 兼容大模型（DeepSeek / 通义千问 / Ollama / OpenAI），把原始文章自动编排为带语气、引导强度与停顿的分镜表，支持单镜试听与一键全自动成片导出。",
+      "tabDesc": "AI 自动分镜、角色语气编排与一键全自动配音。",
+      "description": "接入 OpenRouter 免费模型 / DeepSeek / 通义千问 / Ollama / OpenAI，把原始文章自动编排为带语气、引导强度与停顿的分镜表，支持单镜试听与一键全自动成片导出。",
       "entry": {
         "html": "panel.html",
         "js": "panel.js",
@@ -20,28 +20,28 @@
       "files": [
         {
           "path": "panel.css",
-          "bytes": 2860,
-          "sha256": "d016bdab64854d25305ec42df86dba84b6c8a6287ded514c563ccd4587ebf4c2"
+          "bytes": 5328,
+          "sha256": "d59715b37e67388426eb6d636e4ab57c37b54a8bf47d3e49f30657377b07f85c"
         },
         {
           "path": "panel.html",
-          "bytes": 5091,
-          "sha256": "ed31b4b9691fc04dcd50d8a1a662ef64baaa534e9926afcc6b00d6117584ff37"
+          "bytes": 4899,
+          "sha256": "3457fafbb667faa5c73f6f25eef71d700741677638bfb92d8f354ea9db310529"
         },
         {
           "path": "panel.js",
-          "bytes": 16249,
-          "sha256": "242ab5329f82513d36a71a35796b5271bc17882256875e447cb6e86255bc412a"
+          "bytes": 16740,
+          "sha256": "e65d0328dc80f5f02df4251c655277730db01d0d8d8bfac666cb7c8d93ddb53f"
         },
         {
           "path": "plugin.json",
-          "bytes": 687,
-          "sha256": "2c8a66a9c03faf466e6d8180ddf8309f97e36c20a7960376caf26bd5a07076b6"
+          "bytes": 608,
+          "sha256": "f2c8f9933171a1512f0764d8714e8d164b9b5d101c5ff6af190e51a46c35fe7b"
         },
         {
           "path": "server.js",
-          "bytes": 16579,
-          "sha256": "44ea433ae55cc4b43f0c5fd6c9cbdc90dd71b1f3c1b99e36fa819c50df612b8c"
+          "bytes": 16895,
+          "sha256": "609a8267e941357cba0f54d0c7c292e9c6f8e2de194da358ebe8bd76e7b80fec"
         }
       ]
     },

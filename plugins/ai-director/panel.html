@@ -1,78 +1,77 @@
 <div class="aid-wrap">
-  <details class="aid-cfg" id="aid-cfg-box" open>
-    <summary>AI 大模型配置（支持 DeepSeek / 通义千问 / 本机 Ollama / OpenAI）</summary>
+  <details class="aid-card aid-cfg" id="aid-cfg-box" open>
+    <summary class="aid-cfg-head">
+      <span class="aid-card-title">模型接入</span>
+      <span class="aid-badge" id="aid-cfg-status">未配置 · 点此展开填写</span>
+    </summary>
     <div class="aid-cfg-body">
-      <div class="chips aid-presets" id="aid-presets">
-        <button type="button" class="chip" data-url="https://openrouter.ai/api/v1" data-model="nvidia/nemotron-3.5-super-vl:free">OpenRouter Nemotron 免费(实测最快)</button>
-        <button type="button" class="chip" data-url="https://openrouter.ai/api/v1" data-model="openrouter/free">OpenRouter 免费自动路由</button>
-        <button type="button" class="chip" data-url="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
-        <button type="button" class="chip" data-url="https://dashscope.aliyuncs.com/compatible-mode/v1" data-model="qwen-plus">通义千问</button>
-        <button type="button" class="chip" data-url="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b">本机 Ollama</button>
-        <button type="button" class="chip" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
+      <div class="aid-presets" id="aid-presets">
+        <button type="button" class="aid-pill" data-url="https://openrouter.ai/api/v1" data-model="nvidia/nemotron-3.5-super-vl:free">OpenRouter 免费</button>
+        <button type="button" class="aid-pill" data-url="https://openrouter.ai/api/v1" data-model="openrouter/free">OpenRouter 自动</button>
+        <button type="button" class="aid-pill" data-url="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
+        <button type="button" class="aid-pill" data-url="https://dashscope.aliyuncs.com/compatible-mode/v1" data-model="qwen-plus">通义千问</button>
+        <button type="button" class="aid-pill" data-url="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b">本机 Ollama</button>
+        <button type="button" class="aid-pill" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
       </div>
       <div class="aid-grid3">
-        <label class="field">
-          <span class="label">API 基础地址</span>
-          <input id="aid-url" type="text" placeholder="https://api.deepseek.com/v1">
+        <label class="aid-field">
+          <span class="aid-label">API 地址</span>
+          <input id="aid-url" type="text" placeholder="https://openrouter.ai/api/v1">
         </label>
-        <label class="field">
-          <span class="label">模型名称</span>
-          <input id="aid-model" type="text" placeholder="deepseek-chat">
+        <label class="aid-field">
+          <span class="aid-label">模型名称</span>
+          <input id="aid-model" type="text" placeholder="nvidia/nemotron-3.5-super-vl:free">
         </label>
-        <label class="field">
-          <span class="label">API Key（本机 Ollama 可留空）</span>
-          <input id="aid-key" type="password" placeholder="sk-...（仅保存在本机安装目录）">
+        <label class="aid-field">
+          <span class="aid-label">API Key（在线模型必填）</span>
+          <input id="aid-key" type="password" placeholder="粘贴 sk-... 密钥">
         </label>
       </div>
-      <div class="aid-row">
+      <div class="aid-cfg-foot">
         <button type="button" class="btn btn-sm" id="aid-save-cfg">保存配置</button>
-        <span class="aid-hint" id="aid-cfg-status">未配置模型时也可先点「本地规则快速分镜」体验全流程。</span>
+        <span class="aid-hint">密钥仅保存在本机安装目录，不会上传；本机 Ollama 可留空。</span>
       </div>
     </div>
   </details>
 
-  <div class="aid-grid2">
-    <label class="field">
-      <span class="label">制作风格（AI 分镜与语气策略）</span>
-      <select id="aid-style">
-        <option value="audiobook">有声书 / 广播剧（多角色 + 情绪停顿 + 拟声）</option>
-        <option value="video">短视频 / 纪录片解说（强节奏画面分镜）</option>
-        <option value="podcast">双人播客对谈（自然接话与笑声）</option>
-        <option value="listening">英语听力素材（英美音考官节奏）</option>
-      </select>
-    </label>
-    <div class="field">
-      <span class="label">防漂移音色策略</span>
-      <label class="aid-chk"><input type="checkbox" id="aid-auto-lock" checked> 未绑定音色库的角色自动锁定首句为参考音色（防止跨镜头变声）</label>
+  <section class="aid-card aid-editor">
+    <div class="aid-toolbar">
+      <span class="aid-card-title">原始文稿</span>
+      <div class="aid-toolbar-right">
+        <select id="aid-style" aria-label="制作风格">
+          <option value="audiobook">风格：有声书 / 广播剧</option>
+          <option value="video">风格：短视频 / 纪录片解说</option>
+          <option value="podcast">风格：双人播客对谈</option>
+          <option value="listening">风格：英语听力素材</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-load-sample">填入示例</button>
+      </div>
     </div>
-  </div>
 
-  <div class="field">
-    <div class="aid-head">
-      <label class="label" for="aid-article">原始文章 / 故事 / 脚本文稿</label>
-      <button type="button" class="btn btn-sm btn-ghost" id="aid-load-sample">填入示例文章</button>
+    <textarea id="aid-article" rows="6" placeholder="粘贴任意文章、小说或解说稿，AI 会自动拆分分镜、分配角色、编写单句语气与停顿…"></textarea>
+
+    <div class="aid-action-bar">
+      <div class="aid-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="aid-auto-all">一键 AI 分镜 + 配音</button>
+        <button type="button" class="btn btn-sm" id="aid-plan-llm">仅生成分镜表</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-plan-local" title="无需 API Key，按本地规则快速分镜体验">免 Key 试玩</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" disabled>停止</button>
+      </div>
+      <label class="aid-chk"><input type="checkbox" id="aid-auto-lock" checked> 首句锁音色防漂移</label>
     </div>
-    <textarea id="aid-article" rows="6" placeholder="把任意文章、故事、解说稿粘贴到这里，AI 会自动拆分分镜、分配角色、设定每句语气、拟声与停顿…"></textarea>
-  </div>
+    <div class="aid-status" id="aid-status"></div>
+  </section>
 
-  <div class="aid-actions">
-    <button type="button" class="btn btn-primary" id="aid-auto-all">一键 AI 分镜 + 自动配音</button>
-    <button type="button" class="btn" id="aid-plan-llm">仅生成 AI 分镜表</button>
-    <button type="button" class="btn btn-ghost" id="aid-plan-local" title="无需 API Key，按本地标点与对白规则拆出可编辑分镜">本地规则快速分镜（免 Key）</button>
-    <button type="button" class="btn btn-ghost" id="aid-stop" disabled>停止</button>
-    <span class="aid-status" id="aid-status"></span>
-  </div>
-
-  <div class="aid-board" id="aid-board" hidden>
-    <div class="aid-board-head">
+  <section class="aid-card aid-board" id="aid-board" hidden>
+    <div class="aid-toolbar">
       <div>
         <strong id="aid-board-title">分镜表</strong>
         <span class="aid-hint" id="aid-board-meta"></span>
       </div>
-      <div class="aid-row">
+      <div class="aid-actions">
         <button type="button" class="btn btn-sm btn-primary" id="aid-synth-all">全自动合成全部分镜</button>
         <button type="button" class="btn btn-sm btn-ghost" id="aid-add-shot">+ 添加镜头</button>
-        <button type="button" class="btn btn-sm btn-ghost" id="aid-export-json">导出分镜 JSON</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-export-json">导出 JSON</button>
       </div>
     </div>
 
@@ -81,11 +80,11 @@
 
     <div class="aid-result" id="aid-result" hidden>
       <audio id="aid-player" controls></audio>
-      <div class="aid-row">
+      <div class="aid-actions">
         <button type="button" class="btn btn-sm btn-primary" id="aid-dl-wav">导出成品 WAV</button>
         <button type="button" class="btn btn-sm" id="aid-dl-srt">导出字幕 SRT</button>
         <button type="button" class="btn btn-sm btn-ghost" id="aid-to-chapter">发送到章节配音精修</button>
       </div>
     </div>
-  </div>
+  </section>
 </div>

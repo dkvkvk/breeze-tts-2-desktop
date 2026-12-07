@@ -67,6 +67,8 @@
     entry.navBtn.remove();
     entry.panel.remove();
     if (entry.styleEl) entry.styleEl.remove();
+    if (entry.scriptEl) entry.scriptEl.remove();
+    registeredInits.delete(id);
     delete PAGES[tabKey];
     mountedPlugins.delete(id);
     const section = $('nav-plugins');
@@ -107,16 +109,18 @@
     $('nav-plugins').hidden = false;
 
     PAGES[tabKey] = [plugin.tabTitle || plugin.name, plugin.tabDesc || plugin.description || '已安装的扩展插件'];
-    mountedPlugins.set(plugin.id, { plugin, panel, navBtn, styleEl });
+    let scriptEl = null;
+    mountedPlugins.set(plugin.id, { plugin, panel, navBtn, styleEl, scriptEl });
 
     if (plugin.entry?.js) {
       if (!registeredInits.has(plugin.id)) {
         await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = base + plugin.entry.js + '?v=' + encodeURIComponent(plugin.version);
-          script.onload = resolve;
-          script.onerror = () => reject(new Error('无法加载插件脚本'));
-          document.body.appendChild(script);
+          scriptEl = document.createElement('script');
+          scriptEl.src = base + plugin.entry.js + '?v=' + encodeURIComponent(plugin.version) + '&t=' + Date.now();
+          scriptEl.onload = resolve;
+          scriptEl.onerror = () => reject(new Error('无法加载插件脚本'));
+          document.body.appendChild(scriptEl);
+          mountedPlugins.get(plugin.id).scriptEl = scriptEl;
         });
       }
       const initFn = registeredInits.get(plugin.id);
@@ -181,6 +185,28 @@
       const actions = document.createElement('div');
       actions.className = 'lib-actions';
       if (local) {
+        if (item.version && local.version && item.version !== local.version) {
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.className = 'btn btn-sm btn-primary';
+          upBtn.textContent = '升级 v' + item.version;
+          upBtn.onclick = async () => {
+            upBtn.disabled = true;
+            upBtn.textContent = '升级中…';
+            try {
+              const res = await fetch('/local/plugins/install', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: item.id })
+              });
+              const body = await res.json();
+              if (!res.ok) throw new Error(body.error || '升级失败');
+              unmountPlugin(item.id);
+              await refreshPlugins(false);
+              toast('已升级「' + item.name + '」至 v' + item.version);
+            } catch (e) { toast('升级失败：' + e.message); upBtn.disabled = false; upBtn.textContent = '升级 v' + item.version; }
+          };
+          actions.appendChild(upBtn);
+        }
         if (local.enabled) {
           const openBtn = document.createElement('button');
           openBtn.type = 'button';

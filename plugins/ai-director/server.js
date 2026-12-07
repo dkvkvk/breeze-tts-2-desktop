@@ -345,7 +345,11 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           const model = String(body.model || saved.model || '').trim();
           const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
           if (!baseURL || !model) {
-            throw new Error('尚未配置 AI 大模型，请先在上方填写 API 地址与模型名，或点击「本地规则快速分镜」先体验流程。');
+            throw new Error('尚未配置 AI 大模型，请先在上方填写 API 地址与模型名，或点击「免 Key 试玩」体验流程。');
+          }
+          const isLocalHost = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])\b/i.test(baseURL);
+          if (!isLocalHost && !apiKey) {
+            throw new Error('在线接口需要 API Key：请先在上方「API Key」输入框粘贴密钥（如 sk-or-v1-...），然后点「保存配置」或直接运行。');
           }
           const sb = await callLlm({
             baseURL, apiKey, model, article, style, voices,

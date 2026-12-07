@@ -64,11 +64,22 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     } catch { /* Non-fatal. */ }
   }
 
-  for (const chip of root.querySelectorAll('#aid-presets .chip')) {
+  function setStatus(text, isErr) {
+    statusEl.textContent = text || '';
+    statusEl.classList.toggle('is-err', Boolean(isErr));
+  }
+
+  for (const chip of root.querySelectorAll('#aid-presets .aid-pill')) {
     chip.onclick = () => {
+      for (const c of root.querySelectorAll('#aid-presets .aid-pill')) c.classList.toggle('is-on', c === chip);
       urlEl.value = chip.dataset.url || '';
       modelEl.value = chip.dataset.model || '';
-      api.toast('已填入 ' + chip.textContent + ' 预设地址与模型');
+      if (/openrouter\.ai/i.test(urlEl.value) && !keyEl.value.trim()) {
+        keyEl.focus();
+        setStatus('已选择 ' + chip.textContent + '，请在右侧「API Key」框粘贴你的 sk-or-v1-... 密钥。', false);
+      } else {
+        setStatus('已选择 ' + chip.textContent + '。', false);
+      }
     };
   }
 
@@ -191,7 +202,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       singleBtn.textContent = shotClips[idx] ? '重录' : '试听本镜';
       singleBtn.onclick = () => synthesizeOne(idx, singleBtn);
 
-      mid.append(txt, singleBtn, cfgIn, pauseIn);
+      mid.append(txt, cfgIn, pauseIn, singleBtn);
 
       const foot = document.createElement('div');
       foot.className = 'aid-shot-foot';
