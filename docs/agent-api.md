@@ -98,9 +98,11 @@ HTTP 使用 `Authorization: Bearer <单章令牌>`。MCP 将单章令牌作为�
 ```json
 {
   "roles": [{"id": "ai-1", "name": "林夏", "voiceId": "voicetrack-young-woman"}],
-  "marks": [{"index": 3, "speakerId": "ai-1"}]
+  "marks": [{"index": 3, "speakerId": "ai-1", "instruction": "压低声音，带着焦急"}]
 }
 ```
+
+其中 `instruction` 为可选字段（最多 200 字），用于补充该句对白的情绪与语气；提交合成任务时 `segments` 条目也支持同样的可选 `instruction` 字段。
 
 ## 排查
 
