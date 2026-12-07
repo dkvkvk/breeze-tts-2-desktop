@@ -255,7 +255,7 @@ function note(line) {
   state.serverLog.push(new Date().toTimeString().slice(0, 8) + ' ' + line);
   if (state.serverLog.length > 300) state.serverLog.shift();
   if (!state.backend && /vulkan/i.test(line)) state.backend = 'Vulkan';
-  if (/CPU backend/i.test(line)) state.backend = 'CPU';
+  if (/CPU backend|using CPU|CPU mode/i.test(line)) state.backend = 'CPU';
 }
 
 function serverExe() { return path.join(paths.runtime, 'breeze-server.exe'); }
@@ -283,7 +283,10 @@ function start() {
 
       const args = [paths.modelPath, '--port', String(paths.srvPort), '--host', '127.0.0.1',
         '--no-warmup', '--voices-dir', paths.voicesDir];
-      if (state.device === 'cpu') args.push('--cpu');
+      if (state.device === 'cpu') {
+        args.push('--cpu');
+        state.backend = 'CPU';
+      }
       log('spawn ' + serverExe() + ' ' + args.join(' '));
       const proc = spawn(serverExe(), args, { cwd: paths.runtime, windowsHide: true });
       child = proc;

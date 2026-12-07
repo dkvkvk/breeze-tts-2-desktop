@@ -181,11 +181,12 @@ const BreezeLongform = (() => {
       }
       const rms = Math.sqrt(sumSq / pcm.length);
       if (rms > 0.003) {
-        const targetRms = 0.125; // ~ -18 dBFS
+        const targetRms = 0.115; // ~ -18.8 dBFS
         const gain = Math.max(0.5, Math.min(2.5, targetRms / rms));
         if (Math.abs(gain - 1) > 0.02) {
-          const knee = 0.92;
-          const headroom = 1 - knee;
+          const knee = 0.80;
+          const ceiling = 0.89; // ~ -1.0 dBFS headroom
+          const headroom = ceiling - knee;
           for (let i = 0; i < pcm.length; i++) {
             let x = (pcm[i] / 32768) * gain;
             const abs = Math.abs(x);
@@ -274,16 +275,23 @@ const BreezeLongform = (() => {
     const parts = [];
     let start = 0;
     while (start < chars.length) {
+      const remaining = chars.length - start;
       let end = Math.min(start + maxLineChars, chars.length);
       if (end < chars.length) {
-        const minBreak = start + Math.max(2, Math.floor(maxLineChars * 0.4));
+        const minBreak = start + Math.max(2, Math.floor(maxLineChars * 0.25));
+        let found = false;
         for (const boundary of [/[。！？!?；;…]/u, /[，、,:：]/u, /\s/u]) {
           let index = end - 1;
           while (index >= minBreak && !boundary.test(chars[index])) index--;
           if (index >= minBreak) {
             end = index + 1;
+            found = true;
             break;
           }
+        }
+        // Avoid leaving an awkward 1-3 character orphan tail on hard splits.
+        if (!found && remaining <= maxLineChars * 2 && (chars.length - end) < 4) {
+          end = start + Math.ceil(remaining / 2);
         }
       }
       const line = chars.slice(start, end).join('').trim();

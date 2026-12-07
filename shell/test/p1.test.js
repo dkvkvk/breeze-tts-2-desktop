@@ -146,6 +146,14 @@ test('audio post-processing trims silence, fades edges, levels loudness, and kee
   const wavBuf = Buffer.from(await longform.wav(processed.completed, processed.gapSamples).arrayBuffer());
   assert.equal(wavBuf.readUInt32LE(40), processed.samples * 2);
 
+  // Peak must keep ~ -1 dBFS broadcast headroom (<= 0.90 full scale)
+  let maxSample = 0;
+  for (let i = 44; i < wavBuf.length; i += 2) {
+    const a = Math.abs(wavBuf.readInt16LE(i));
+    if (a > maxSample) maxSample = a;
+  }
+  assert.ok(maxSample <= Math.round(0.90 * 32768), 'peak should stay below -1 dBFS headroom, got ' + maxSample);
+
   // SRT must align with the trimmed start/end timestamps
   const srtText = longform.srt(processed.completed);
   const expectedStartMs = Math.floor(processed.completed[1].start * 1000 / sr);
@@ -186,6 +194,15 @@ test('SRT smart line splitting breaks long text on punctuation with monotonic ti
     prevEnd = eMs;
   }
   assert.equal(prevEnd, 6000);
+
+  // Speaker-prefix comma should break cleanly instead of leaving a 3-char orphan ("了吗？")
+  const dialogueLines = longform.splitSubtitleText('林夏：周明，末班渡船真的不会再来了吗？', 16);
+  assert.deepEqual(dialogueLines, ['林夏：周明，', '末班渡船真的不会再来了吗？']);
+
+  // Pure unpunctuated text should balance instead of leaving a tiny 2-char orphan tail
+  const unpunctuated = longform.splitSubtitleText('一二三四五六七八九十甲乙丙丁戊己庚辛', 16);
+  assert.equal(unpunctuated.length, 2);
+  assert.ok(Array.from(unpunctuated[1]).length >= 4, 'tail should not be an orphan: ' + unpunctuated[1]);
 });
 
 test('runtime device setting persists across init and rejects invalid values', { timeout: 5000 }, t => {
