@@ -1,0 +1,2 @@
+# Keep plugin source files strictly LF so SHA-256 checksums match GitHub Raw / jsDelivr across Windows and Unix checkouts.
+plugins/** text eol=lf

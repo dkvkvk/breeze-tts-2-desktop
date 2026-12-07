@@ -6,10 +6,12 @@ const { randomUUID } = require('node:crypto');
 const { extractDocument } = require('./extractor');
 
 function defaultFetcher() {
-  try {
-    const { net } = require('electron');
-    if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
-  } catch { /* Outside Electron (unit tests / CLI). */ }
+  if (process.versions && process.versions.electron) {
+    try {
+      const { net } = require('electron');
+      if (net && typeof net.fetch === 'function') return (...args) => net.fetch(...args);
+    } catch { /* Outside Electron (unit tests / CLI). */ }
+  }
   return fetch;
 }
 
