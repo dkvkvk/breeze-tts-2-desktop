@@ -1,7 +1,10 @@
 'use strict';
 
 const RELEASES_API = 'https://api.github.com/repos/dkvkvk/breeze-tts-2-desktop/releases/latest';
+const RELEASES_LATEST = 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/latest';
 const RELEASES_PAGE = 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases';
+const JSDELIVR_PKG = 'https://cdn.jsdelivr.net/gh/dkvkvk/breeze-tts-2-desktop@main/shell/package.json';
+const RAW_PKG = 'https://raw.githubusercontent.com/dkvkvk/breeze-tts-2-desktop/main/shell/package.json';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedCheck = null;
@@ -22,31 +25,86 @@ function compareSemver(a, b) {
   return 0;
 }
 
+function buildResult(currentVersion, latestVersion, releaseUrl, notes, source, now) {
+  const cleanLatest = String(latestVersion || '').replace(/^v/i, '').trim();
+  if (!parseSemver(cleanLatest)) throw new Error('未解析到有效的远端版本号');
+  const safeUrl = typeof releaseUrl === 'string' && releaseUrl.startsWith('https://github.com/')
+    ? releaseUrl
+    : RELEASES_PAGE;
+  return {
+    ok: true,
+    hasUpdate: compareSemver(cleanLatest, currentVersion) > 0,
+    currentVersion,
+    latestVersion: cleanLatest,
+    releaseUrl: safeUrl,
+    notes: typeof notes === 'string' ? notes.trim().slice(0, 600) : '',
+    source,
+    checkedAt: now
+  };
+}
+
+async function fetchFromApi(currentVersion, fetcher, now) {
+  const response = await fetcher(RELEASES_API, {
+    headers: {
+      'Accept': 'application/vnd.github+json',
+      'User-Agent': 'VoiceTrackStudio/' + currentVersion
+    },
+    signal: AbortSignal.timeout(7000)
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  const data = await response.json();
+  return buildResult(currentVersion, data?.tag_name, data?.html_url, data?.body, 'GitHub API', now);
+}
+
+async function fetchFromReleaseRedirect(currentVersion, fetcher, now) {
+  const response = await fetcher(RELEASES_LATEST, {
+    method: 'HEAD',
+    redirect: 'manual',
+    headers: { 'User-Agent': 'VoiceTrackStudio/' + currentVersion },
+    signal: AbortSignal.timeout(7000)
+  });
+  const location = response.headers?.get?.('location') || response.url || '';
+  const match = /\/releases\/tag\/v?(\d+\.\d+\.\d+[^/?#]*)/i.exec(location);
+  if (!match) throw new Error('未检测到版本跳转（HTTP ' + response.status + '）');
+  const url = location.startsWith('https://github.com/') ? location : (RELEASES_PAGE + '/tag/v' + match[1]);
+  return buildResult(currentVersion, match[1], url, '', 'GitHub Releases', now);
+}
+
+async function fetchFromPkgJson(pkgUrl, sourceName, currentVersion, fetcher, now) {
+  const response = await fetcher(pkgUrl, {
+    headers: { 'User-Agent': 'VoiceTrackStudio/' + currentVersion },
+    signal: AbortSignal.timeout(7000)
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  const data = await response.json();
+  return buildResult(currentVersion, data?.version, RELEASES_PAGE, '', sourceName, now);
+}
+
 async function checkForUpdates(currentVersion, fetcher = fetch, { force = false } = {}) {
   const now = Date.now();
   if (!force && fetcher === fetch && cachedCheck && cachedCheck.currentVersion === currentVersion &&
       now - cachedCheck.checkedAt < CACHE_TTL_MS) {
     return cachedCheck;
   }
-  const response = await fetcher(RELEASES_API, {
-    headers: {
-      'Accept': 'application/vnd.github+json',
-      'User-Agent': 'VoiceTrackStudio/' + currentVersion
-    },
-    signal: AbortSignal.timeout(8000)
-  });
-  if (!response.ok) throw new Error('无法获取最新版本信息（HTTP ' + response.status + '）');
-  const data = await response.json();
-  const latestVersion = String(data?.tag_name || '').replace(/^v/i, '');
-  if (!parseSemver(latestVersion)) throw new Error('未解析到有效的远端版本号');
-  const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
-  const releaseUrl = typeof data?.html_url === 'string' && data.html_url.startsWith('https://github.com/')
-    ? data.html_url
-    : RELEASES_PAGE;
-  const notes = typeof data?.body === 'string' ? data.body.trim().slice(0, 600) : '';
-  const result = { ok: true, hasUpdate, currentVersion, latestVersion, releaseUrl, notes, checkedAt: now };
-  if (fetcher === fetch) cachedCheck = result;
-  return result;
+
+  const attempts = [
+    () => fetchFromApi(currentVersion, fetcher, now),
+    () => fetchFromReleaseRedirect(currentVersion, fetcher, now),
+    () => fetchFromPkgJson(JSDELIVR_PKG, 'jsDelivr', currentVersion, fetcher, now),
+    () => fetchFromPkgJson(RAW_PKG, 'GitHub Raw', currentVersion, fetcher, now)
+  ];
+
+  let lastErr;
+  for (const run of attempts) {
+    try {
+      const result = await run();
+      if (fetcher === fetch) cachedCheck = result;
+      return result;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw new Error('无法获取最新版本信息（' + ((lastErr && lastErr.message) || '网络异常') + '）');
 }
 
 function clearCache() { cachedCheck = null; }

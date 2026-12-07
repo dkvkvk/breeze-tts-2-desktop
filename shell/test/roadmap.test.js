@@ -207,6 +207,29 @@ test('updater compares semver accurately and parses GitHub release responses', a
   }), { status: 200 }));
   assert.equal(infoSame.hasUpdate, false);
   assert.equal(infoSame.releaseUrl, updater.RELEASES_PAGE);
+
+  // HTTP 403 rate limit on api.github.com falls back to releases/latest redirect
+  const viaRedirect = await updater.checkForUpdates('2.7.0', async (url) => {
+    if (url.includes('api.github.com')) return new Response('rate limited', { status: 403 });
+    if (url.includes('/releases/latest')) {
+      return { ok: false, status: 302, headers: new Headers({ location: 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v2.8.1' }) };
+    }
+    return new Response('not found', { status: 404 });
+  });
+  assert.equal(viaRedirect.ok, true);
+  assert.equal(viaRedirect.source, 'GitHub Releases');
+  assert.equal(viaRedirect.latestVersion, '2.8.1');
+  assert.equal(viaRedirect.hasUpdate, true);
+
+  // If both GitHub API and Releases redirect fail, falls back to jsDelivr package.json
+  const viaCdn = await updater.checkForUpdates('2.7.0', async (url) => {
+    if (url.includes('cdn.jsdelivr.net')) return new Response(JSON.stringify({ version: '2.9.0' }), { status: 200 });
+    return new Response('blocked', { status: 403 });
+  });
+  assert.equal(viaCdn.ok, true);
+  assert.equal(viaCdn.source, 'jsDelivr');
+  assert.equal(viaCdn.latestVersion, '2.9.0');
+  assert.equal(viaCdn.hasUpdate, true);
 });
 
 test('/local/update and /local/open-release require desktopToken and restrict external URLs', { timeout: 5000 }, async t => {
