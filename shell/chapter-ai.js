@@ -69,6 +69,49 @@ function providerURL(value) {
   return url.href.replace(/\/+$/, '');
 }
 
+async function callChatCompletions({ baseURL, apiKey, model, system, prompt, maxTokens = 8192, signal }) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+  const response = await fetch(providerURL(baseURL) + '/chat/completions', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: prompt }
+      ]
+    }),
+    signal
+  });
+  if (!response.ok) {
+    const err = new Error('HTTP ' + response.status);
+    err.status = response.status;
+    throw err;
+  }
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const raw = await response.text();
+  if (contentType.includes('text/event-stream') || raw.trimStart().startsWith('data:')) {
+    let text = '';
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const chunk = JSON.parse(payload);
+        const delta = chunk?.choices?.[0]?.delta?.content ?? chunk?.choices?.[0]?.message?.content;
+        if (typeof delta === 'string') text += delta;
+      } catch { /* Ignore partial SSE comments or non-JSON lines. */ }
+    }
+    return { text };
+  }
+  const data = JSON.parse(raw);
+  const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? '';
+  return { text: typeof content === 'string' ? content : JSON.stringify(content) };
+}
+
 function createChapterAI({ root, chapter, secureStorage, listVoices }) {
   const file = path.join(root, 'ai-provider.json');
   const shares = new Map();
@@ -207,13 +250,15 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
 
     let result;
     try {
-      const [{ ai }, { OpenAICompatible }] = await Promise.all([
-        import('@opencode/ai'), import('@opencode/ai/providers/openai-compatible')
-      ]);
-      const model = OpenAICompatible.configure({ baseURL: providerURL(saved.baseURL), apiKey }).model(saved.model);
-      result = await ai.generate({
-        model, system: instruction, prompt: JSON.stringify(input), maxTokens: 8192
-      }, { signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]) });
+      result = await callChatCompletions({
+        baseURL: saved.baseURL,
+        apiKey: apiKey || '',
+        model: saved.model,
+        system: instruction,
+        prompt: JSON.stringify(input),
+        maxTokens: 8192,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      });
     } catch (error) {
       const code = error.status ?? error.statusCode ?? error.cause?.status;
       const suffix = Number.isInteger(code) ? '（HTTP ' + code + '）' : '';
@@ -260,4 +305,4 @@ function createChapterAI({ root, chapter, secureStorage, listVoices }) {
   };
 }
 
-module.exports = { createChapterAI, extractJsonObject };
+module.exports = { createChapterAI, extractJsonObject, callChatCompletions };

@@ -290,9 +290,8 @@ async function selftest() {
         .every(dir => fs.existsSync(dir)));
       const { defaultVoices } = require(path.join(uiDir(), 'chapter.js'));
       check('四种默认音色', defaultVoices.every(id => fs.existsSync(path.join(paths.voicesDir, id + '.breeze'))));
-      const { OpenAICompatible } = await import('@opencode/ai/providers/openai-compatible');
-      const { ai } = await import('@opencode/ai');
-      check('OpenCode AI 接入模块', typeof OpenAICompatible.configure === 'function' && typeof ai.generate === 'function');
+      const chapterAi = require('./chapter-ai');
+      check('AI 接入模块', typeof chapterAi.createChapterAI === 'function' && typeof chapterAi.callChatCompletions === 'function');
     } else {
       check('模型存在', backend.modelPresent(), fs.existsSync(paths.modelPath) ? (fs.statSync(paths.modelPath).size / 1e9).toFixed(2) + ' GB' : 'missing');
     }
