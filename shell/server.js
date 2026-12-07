@@ -88,6 +88,17 @@ function writeDesignPresets(file, presets) {
   }
 }
 
+function readCastSheets(file) {
+  try {
+    const sheets = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(sheets)) throw new Error('剧组表格式无效');
+    return sheets.filter(s => s && typeof s.name === 'string' && Array.isArray(s.roles));
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
 /* /api/xxx -> 后端 /v1/xxx 的显式映射（其余按 /api/ -> /v1/ 替换） */
 function upstreamPath(p) {
   if (p === '/api/health') return '/health';
@@ -215,6 +226,51 @@ function start(opts) {
           const presets = readDesignPresets(file);
           const remaining = presets.filter(preset => preset.name !== name);
           if (remaining.length === presets.length) return json(res, { error: '找不到该预设' }, 404);
+          writeDesignPresets(file, remaining);
+          return json(res, remaining);
+        }
+        return json(res, { error: '不支持的请求方法' }, 405);
+      }
+      if (p === '/local/cast-sheets') {
+        const file = path.join(backend.getPaths().dataRoot, 'cast-sheets.json');
+        if (req.method === 'GET') return json(res, readCastSheets(file));
+        if (req.method === 'POST') {
+          if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+            return json(res, { error: '剧组表必须使用 JSON 格式' }, 415);
+          }
+          const raw = await readBody(req);
+          let body;
+          try { body = JSON.parse(raw); }
+          catch (e) { return json(res, { error: '剧组表格式无效' }, 400); }
+          const name = typeof body?.name === 'string' ? body.name.trim() : '';
+          if (!name || name.length > 60) return json(res, { error: '请输入 1–60 字的剧组表名称' }, 400);
+          if (!Array.isArray(body?.roles) || !body.roles.length || body.roles.length > 64) {
+            return json(res, { error: '剧组表至少需要 1 个角色，最多 64 个' }, 400);
+          }
+          const roles = [];
+          const seen = new Set();
+          for (const r of body.roles) {
+            const rn = typeof r?.name === 'string' ? r.name.trim() : '';
+            const vid = typeof r?.voiceId === 'string' ? r.voiceId.trim() : '';
+            const inst = typeof r?.instruction === 'string' ? r.instruction.trim() : '';
+            if (!rn || rn.length > 32 || vid.length > 512 || inst.length > 8192 || seen.has(rn)) {
+              return json(res, { error: '剧组表中的角色条目无效或重复' }, 400);
+            }
+            seen.add(rn);
+            roles.push({ name: rn, voiceId: vid, instruction: inst });
+          }
+          const sheets = readCastSheets(file);
+          const existingIdx = sheets.findIndex(s => s.name === name);
+          if (existingIdx >= 0) sheets[existingIdx] = { name, roles };
+          else sheets.push({ name, roles });
+          writeDesignPresets(file, sheets);
+          return json(res, sheets, existingIdx >= 0 ? 200 : 201);
+        }
+        if (req.method === 'DELETE') {
+          const name = url.searchParams.get('name');
+          const sheets = readCastSheets(file);
+          const remaining = sheets.filter(s => s.name !== name);
+          if (remaining.length === sheets.length) return json(res, { error: '找不到该剧组表' }, 404);
           writeDesignPresets(file, remaining);
           return json(res, remaining);
         }

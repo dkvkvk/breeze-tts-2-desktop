@@ -320,7 +320,7 @@ const VoiceTrackChapter = (longform => {
       if (!clip) break;
       const start = samples + (completed.length ? gapSamples : 0);
       const text = includeSpeakers ? piece.speakerName + '：' + piece.text : piece.text;
-      completed.push({ ...clip, text, start, speakerId: piece.speakerId });
+      completed.push({ ...clip, text, start, speakerId: piece.speakerId, speakerName: piece.speakerName });
       samples = start + clip.samples;
     }
     if (options && options.polish) {
@@ -328,6 +328,7 @@ const VoiceTrackChapter = (longform => {
         trimSilence: true,
         normalize: true,
         fadeMs: 8,
+        smartPacing: options.smartPacing ?? true,
         turnGapSamples: options.turnGapSamples
       });
     }
@@ -385,7 +386,32 @@ const VoiceTrackChapter = (longform => {
     return filled;
   }
 
-  return { narratorId, narratorVoice, defaultVoices, fillDefaultVoices, maxRoles, maxSegments, parse, readDocument, restoreDocument, assignRange, validRanges, splitSelection, validate, prepare, roleName, timeline, synthesize };
+  function applyCastSheet(roles, sheetRoles, savedIds, overwrite = false) {
+    const saved = savedIds ? new Set(savedIds) : null;
+    const byName = new Map();
+    for (const item of sheetRoles || []) {
+      if (item && typeof item.name === 'string') byName.set(item.name.trim().normalize('NFC'), item);
+    }
+    let updated = 0;
+    for (const role of roles) {
+      const match = byName.get(role.name.trim().normalize('NFC'));
+      if (!match) continue;
+      let touched = false;
+      const canUseVoice = match.voiceId && (!saved || saved.has(match.voiceId));
+      if (canUseVoice && (overwrite || !role.voiceId)) {
+        role.voiceId = match.voiceId;
+        touched = true;
+      }
+      if (match.instruction && (overwrite || !role.instruction)) {
+        role.instruction = match.instruction;
+        touched = true;
+      }
+      if (touched) updated++;
+    }
+    return updated;
+  }
+
+  return { narratorId, narratorVoice, defaultVoices, fillDefaultVoices, applyCastSheet, maxRoles, maxSegments, parse, readDocument, restoreDocument, assignRange, validRanges, splitSelection, validate, prepare, roleName, timeline, synthesize };
 })(typeof module === 'object' && module.exports ? require('./longform') : BreezeLongform);
 
 if (typeof module === 'object') module.exports = VoiceTrackChapter;

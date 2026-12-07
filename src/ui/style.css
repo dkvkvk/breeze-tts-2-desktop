@@ -166,6 +166,8 @@ input[type=file]:hover{border-color:var(--fg);color:var(--fg)}
 .chapter-paper-controls,.chapter-pending-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .chapter-note-inst{margin-top:4px;font-size:11px;color:var(--muted)}
 .lib-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.cast-sheet-box{padding:10px 12px;margin:8px 0 12px;border:1px solid var(--line);border-radius:2px;background:var(--soft)}
+.cast-sheet-box .chapter-actions+.chapter-actions{margin-top:8px}
 .longform-list{margin:18px 0 0;padding-left:28px}
 .longform-list li{padding:9px 0;border-top:1px solid var(--line)}
 .longform-line{overflow-wrap:anywhere}
