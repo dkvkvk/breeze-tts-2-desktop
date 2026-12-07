@@ -1,8 +1,9 @@
 'use strict';
-/* AI 导演后端：配置管理 + OpenAI 兼容大模型自动分镜/角色/语气/停顿编排 + 离线规则演示分镜 */
+/* AI 导演 v2.0 后端：持久化配置 + 通用文档提取 + 模型扫描 + 长文分块 Agent 自动分镜 */
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { extractDocument } = require('./extractor');
 
 function defaultFetcher() {
   try {
@@ -32,7 +33,7 @@ const STYLE_GUIDES = {
 function sanitizeBaseUrl(value) {
   let u;
   try { u = new URL(typeof value === 'string' && value.length <= 2048 ? value.trim() : ''); }
-  catch { throw new Error('请填写有效的 API 基础地址（例如 https://api.deepseek.com/v1）。'); }
+  catch { throw new Error('请填写有效的 API 基础地址（例如 https://openrouter.ai/api/v1）。'); }
   const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   if ((u.protocol !== 'https:' && !(isLocal && u.protocol === 'http:')) || u.username || u.password || u.search || u.hash) {
     throw new Error('在线接口必须使用 HTTPS，本机 Ollama/vLLM 可使用 HTTP。');
@@ -73,7 +74,7 @@ function normalizeStoryboard(raw, availableVoices = []) {
   if (!rawShots.length) throw new Error('分镜结果为空，请重试或换一个模型');
 
   const castMap = new Map();
-  for (const c of rawCast.slice(0, 12)) {
+  for (const c of rawCast.slice(0, 16)) {
     const name = String(c?.name || c?.id || '').trim().slice(0, 32);
     if (!name || castMap.has(name)) continue;
     const vid = typeof c?.voiceId === 'string' && voiceIds.has(c.voiceId) ? c.voiceId : '';
@@ -82,10 +83,9 @@ function normalizeStoryboard(raw, availableVoices = []) {
   }
 
   const shots = [];
-  for (const s of rawShots.slice(0, 120)) {
+  for (const s of rawShots.slice(0, 300)) {
     const text = String(s?.text || '').trim();
     if (!text) continue;
-    // Skip non-spoken stage directions like "（合上笔记本）" or pure punctuation "……"
     if (/^[（(【\[][^）)】\]]+[）)】\]]$/.test(text) && !/^\[(?:叹气|笑)\]$/.test(text)) continue;
     if (/^[….,，。！？!?—\-\s]+$/.test(text)) continue;
     const speaker = String(s?.speaker || '旁白').trim().slice(0, 32) || '旁白';
@@ -118,41 +118,48 @@ function normalizeStoryboard(raw, availableVoices = []) {
   };
 }
 
+function splitArticleChunks(article, maxChars = 1600) {
+  const clean = String(article || '').trim();
+  if (clean.length <= maxChars) return [clean];
+  const paras = clean.split(/\r?\n+/).map(p => p.trim()).filter(Boolean);
+  const chunks = [];
+  let cur = '';
+  for (const p of paras) {
+    if (cur && cur.length + p.length + 2 > maxChars) {
+      chunks.push(cur);
+      cur = p;
+    } else {
+      cur = cur ? (cur + '\n\n' + p) : p;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.length ? chunks : [clean];
+}
+
 function heuristicStoryboard(article, style, voices = []) {
-  const lines = String(article || '')
-    .split(/\r?\n+/)
-    .map(l => l.trim())
-    .filter(Boolean);
+  const lines = String(article || '').split(/\r?\n+/).map(l => l.trim()).filter(Boolean);
   const shots = [];
   const cast = new Map();
   const firstVoice = voices[0]?.id || '';
   const secondVoice = voices[1]?.id || '';
-
   cast.set('旁白', { name: '旁白', voiceId: firstVoice, voiceDesign: '沉稳清澈的纪录片旁白声线，节奏从容' });
 
   for (const line of lines) {
-    // Split long paragraphs into natural sentences
-    const parts = line.match(/[^。！？!?]+[。！？!?]?/g) || [line];
+    const parts = line.match(/[^。！？!?]+[。！？!?][”"」』]?|[^。！？!?]+/g) || [line];
     for (const rawPart of parts) {
       const part = rawPart.trim();
-      if (!part) continue;
+      if (!part || /^[”"」』….,，。！？!?\s]+$/.test(part)) continue;
       let speaker = '旁白';
       let text = part;
       let instruction = '语调平稳自然，娓娓道来';
       let cfgScale = 1.5;
       let pauseMs = 550;
 
-      const spkMatch = /^([^：:]{1,14})[：:]\s*(.+)$/.exec(part);
-      const quoteMatch = /^([^“"「]{1,12}?)(?:问|说|道|喊|笑|叹|低声道|冷笑|追问|回答)[^“"「]{0,6}[“"「](.+?)[”"」]/.exec(part);
-      if (spkMatch) {
-        speaker = spkMatch[1].trim();
-        text = spkMatch[2].trim();
-      } else if (quoteMatch) {
-        speaker = quoteMatch[1].trim();
-        text = quoteMatch[2].trim();
-      } else if (style === 'podcast') {
-        speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B';
-      }
+      const spkMatch = /^([^：:，。！？；,\s“"「]{1,10})[：:]\s*(.+)$/.exec(part);
+      const quoteMatch = /^([^“"「，。]{1,8}?)(?:问|说|道|喊|笑|叹|低声道|冷笑|追问|回答)[^“"「]{0,6}[“"「](.+?)[”"」]/.exec(part);
+      if (spkMatch) { speaker = spkMatch[1].trim(); text = spkMatch[2].trim(); }
+      else if (quoteMatch) { speaker = quoteMatch[1].trim(); text = quoteMatch[2].trim(); }
+      else if (style === 'podcast') { speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B'; }
 
       if (!cast.has(speaker)) {
         cast.set(speaker, {
@@ -165,27 +172,18 @@ function heuristicStoryboard(article, style, voices = []) {
       else if (/[！!]/.test(text)) { instruction = '情绪饱满有力，语速略快'; cfgScale = 2.0; pauseMs = 600; }
       else if (/叹|遗憾|可惜|沉默|夜/.test(text)) { instruction = '放慢语速，声音略微低沉克制'; cfgScale = 1.9; pauseMs = 800; }
 
-      shots.push({
-        index: shots.length + 1,
-        scene: '分镜 ' + (shots.length + 1),
-        speaker,
-        text,
-        instruction,
-        cfgScale,
-        pauseMs
-      });
+      shots.push({ index: shots.length + 1, scene: '分镜 ' + (shots.length + 1), speaker, text, instruction, cfgScale, pauseMs });
     }
   }
   return normalizeStoryboard({ title: '本地规则快速分镜', cast: [...cast.values()], shots }, voices);
 }
 
-async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher = defaultFetcher(), signal }) {
+async function callSingleChunk({ baseURL, apiKey, model, chunkText, chunkIdx, totalChunks, existingCast, style, voices, fetcher, signal }) {
   const styleDesc = STYLE_GUIDES[style] || STYLE_GUIDES.audiobook;
-  const voiceSummary = voices.slice(0, 12).map(v => ({
-    id: v.id,
-    name: v.displayName || v.id,
-    desc: v.description || ''
-  }));
+  const voiceSummary = voices.slice(0, 12).map(v => ({ id: v.id, name: v.displayName || v.id, desc: v.description || '' }));
+  const castHint = existingCast.length
+    ? ('\n6. 前文已确定的角色表（请严格沿用相同角色名与 voiceId）：' + JSON.stringify(existingCast))
+    : '';
   const system = [
     '你是专业的有声内容总导演与配音统筹，负责将用户文章拆分为可直接用于 Breeze TTS 2 语音合成的精细分镜表。',
     '制作风格要求：' + styleDesc,
@@ -196,7 +194,7 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
     '2. 若有情绪叹息或轻笑，可在台词中自然加入 [叹气] / [笑]（英文用 (sigh) / (laugh)）并将该句 cfgScale 设为 2.1~2.3；普通叙述句 cfgScale 为 1.3~1.7。',
     '3. instruction 只写自然语言语气与语速表演指导（不要出现 cfgScale / pauseMs 等参数名）。',
     '4. pauseMs 根据情绪转折在 300~1200 之间动态编排（激烈接话 300ms，章节悬念 900ms）。',
-    '5. 已有音色库列表：' + JSON.stringify(voiceSummary)
+    '5. 已有音色库列表：' + JSON.stringify(voiceSummary) + castHint
   ].join('\n');
 
   const cleanBase = sanitizeBaseUrl(baseURL);
@@ -208,6 +206,10 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
   };
   if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
 
+  const userPrompt = totalChunks > 1
+    ? ('这是长文的第 ' + (chunkIdx + 1) + ' / ' + totalChunks + ' 段，请保持角色连贯并生成分镜：\n\n' + chunkText)
+    : ('请为以下文章生成完整分镜与配音表演脚本：\n\n' + chunkText);
+
   async function postOnce(extraBody = {}) {
     return fetcher(cleanBase + '/chat/completions', {
       method: 'POST',
@@ -218,7 +220,7 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
         max_tokens: 4096,
         messages: [
           { role: 'system', content: system },
-          { role: 'user', content: '请为以下文章生成完整分镜与配音表演脚本：\n\n' + article }
+          { role: 'user', content: userPrompt }
         ],
         ...extraBody
       }),
@@ -228,7 +230,6 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
 
   let res;
   try {
-    // OpenRouter free models often default to slow multi-thousand-token reasoning unless capped
     res = await postOnce(isOpenRouter ? { reasoning: { effort: 'none', exclude: true } } : {});
     if (isOpenRouter && res.status === 400) {
       const peek = await res.text().catch(() => '');
@@ -239,7 +240,6 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
       }
     }
   } catch (firstErr) {
-    // Single automatic retry on transient socket/TLS hiccups
     if (firstErr && firstErr.name !== 'AbortError' && !/^AI 接口返回/.test(firstErr.message)) {
       res = await postOnce(isOpenRouter ? { reasoning: { effort: 'low', exclude: true } } : {});
     } else {
@@ -272,6 +272,30 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
   return normalizeStoryboard(extractJsonObject(content), voices);
 }
 
+async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher = defaultFetcher(), signal }) {
+  const chunks = splitArticleChunks(article, 1600);
+  const castMap = new Map();
+  const allShots = [];
+  let title = 'AI 自动分镜项目';
+
+  for (let i = 0; i < chunks.length; i++) {
+    const partial = await callSingleChunk({
+      baseURL, apiKey, model,
+      chunkText: chunks[i], chunkIdx: i, totalChunks: chunks.length,
+      existingCast: [...castMap.values()],
+      style, voices, fetcher, signal
+    });
+    if (i === 0 && partial.title) title = partial.title;
+    for (const c of partial.cast) {
+      if (!castMap.has(c.name)) castMap.set(c.name, c);
+    }
+    for (const s of partial.shots) {
+      allShots.push({ ...s, index: allShots.length + 1 });
+    }
+  }
+  return { title, chunks: chunks.length, cast: [...castMap.values()], shots: allShots };
+}
+
 async function scanModels({ baseURL, apiKey, fetcher = defaultFetcher(), signal }) {
   const cleanBase = sanitizeBaseUrl(baseURL);
   const headers = {
@@ -284,25 +308,16 @@ async function scanModels({ baseURL, apiKey, fetcher = defaultFetcher(), signal 
   let rawList = [];
   let res;
   try {
-    res = await fetcher(cleanBase + '/models', {
-      method: 'GET',
-      headers,
-      signal: signal || AbortSignal.timeout(15000)
-    });
+    res = await fetcher(cleanBase + '/models', { method: 'GET', headers, signal: signal || AbortSignal.timeout(15000) });
   } catch (firstErr) {
     if (firstErr && firstErr.name === 'AbortError') throw firstErr;
-    res = await fetcher(cleanBase + '/models', {
-      method: 'GET',
-      headers,
-      signal: signal || AbortSignal.timeout(15000)
-    });
+    res = await fetcher(cleanBase + '/models', { method: 'GET', headers, signal: signal || AbortSignal.timeout(15000) });
   }
 
   if (res.ok) {
     const data = await res.json();
     rawList = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
   } else if (/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(cleanBase)) {
-    // Fallback to Ollama native /api/tags
     const rootOrigin = new URL(cleanBase).origin;
     const alt = await fetcher(rootOrigin + '/api/tags', { signal: signal || AbortSignal.timeout(10000) });
     if (!alt.ok) throw new Error('扫描本机 Ollama 模型失败（HTTP ' + alt.status + '）');
@@ -324,16 +339,9 @@ async function scanModels({ baseURL, apiKey, fetcher = defaultFetcher(), signal 
     const isFree = Boolean(item?.free) || id.endsWith(':free') || id === 'openrouter/free' || zeroPrice;
     const ctx = Number(item?.context_length || item?.top_provider?.context_length || 0) || 0;
     const created = Number(item?.created || 0) || 0;
-    models.push({
-      id,
-      name: String(item?.name || id).trim().slice(0, 80),
-      isFree,
-      contextLength: ctx,
-      created
-    });
+    models.push({ id, name: String(item?.name || id).trim().slice(0, 80), isFree, contextLength: ctx, created });
   }
 
-  // Sort: free models first (if OpenRouter-like mixed list), then newest created descending, then id
   models.sort((a, b) => {
     if (a.isFree !== b.isFree) return a.isFree ? -1 : 1;
     if (b.created !== a.created) return b.created - a.created;
@@ -348,9 +356,9 @@ async function scanModels({ baseURL, apiKey, fetcher = defaultFetcher(), signal 
   };
 }
 
-function readJsonBody(req, ctx) {
+function readJsonBody(req, ctx, maxBytes = 1024 * 1024) {
   if (ctx && typeof ctx.readBody === 'function') {
-    return ctx.readBody(req).then(buf => JSON.parse(buf.toString('utf8') || '{}'));
+    return ctx.readBody(req, maxBytes).then(buf => JSON.parse(buf.toString('utf8') || '{}'));
   }
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -376,6 +384,17 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
   const cfgFile = path.join(cfgDir, 'config.json');
   const legacyCfgFile = path.join(root, 'plugins', 'ai-director', 'config.json');
 
+  function writeConfig(next) {
+    fs.mkdirSync(cfgDir, { recursive: true });
+    const tmp = cfgFile + '.' + randomUUID() + '.tmp';
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+      fs.renameSync(tmp, cfgFile);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+
   function readConfig() {
     for (const file of [cfgFile, legacyCfgFile]) {
       try {
@@ -394,21 +413,12 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
     return { baseURL: '', model: '', apiKey: '' };
   }
 
-  function writeConfig(next) {
-    fs.mkdirSync(cfgDir, { recursive: true });
-    const tmp = cfgFile + '.' + randomUUID() + '.tmp';
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
-      fs.renameSync(tmp, cfgFile);
-    } finally {
-      fs.rmSync(tmp, { force: true });
-    }
-  }
-
   return {
     extractJsonObject,
     normalizeStoryboard,
     heuristicStoryboard,
+    splitArticleChunks,
+    extractDocument,
     callLlm,
     scanModels,
     async handle(req, res, url, routePath) {
@@ -416,6 +426,20 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
       if (sub === '/config' && req.method === 'GET') {
         const cfg = readConfig();
         return sendJson(res, ctx, { ok: true, baseURL: cfg.baseURL, model: cfg.model, hasKey: Boolean(cfg.apiKey) });
+      }
+      if (sub === '/config' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req, ctx);
+          const baseURL = sanitizeBaseUrl(body.baseURL);
+          const model = String(body.model || '').trim();
+          if (!model || model.length > 160) throw new Error('请填写模型名称。');
+          const prev = readConfig();
+          const apiKey = body.clearKey ? '' : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : prev.apiKey);
+          writeConfig({ baseURL, model, apiKey });
+          return sendJson(res, ctx, { ok: true, baseURL, model, hasKey: Boolean(apiKey) });
+        } catch (e) {
+          return sendJson(res, ctx, { ok: false, error: e.message }, 400);
+        }
       }
       if (sub === '/models' && req.method === 'POST') {
         try {
@@ -430,25 +454,25 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           return sendJson(res, ctx, { ok: false, error: formatNetError(e) }, 400);
         }
       }
-      if (sub === '/config' && req.method === 'POST') {
+      if (sub === '/extract' && req.method === 'POST') {
         try {
-          const body = await readJsonBody(req, ctx);
-          const baseURL = sanitizeBaseUrl(body.baseURL);
-          const model = String(body.model || '').trim();
-          if (!model || model.length > 160) throw new Error('请填写模型名称（如 deepseek-chat / qwen-plus / qwen3:8b）。');
-          const prev = readConfig();
-          const apiKey = body.clearKey ? '' : (typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : prev.apiKey);
-          writeConfig({ baseURL, model, apiKey });
-          return sendJson(res, ctx, { ok: true, baseURL, model, hasKey: Boolean(apiKey) });
+          const body = await readJsonBody(req, ctx, 12 * 1024 * 1024);
+          const filename = String(body.filename || 'document.txt').slice(0, 200);
+          const contentBase64 = typeof body.contentBase64 === 'string' ? body.contentBase64 : '';
+          if (!contentBase64) throw new Error('文件内容为空');
+          const buf = Buffer.from(contentBase64, 'base64');
+          const extracted = extractDocument(filename, buf);
+          if (!extracted.text && !extracted.storyboard) throw new Error('未在文件中解析到可读文本');
+          return sendJson(res, ctx, { ok: true, filename, ...extracted });
         } catch (e) {
           return sendJson(res, ctx, { ok: false, error: e.message }, 400);
         }
       }
       if (sub === '/storyboard' && req.method === 'POST') {
         try {
-          const body = await readJsonBody(req, ctx);
+          const body = await readJsonBody(req, ctx, 2 * 1024 * 1024);
           const article = String(body.article || '').trim();
-          if (!article) throw new Error('请先输入或粘贴文章正文。');
+          if (!article) throw new Error('请先输入、粘贴或导入文稿。');
           const style = typeof body.style === 'string' ? body.style : 'audiobook';
           const voices = Array.isArray(body.voices) ? body.voices : [];
           if (body.mode === 'local') {
@@ -460,11 +484,11 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           const model = String(body.model || saved.model || '').trim();
           const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : saved.apiKey;
           if (!baseURL || !model) {
-            throw new Error('尚未配置 AI 大模型，请先在上方填写 API 地址与模型名，或点击「免 Key 试玩」体验流程。');
+            throw new Error('尚未配置 AI 大模型，请展开「模型接入」填写，或点击「免 Key 试玩」。');
           }
           const isLocalHost = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])\b/i.test(baseURL);
           if (!isLocalHost && !apiKey) {
-            throw new Error('在线接口需要 API Key：请先在上方「API Key」输入框粘贴密钥（如 sk-or-v1-...），然后点「保存配置」或直接运行。');
+            throw new Error('在线接口需要 API Key：请先在「模型接入」粘贴密钥后保存。');
           }
           const sb = await callLlm({
             baseURL, apiKey, model, article, style, voices,

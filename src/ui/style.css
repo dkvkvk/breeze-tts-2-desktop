@@ -152,7 +152,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .tour-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
 .tour-nav{display:flex;gap:6px}
 
-.main{flex:1;min-width:0;padding:56px 64px 120px;max-width:840px}
+.main{flex:1;min-width:0;padding:44px clamp(32px,4vw,64px) 100px;max-width:1280px;margin:0 auto;width:100%}
 .top{margin-bottom:38px}
 h1{font-size:26px;font-weight:500;letter-spacing:-.01em}
 .page-desc{color:var(--muted);font-size:13px;margin-top:8px}

@@ -4,13 +4,13 @@
   "plugins": [
     {
       "id": "ai-director",
-      "name": "AI 导演（自动分镜配音）",
-      "version": "1.2.2",
+      "name": "AI 导演（Agent 自动分镜工作台）",
+      "version": "2.0.0",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
-      "tabDesc": "AI 自动分镜、角色语气编排与一键全自动配音。",
-      "description": "接入 OpenRouter 免费模型 / DeepSeek / 通义千问 / Ollama / OpenAI，把原始文章自动编排为带语气、引导强度与停顿的分镜表，支持单镜试听与一键全自动成片导出。",
+      "tabDesc": "导入任意文档，AI 自动分镜编排语气，一键全自动配音成片。",
+      "description": "Agent 流水线工作台：支持导入 TXT/MD/DOCX/EPUB/SRT/HTML/JSON 等文档，长文自动分段连贯分镜，紧凑折叠精调、断点续跑自动重试与一键成片导出。",
       "entry": {
         "html": "panel.html",
         "js": "panel.js",
@@ -19,29 +19,34 @@
       },
       "files": [
         {
+          "path": "extractor.js",
+          "bytes": 7959,
+          "sha256": "10870713eed21eca8e30025bcb8430a5f8a746a6b4404978c42b0fb35345c450"
+        },
+        {
           "path": "panel.css",
-          "bytes": 6908,
-          "sha256": "e0b70e7ab479c58c9f0c789f51ed21624be906b320ce815ca84bc061458f371c"
+          "bytes": 11166,
+          "sha256": "b926d34e2a4ed3bf145dcf93e9efd75b697e3da7e1c338d7995aa3ccb598d338"
         },
         {
           "path": "panel.html",
-          "bytes": 5576,
-          "sha256": "12d6531b60b66e7df2cd22a624fe06be1dfd531915ffcc6cbf4120bf2bc21593"
+          "bytes": 8672,
+          "sha256": "8b1971a1d32728bc2ad7fa415c07abe743ce63c9480abb16b3cf5a07cbb85ac4"
         },
         {
           "path": "panel.js",
-          "bytes": 20607,
-          "sha256": "981d6acfd6978106a025439b6b48ee83adf90147bc981d0902f4fdad38130823"
+          "bytes": 29420,
+          "sha256": "f3f69bf5c58cc4ffab1ea6dee624810f6b4ea3c84e59fa5a8df9f35afac77a11"
         },
         {
           "path": "plugin.json",
-          "bytes": 608,
-          "sha256": "532d48f36a8dce7c45505efa2c8fa5d3aaa486b9bafcd7ead210c6c30529bb73"
+          "bytes": 614,
+          "sha256": "80951171e9bc911f58954f9b62f231b38748c76bb2731fb6941b3fadf5167436"
         },
         {
           "path": "server.js",
-          "bytes": 21645,
-          "sha256": "c4ae653bfa7a75abb9615b73046ddd1903f26e7cc181033973fbcf255d140348"
+          "bytes": 23718,
+          "sha256": "d5c1622efbc90df5a748619cbe65bf1272c206ce6f3c1683afcb5e718b1adca9"
         }
       ]
     },

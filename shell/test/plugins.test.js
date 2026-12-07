@@ -360,4 +360,42 @@ test('ai-director plugin handles config persistence, local heuristic storyboard,
   assert.equal(cfgAfterUpgrade.baseURL, llmUrl);
   assert.equal(cfgAfterUpgrade.model, 'deepseek-chat');
   assert.equal(cfgAfterUpgrade.hasKey, true);
+
+  // Universal document extraction (Markdown, SRT, HTML, and real zipped DOCX)
+  const mdRes = await (await fetch(base + '/plugins/ai-director/api/extract', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({
+      filename: 'chapter.md',
+      contentBase64: Buffer.from('# 第一章\n\n**雨停了**，详情见[链接](https://example.com)。', 'utf8').toString('base64')
+    })
+  })).json();
+  assert.equal(mdRes.ok, true);
+  assert.equal(mdRes.format, 'Markdown');
+  assert.match(mdRes.text, /第一章/);
+  assert.match(mdRes.text, /雨停了/);
+  assert.equal(mdRes.text.includes('https://'), false);
+
+  const srtRes = await (await fetch(base + '/plugins/ai-director/api/extract', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({
+      filename: 'sub.srt',
+      contentBase64: Buffer.from('1\r\n00:00:01,000 --> 00:00:03,000\r\n你好世界。\r\n\r\n2\r\n00:00:04,000 --> 00:00:06,000\r\n欢迎来到声轨工坊。\r\n', 'utf8').toString('base64')
+    })
+  })).json();
+  assert.equal(srtRes.ok, true);
+  assert.equal(srtRes.format, 'SRT');
+  assert.equal(srtRes.text, '你好世界。\n欢迎来到声轨工坊。');
+
+  // Build minimal valid ZIP (.docx) containing word/document.xml using BreezeAudio.buildZip
+  const { buildZip } = require('../../src/ui/audio');
+  const docXml = Buffer.from('<w:document><w:body><w:p><w:r><w:t>Word 第一段。</w:t></w:r></w:p><w:p><w:r><w:t>第二段内容。</w:t></w:r></w:p></w:body></w:document>', 'utf8');
+  const docxBlob = buildZip([{ name: 'word/document.xml', data: new Uint8Array(docXml) }]);
+  const docxBuf = Buffer.from(await docxBlob.arrayBuffer());
+  const docxRes = await (await fetch(base + '/plugins/ai-director/api/extract', {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({ filename: 'story.docx', contentBase64: docxBuf.toString('base64') })
+  })).json();
+  assert.equal(docxRes.ok, true);
+  assert.equal(docxRes.format, 'DOCX');
+  assert.equal(docxRes.text, 'Word 第一段。\n第二段内容。');
 });
