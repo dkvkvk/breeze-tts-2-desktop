@@ -383,6 +383,7 @@ function start(opts) {
           const pluginCtx = {
             inferUrl: () => 'http://127.0.0.1:' + activeSrvPort(),
             dataRoot: backend.getPaths().dataRoot,
+            pluginDataDir: path.join(backend.getPaths().dataRoot, 'plugin-data', pluginId),
             backend,
             json,
             readBody

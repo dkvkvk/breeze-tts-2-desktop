@@ -87,6 +87,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackStage "runtime-settings.json"
     !insertmacro VoiceTrackStage "cast-sheets.json"
     !insertmacro VoiceTrackStage "plugins"
+    !insertmacro VoiceTrackStage "plugin-data"
     Goto protect_done
 
     protect_failed:
@@ -108,6 +109,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackRestore "runtime-settings.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "cast-sheets.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "plugins" "$INSTDIR"
+    !insertmacro VoiceTrackRestore "plugin-data" "$INSTDIR"
     Delete "$UpgradeBackup\.voicetrack-upgrade"
     RMDir "$UpgradeBackup"
   ${EndIf}

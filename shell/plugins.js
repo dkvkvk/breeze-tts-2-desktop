@@ -263,8 +263,17 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
       if (manifest.id !== id) throw new Error('插件清单 ID 与目录不符');
 
       unloadBackend(id);
+      // Preserve legacy config.json stored inside older plugin code folders across upgrades
+      let preservedConfig = null;
+      const legacyConfigPath = path.join(targetDir, 'config.json');
+      if (fs.existsSync(legacyConfigPath) && !fs.existsSync(path.join(tempDir, 'config.json'))) {
+        try { preservedConfig = fs.readFileSync(legacyConfigPath); } catch { /* Ignore. */ }
+      }
       fs.rmSync(targetDir, { recursive: true, force: true });
       fs.renameSync(tempDir, targetDir);
+      if (preservedConfig) {
+        try { fs.writeFileSync(path.join(targetDir, 'config.json'), preservedConfig, { mode: 0o600 }); } catch { /* Ignore. */ }
+      }
 
       // Ensure newly installed plugin is enabled
       const st = readState();

@@ -371,20 +371,27 @@ function sendJson(res, ctx, body, status = 200) {
 }
 
 module.exports = function createAiDirectorHandler(ctx = {}) {
-  const cfgDir = path.join(ctx.dataRoot || process.cwd(), 'plugins', 'ai-director');
+  const root = ctx.dataRoot || process.cwd();
+  const cfgDir = ctx.pluginDataDir || path.join(root, 'plugin-data', 'ai-director');
   const cfgFile = path.join(cfgDir, 'config.json');
+  const legacyCfgFile = path.join(root, 'plugins', 'ai-director', 'config.json');
 
   function readConfig() {
-    try {
-      const data = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
-      return {
-        baseURL: typeof data.baseURL === 'string' ? data.baseURL : '',
-        model: typeof data.model === 'string' ? data.model : '',
-        apiKey: typeof data.apiKey === 'string' ? data.apiKey : ''
-      };
-    } catch {
-      return { baseURL: '', model: '', apiKey: '' };
+    for (const file of [cfgFile, legacyCfgFile]) {
+      try {
+        const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const cfg = {
+          baseURL: typeof data.baseURL === 'string' ? data.baseURL : '',
+          model: typeof data.model === 'string' ? data.model : '',
+          apiKey: typeof data.apiKey === 'string' ? data.apiKey : ''
+        };
+        if (file === legacyCfgFile && (cfg.baseURL || cfg.apiKey)) {
+          try { writeConfig(cfg); } catch { /* Non-fatal migration. */ }
+        }
+        return cfg;
+      } catch { /* Try next candidate. */ }
     }
+    return { baseURL: '', model: '', apiKey: '' };
   }
 
   function writeConfig(next) {

@@ -350,4 +350,14 @@ test('ai-director plugin handles config persistence, local heuristic storyboard,
   assert.equal(llmSb.storyboard.cast[0].voiceId, 'v_narrator');
   assert.equal(llmSb.storyboard.shots[1].cfgScale, 2.2);
   assert.equal(llmSb.storyboard.shots[1].pauseMs, 600);
+
+  // Upgrading / reinstalling ai-director must preserve the saved API key and config
+  const reinstall = await fetch(base + '/local/plugins/install', {
+    method: 'POST', headers: auth, body: JSON.stringify({ id: 'ai-director' })
+  });
+  assert.equal(reinstall.status, 201);
+  const cfgAfterUpgrade = await (await fetch(base + '/plugins/ai-director/api/config', { headers: auth })).json();
+  assert.equal(cfgAfterUpgrade.baseURL, llmUrl);
+  assert.equal(cfgAfterUpgrade.model, 'deepseek-chat');
+  assert.equal(cfgAfterUpgrade.hasKey, true);
 });
