@@ -10,6 +10,7 @@ async function bundle() {
     entryPoints: ['./mcp.cjs'],
     outfile: './agent/voicetrack-mcp.cjs',
     bundle: true,
+    minify: true,
     platform: 'node',
     target: 'node22',
     legalComments: 'eof',
