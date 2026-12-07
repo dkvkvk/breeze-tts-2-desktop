@@ -3,8 +3,26 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { randomUUID } = require('crypto');
+const { randomUUID, timingSafeEqual } = require('crypto');
 const { createAgentApi } = require('./agent-api');
+
+const MAX_LOCAL_BODY = 1024 * 1024;
+
+function equalToken(expected, received) {
+  const bytes = Buffer.from(received);
+  return bytes.length === expected.length && timingSafeEqual(expected, bytes);
+}
+
+function isAllowedLoopback(req) {
+  const host = req.headers.host;
+  const localPort = req.socket?.localPort;
+  const allowed = ['127.0.0.1:' + localPort, 'localhost:' + localPort];
+  if (!allowed.includes(host)) return false;
+  if (req.headers.origin && !allowed.some(entry => req.headers.origin === 'http://' + entry)) {
+    return false;
+  }
+  return true;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -23,12 +41,26 @@ function json(res, body, code) {
   res.end(buf);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_LOCAL_BODY) {
   return new Promise((ok, bad) => {
     const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', () => ok(Buffer.concat(chunks)));
-    req.on('error', bad);
+    let size = 0;
+    let failed = false;
+    req.on('data', c => {
+      if (failed) return;
+      size += c.length;
+      if (size > maxBytes) {
+        failed = true;
+        req.resume();
+        const err = new Error('请求超过体积限制');
+        err.status = 413;
+        bad(err);
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (!failed) ok(Buffer.concat(chunks)); });
+    req.on('error', err => { if (!failed) { failed = true; bad(err); } });
   });
 }
 
@@ -95,9 +127,14 @@ function proxy(req, res, url, srvPort) {
 }
 
 function serveStatic(res, uiDir, pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
-  const file = path.join(uiDir, rel);
-  if (!file.startsWith(uiDir)) { res.writeHead(403); res.end(); return; }
+  let decoded;
+  try { decoded = decodeURIComponent(pathname); }
+  catch (e) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('bad request'); return; }
+  const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
+  const root = path.resolve(uiDir);
+  const file = path.resolve(root, rel);
+  const check = path.relative(root, file);
+  if (check.startsWith('..') || path.isAbsolute(check)) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
     res.writeHead(200, {
@@ -111,11 +148,13 @@ function serveStatic(res, uiDir, pathname) {
 
 function start(opts) {
   const { uiDir, srvPort, backend, hooks } = opts;
+  const activeSrvPort = () => (backend?.getPaths?.()?.srvPort) || srvPort;
+  const desktopBytes = Buffer.from(typeof opts.desktopToken === 'string' ? opts.desktopToken : '');
   let foreground = 0;
   let changingModel = false;
   const agentApi = createAgentApi({
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
-    desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort, json,
+    desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
     foregroundBusy: () => foreground > 0 || changingModel
   });
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
@@ -127,13 +166,25 @@ function start(opts) {
     const p = url.pathname;
     try {
       if (p.startsWith('/api/v1/')) return agentApi.handle(req, res, url);
+      if (!isAllowedLoopback(req)) return json(res, { error: '接口仅接受本机请求。' }, 403);
+      if (p.startsWith('/local/') && desktopBytes.length) {
+        const received = req.headers['x-voicetrack-desktop'];
+        if (typeof received !== 'string' || !equalToken(desktopBytes, received)) {
+          return json(res, { error: '仅限桌面应用内部调用。' }, 403);
+        }
+      }
       if (synthPaths.has(p) && req.method === 'POST') {
         if (agentApi.isBusy() || changingModel) return json(res, { error: '请等待章节任务或模型操作结束。' }, 409);
         foreground++;
         res.once('close', () => { foreground--; });
       }
-      if (p.startsWith('/api/')) return proxy(req, res, url, srvPort);
+      if (p.startsWith('/api/')) return proxy(req, res, url, activeSrvPort());
       if (p === '/local/status') return json(res, backend.status());
+      if (p === '/local/restart' && req.method === 'POST') {
+        if (agentApi.isBusy() || foreground || changingModel) return json(res, { ok: false, error: '请先停止合成。' }, 409);
+        const result = backend.restart ? backend.restart() : (backend.stop(), backend.start(), { ok: true });
+        return json(res, { ...result, status: backend.status() });
+      }
       if (p === '/local/design-presets') {
         const file = path.join(backend.getPaths().dataRoot, 'design-presets.json');
         if (req.method === 'GET') return json(res, readDesignPresets(file));
@@ -174,8 +225,15 @@ function start(opts) {
         catalog: backend.CATALOG,
         mirrors: backend.MIRRORS.map(m => m.name),
         active: backend.getPaths().modelPath,
-        modelsDir: backend.getPaths().modelsDir
+        modelsDir: backend.getPaths().modelsDir,
+        device: backend.getRuntimeSettings ? backend.getRuntimeSettings().device : 'auto'
       });
+      if (p === '/local/runtime-settings' && req.method === 'POST') {
+        if (agentApi.isBusy() || foreground || changingModel) return json(res, { ok: false, error: '请先停止合成。' }, 409);
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const result = backend.setRuntimeSettings ? backend.setRuntimeSettings(body) : { ok: false, error: '当前版本不支持此设置' };
+        return json(res, result, result.ok ? 200 : 400);
+      }
       if (p === '/local/model-use' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
         if (agentApi.isBusy() || foreground || changingModel) return json(res, { ok: false, error: '请先停止合成。' }, 409);
@@ -198,9 +256,34 @@ function start(opts) {
       }
       if (p === '/local/voices-dir' && req.method === 'POST') { hooks && hooks.openVoices && hooks.openVoices(); return json(res, { ok: true }); }
       if (p === '/local/logs-dir' && req.method === 'POST') { hooks && hooks.openLogs && hooks.openLogs(); return json(res, { ok: true }); }
+      if (p.startsWith('/local/voices/') && req.method === 'DELETE') {
+        let voiceId;
+        try { voiceId = decodeURIComponent(p.slice('/local/voices/'.length)); }
+        catch (e) { return json(res, { ok: false, error: '无效的音色编号' }, 400); }
+        if (!/^[A-Za-z0-9._-]{1,128}$/.test(voiceId) || voiceId === '.' || voiceId === '..') {
+          return json(res, { ok: false, error: '无效的音色编号' }, 400);
+        }
+        try {
+          await fetch('http://127.0.0.1:' + activeSrvPort() + '/v1/voices/' + encodeURIComponent(voiceId), {
+            method: 'DELETE', signal: AbortSignal.timeout(5000)
+          });
+        } catch (e) { /* Backend may be offline or already removed. */ }
+        const voicesDir = path.resolve(backend.getPaths().voicesDir);
+        const target = path.resolve(voicesDir, voiceId + '.breeze');
+        const rel = path.relative(voicesDir, target);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) {
+          return json(res, { ok: false, error: '无效的音色路径' }, 403);
+        }
+        let removedFile = false;
+        if (fs.existsSync(target)) {
+          fs.unlinkSync(target);
+          removedFile = true;
+        }
+        return json(res, { ok: true, id: voiceId, removedFile });
+      }
       return serveStatic(res, uiDir, p);
     } catch (e) {
-      try { json(res, { error: e.message }, 500); } catch (x) { }
+      try { json(res, { error: e.message }, e.status || 500); } catch (x) { }
     }
   };
 
@@ -213,7 +296,14 @@ function start(opts) {
         if (err.code === 'EADDRINUSE' && attempts < 40) { port++; tryBind(); return; }
         reject(err);
       });
-      s.listen(port, '127.0.0.1', () => { server = s; resolve({ server: s, port }); });
+      s.listen(port, '127.0.0.1', () => {
+        server = s;
+        resolve({
+          server: s,
+          port,
+          isBusy: () => foreground > 0 || changingModel || agentApi.isBusy() || Boolean(backend?.status?.().downloading)
+        });
+      });
     };
     tryBind();
   });

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { timingSafeEqual } = require('node:crypto');
 const { setTimeout: sleep } = require('node:timers/promises');
@@ -35,7 +36,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
   const enabled = typeof token === 'string' && token.length >= 24;
   const tokenBytes = Buffer.from(enabled ? token : '');
   const desktopBytes = Buffer.from(desktopToken || '');
-  const infer = 'http://127.0.0.1:' + srvPort;
+  const inferUrl = () => 'http://127.0.0.1:' + (typeof srvPort === 'function' ? srvPort() : srvPort);
   let jobs;
   let chapter;
   let audio;
@@ -57,7 +58,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         const upstreamSignal = AbortSignal.any([signal, AbortSignal.timeout(600000)]);
         // An aborted HTTP request can leave the engine finishing that turn in the background.
         while (true) {
-          const response = await fetch(infer + '/v1/audio/speech', { method: 'POST', body: form, signal: upstreamSignal });
+          const response = await fetch(inferUrl() + '/v1/audio/speech', { method: 'POST', body: form, signal: upstreamSignal });
           if (response.status !== 409) return response;
           await response.body?.cancel();
           await sleep(500, undefined, { signal: upstreamSignal });
@@ -68,7 +69,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
 
   async function listVoices() {
     try {
-      const upstream = await fetch(infer + '/v1/voices', { signal: AbortSignal.timeout(5000) });
+      const upstream = await fetch(inferUrl() + '/v1/voices', { signal: AbortSignal.timeout(5000) });
       if (!upstream.ok) throw new Error('Voice list unavailable');
       const voices = await upstream.json();
       return voices.filter(voice => voice.saved);
@@ -125,6 +126,20 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
   }
 
   async function sendArtifact(res, id, name, options) {
+    const file = await jobs.artifactFile?.(id, name, options);
+    if (file && name === 'chapter.wav') {
+      res.writeHead(200, {
+        'Content-Type': 'audio/wav',
+        'Content-Disposition': 'attachment; filename="' + name + '"',
+        'Content-Length': file.size,
+        'Cache-Control': 'no-store'
+      });
+      const stream = fs.createReadStream(file.path);
+      res.once('close', () => { if (!res.writableEnded) stream.destroy(); });
+      stream.on('error', () => { if (!res.destroyed) res.destroy(); });
+      stream.pipe(res);
+      return;
+    }
     const bytes = await jobs.artifact(id, name, options);
     res.writeHead(200, {
       'Content-Type': name === 'chapter.wav' ? 'audio/wav' : 'text/plain; charset=utf-8',
@@ -193,13 +208,23 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
           if (!draft) checkAvailable();
           return json(res, jobs.revise(id, body, draft), draft ? 200 : 202);
         }
+        if (!action && method === 'DELETE' && origin === 'desktop') {
+          return json(res, jobs.remove(id));
+        }
         if (origin === 'desktop' && method === 'GET') {
           if (action === 'project' && !filename) return json(res, jobs.project(id));
           if (action === 'preview' && /^(0|[1-9]\d{0,2})$/.test(filename || '')) {
             return await sendArtifact(res, id, 'chapter.wav', { segment: Number(filename) });
           }
           if (action === 'partial' && filename) {
-            return await sendArtifact(res, id, filename, { partial: true, speakers: url.searchParams.get('speakers') === '1' });
+            const rawMax = Number(url.searchParams.get('maxChars') || 0);
+            const maxLineChars = Number.isInteger(rawMax) && rawMax >= 6 && rawMax <= 100 ? rawMax : 0;
+            return await sendArtifact(res, id, filename, {
+              partial: true,
+              speakers: url.searchParams.get('speakers') === '1',
+              polish: url.searchParams.get('polish') === '1',
+              maxLineChars
+            });
           }
         }
         if (action === 'cancel' && method === 'POST' && !filename) return json(res, jobs.cancel(id));

@@ -16,6 +16,7 @@ const DEV = !app.isPackaged;
 let win = null;
 let tray = null;
 let uiPort = 0;
+let uiIsBusy = null;
 let paths = null;
 let quitting = false;
 
@@ -101,9 +102,10 @@ try {
 } catch (e) { }
 
 /* ---------------- 单实例 ---------------- */
-if (!SELFTEST) {
-  const gotLock = app.requestSingleInstanceLock();
-  if (!gotLock) { app.quit(); }
+const gotLock = SELFTEST ? true : app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else if (!SELFTEST) {
   app.on('second-instance', () => showWindow());
 }
 
@@ -142,12 +144,15 @@ function buildMenu() {
       label: '帮助',
       submenu: [
         { label: '接口说明', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('api-open').click()"); } },
-        { label: '版本信息', click: () => dialog.showMessageBox(win, {
-            type: 'info', title: PRODUCT_NAME, message: PRODUCT_NAME + ' ' + backend.VERSION,
-            detail: 'Electron ' + process.versions.electron + ' / Chromium ' + process.versions.chrome +
-              '\n模型：' + backend.MODEL_FILE + '\n后端端口：' + (paths ? paths.srvPort : '?') +
-              '　界面端口：' + uiPort + '\n\n权重仅限研究与非商业用途。'
-          }) }
+        { label: '版本信息', click: () => {
+            const st = backend.status();
+            dialog.showMessageBox(win, {
+              type: 'info', title: PRODUCT_NAME, message: PRODUCT_NAME + ' ' + backend.VERSION,
+              detail: 'Electron ' + process.versions.electron + ' / Chromium ' + process.versions.chrome +
+                '\n模型：' + (st.modelFile || backend.DEFAULT_FILE) + '\n后端端口：' + (paths ? paths.srvPort : '?') +
+                '　界面端口：' + uiPort + '\n\n权重仅限研究与非商业用途。'
+            });
+          } }
       ]
     }
   ]);
@@ -178,10 +183,28 @@ function createWindow(show) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false }
   });
   win.once('ready-to-show', () => { if (show) win.show(); });
+  win.on('close', (e) => {
+    if (!quitting && !SELFTEST && uiIsBusy && uiIsBusy()) {
+      e.preventDefault();
+      const choice = dialog.showMessageBoxSync(win, {
+        type: 'warning',
+        buttons: ['继续运行', '强制退出'],
+        defaultId: 0,
+        cancelId: 0,
+        title: PRODUCT_NAME,
+        message: '当前有配音或下载任务正在进行',
+        detail: '现在退出会中断当前任务（已完成的配音片段与已下载的模型分片会保留）。确定退出吗？'
+      });
+      if (choice === 1) {
+        quitting = true;
+        win.close();
+      }
+    }
+  });
   win.on('closed', () => { win = null; });
   const origin = 'http://127.0.0.1:' + uiPort;
   const webContentsId = win.webContents.id;
-  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [origin + '/api/v1/*'] }, (details, callback) => {
+  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [origin + '/api/v1/*', origin + '/local/*'] }, (details, callback) => {
     if (details.webContentsId === webContentsId && details.initiatorOrigin === origin) {
       callback({ requestHeaders: { ...details.requestHeaders, 'X-VoiceTrack-Desktop': desktopToken } });
     } else callback({});
@@ -197,7 +220,8 @@ function createWindow(show) {
 async function boot() {
   const root = dataRoot();
   fs.mkdirSync(root, { recursive: true });
-  paths = backend.init({ runtime: runtimeDir(), dataRoot: root, srvPort: 18099 });
+  const srvPort = await backend.findFreePortPair(18099);
+  paths = backend.init({ runtime: runtimeDir(), dataRoot: root, srvPort });
   migrateLegacy(root);
   installDefaultVoices();
   backend.log(PRODUCT_NAME + ' ' + backend.VERSION + ' starting, data=' + root + ', runtime=' + paths.runtime);
@@ -211,6 +235,7 @@ async function boot() {
     }
   });
   uiPort = bound.port;
+  uiIsBusy = bound.isBusy;
   backend.log('UI listening on ' + uiPort);
   backend.start();
 }
@@ -221,7 +246,8 @@ async function selftest() {
   const check = (name, ok, extra) => out.push((ok ? 'PASS' : 'FAIL') + ' | ' + name + (extra ? ' | ' + extra : ''));
   try {
     fs.mkdirSync(dataRoot(), { recursive: true });
-    paths = backend.init({ runtime: runtimeDir(), dataRoot: dataRoot(), srvPort: 18099 });
+    const srvPort = await backend.findFreePortPair(18099);
+    paths = backend.init({ runtime: runtimeDir(), dataRoot: dataRoot(), srvPort });
     installDefaultVoices();
     check('路径解析', !!paths.modelPath, paths.modelPath);
     if (OFFLINE_SELFTEST) {
@@ -243,17 +269,21 @@ async function selftest() {
     uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
 
-    const st = await (await fetch('http://127.0.0.1:' + uiPort + '/local/status')).json();
+    const desktopHeaders = { 'X-VoiceTrack-Desktop': desktopToken };
+    const unauthLocal = await fetch('http://127.0.0.1:' + uiPort + '/local/status');
+    check('/local 未携带桌面令牌被拒绝', unauthLocal.status === 403, 'status=' + unauthLocal.status);
+
+    const st = await (await fetch('http://127.0.0.1:' + uiPort + '/local/status', { headers: desktopHeaders })).json();
     check('/local/status 字段完整', ['modelPresent', 'serverReady', 'version', 'serverPort'].every(k => k in st),
       'version=' + st.version + ' model=' + st.modelPresent);
 
-    const md = await (await fetch('http://127.0.0.1:' + uiPort + '/local/models')).json();
+    const md = await (await fetch('http://127.0.0.1:' + uiPort + '/local/models', { headers: desktopHeaders })).json();
     check('模型列表接口', Array.isArray(md.models) && (OFFLINE_SELFTEST ? md.models.length === 0 : md.models.length > 0),
       'models=' + md.models.length + ' active=' + String(md.active || '').split(/[\\/]/).pop());
     check('下载档位目录', Array.isArray(md.catalog) && md.catalog.length === 7, 'catalog=' + (md.catalog || []).length);
     check('下载源列表', Array.isArray(md.mirrors) && md.mirrors.length >= 2, (md.mirrors || []).join('/'));
     const bad = await (await fetch('http://127.0.0.1:' + uiPort + '/local/model-use', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: 'no-such.gguf' })
+      method: 'POST', headers: { ...desktopHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ file: 'no-such.gguf' })
     })).json();
     check('切换不存在文件被拒绝', bad.ok === false, bad.error || '');
 
@@ -452,7 +482,7 @@ async function selftest() {
 
 if (SELFTEST) {
   app.whenReady().then(selftest);
-} else {
+} else if (gotLock) {
   app.whenReady().then(async () => {
     try {
       await boot();
@@ -465,5 +495,10 @@ if (SELFTEST) {
     }
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') { quitting = true; app.quit(); } });
-  app.on('before-quit', () => { if (tray) { tray.destroy(); tray = null; } backend.stop(); });
+  app.on('before-quit', () => {
+    quitting = true;
+    if (tray) { tray.destroy(); tray = null; }
+    if (backend.getPaths() && backend.status().downloading) backend.stopDownload();
+    backend.stop();
+  });
 }
