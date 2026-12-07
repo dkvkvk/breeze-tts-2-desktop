@@ -173,7 +173,11 @@ async function callLlm({ baseURL, apiKey, model, article, style, voices, fetcher
     '4. 已有音色库列表：' + JSON.stringify(voiceSummary)
   ].join('\n');
 
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = {
+    'Content-Type': 'application/json',
+    'HTTP-Referer': 'https://github.com/dkvkvk/breeze-tts-2-desktop',
+    'X-Title': 'VoiceTrack Studio'
+  };
   if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
   const res = await fetcher(sanitizeBaseUrl(baseURL) + '/chat/completions', {
     method: 'POST',
