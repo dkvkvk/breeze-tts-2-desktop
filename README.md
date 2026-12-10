@@ -2,7 +2,7 @@
 <h1 align="center">声轨工坊 · VoiceTrack Studio</h1>
 <p align="center"><strong>轻量模块化 Windows 本地 AI 配音、有声书制作与自动化分镜工作台。</strong></p>
 <p align="center">
-  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 114 MB）</strong></a>
+  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 108 MB）</strong></a>
   · <a href="docs/quickstart.md"><strong>新手教程</strong></a>
   · <a href="docs/plugins.md"><strong>插件中心与开发</strong></a>
   · <a href="docs/guide.md">使用手册</a>

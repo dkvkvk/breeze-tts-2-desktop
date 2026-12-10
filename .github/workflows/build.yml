@@ -123,7 +123,7 @@ jobs:
         run: |
           $exe = Get-ChildItem out-electron/*.exe | Select-Object -First 1
           if (-not $exe) { throw 'installer not produced' }
-          if ($exe.Length -gt 115000000) { throw "Installer is larger than 115 MB ($($exe.Length) bytes)" }
+          if ($exe.Length -gt 115MB) { throw "Installer is larger than 115 MB ($([math]::Round($exe.Length / 1MB, 1)) MB)" }
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
           "$($exe.Name)  $([math]::Round($exe.Length / 1MB, 1)) MB"
           "sha256 $hash"
