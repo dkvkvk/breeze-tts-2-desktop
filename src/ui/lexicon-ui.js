@@ -95,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = '';
-    if (!file || !confirm('用所选词典替换当前所有词条？')) return;
+    if (!file || !await VoiceTrackCore.confirmDialog({ message: '用所选词典替换当前所有词条？', danger: true })) return;
     try {
       if (file.size > 1024 * 1024) throw new Error('JSON 文件不能超过 1 MB。');
       await update('', 'PUT', JSON.parse(await file.text()));

@@ -277,12 +277,13 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
         if (preview.isEmpty()) throw new Error('章节工作台截图为空。');
         fs.writeFileSync(process.env.VOICETRACK_SELFTEST_SCREENSHOT, preview.toPNG());
       }
-      const largeChapter = await w.webContents.executeJavaScript(`(() => {
+      const largeChapter = await w.webContents.executeJavaScript(`(async () => {
         document.querySelector('[data-tab="chapter"]').click();
         const el = name => document.getElementById('chapter-' + name);
-        const confirm = window.confirm;
-        try { window.confirm = () => true; el('new').click(); }
-        finally { window.confirm = confirm; }
+        const pendingNew = el('new').onclick();
+        await Promise.resolve();
+        document.querySelector('.core-dialog button[value=confirm]')?.click();
+        await pendingNew;
         el('mode').value = 'script';
         el('source').value = Array.from({ length: 1000 }, (_, i) =>
           (i % 2 ? '林夏' : '周明') + '：第 ' + i + ' 句，她打开窗户，听见楼下的人在说话。').join('\\n');

@@ -88,7 +88,8 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
   }
 
   async function saveAsVoice(blob, text, desc) {
-    const name = prompt('输入音色名称（仅限中英文、数字或下划线）：', '实验音色_' + String(Date.now()).slice(-4));
+    const name = await (api.core || window.VoiceTrackCore).confirmDialog({ title: '保存音色', input: '音色名称',
+      value: '实验音色_' + String(Date.now()).slice(-4), confirmText: '保存' });
     if (!name || !name.trim()) return;
     const f = new FormData();
     f.append('voice_id', name.trim());

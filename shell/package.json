@@ -54,6 +54,13 @@
       "ui/chapter-document-ui.js",
       "ui/chapter-export-ui.js",
       "ui/chapter-ai-ui.js",
+      "ui/core.js",
+      "ui/chapter-editor-ui.js",
+      "ui/chapter-cast-queue-ui.js",
+      "ui/voices-ui.js",
+      "ui/convert-ui.js",
+      "ui/models-ui.js",
+      "ui/modals-ui.js",
       "assets/**/*"
     ],
     "extraResources": [

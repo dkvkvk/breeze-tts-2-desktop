@@ -285,7 +285,7 @@
       delBtn.className = 'btn btn-sm btn-ghost';
       delBtn.textContent = '删除';
       delBtn.onclick = async () => {
-        if (!confirm('删除成品「' + item.title + '」？（磁盘音频与字幕文件将一并删除）')) return;
+        if (!await VoiceTrackCore.confirmDialog({ message: '删除成品「' + item.title + '」及其音频和字幕？', danger: true })) return;
         try {
           await request(outputRoute(item.id), 'DELETE');
           selected.delete(item.id);

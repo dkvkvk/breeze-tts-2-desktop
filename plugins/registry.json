@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "3.0.1",
+      "version": "3.1.0",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -19,6 +19,36 @@
       },
       "files": [
         {
+          "path": "assets/export.js",
+          "bytes": 1923,
+          "sha256": "591bd135ea6f45a9919b675a93863b144944ec78fe19e368dd8aa43607456659"
+        },
+        {
+          "path": "assets/projects.js",
+          "bytes": 176,
+          "sha256": "6e52813cd338f46cdf3627fc5c2d65076e0426aaf1f438987d8f3cdc62093ce5"
+        },
+        {
+          "path": "assets/provider.js",
+          "bytes": 5685,
+          "sha256": "ac3e07bb5f92a6569e3459f736a5c9092c0b87adf2ae91aa00fb66fb96958523"
+        },
+        {
+          "path": "assets/review.js",
+          "bytes": 1974,
+          "sha256": "fc7b542baebf3f3fbdb5a81c291ba4677105e79a7a87921fc7684dc91f3981c1"
+        },
+        {
+          "path": "assets/shots.js",
+          "bytes": 7040,
+          "sha256": "a63259878b3d78951e060e0b65a4ce890d7af668c0306b4acdc986879cbd40b4"
+        },
+        {
+          "path": "assets/synthesis.js",
+          "bytes": 3905,
+          "sha256": "7bf7692a87a62c1618c3440610e701a62c62f49b3448add66fc2a9e5f21fb1c5"
+        },
+        {
           "path": "critic.js",
           "bytes": 5846,
           "sha256": "30ef6872af99654fe805822fb5ee85d8899c98005ea8cae826c43eb45f63e5aa"
@@ -27,6 +57,11 @@
           "path": "extractor.js",
           "bytes": 7959,
           "sha256": "10870713eed21eca8e30025bcb8430a5f8a746a6b4404978c42b0fb35345c450"
+        },
+        {
+          "path": "llm.js",
+          "bytes": 18474,
+          "sha256": "874d5eecc39a7cffbbe7e11fd55bb2931d77256d5f61b95bbf2dcdd04cc1a561"
         },
         {
           "path": "panel.css",
@@ -40,13 +75,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 47366,
-          "sha256": "92e68da5364c06bf8aa067cd1f8909ad1f40a3a24edf600418f6fd32bf71ee7a"
+          "bytes": 28505,
+          "sha256": "2eec4cbd35f2c21d1cc6dcc7391b346e5fac1c2b8df07d16d53b2209b65eec03"
         },
         {
           "path": "plugin.json",
           "bytes": 572,
-          "sha256": "b6cb88a1d67a82f47d37fdebb5d13f6528cb5ad9e33e43d2cf8b42a825872405"
+          "sha256": "b33287b4b3673982845938660f7b43f9685c81c76d223ef590a41765e505537f"
         },
         {
           "path": "projects.js",
@@ -55,8 +90,8 @@
         },
         {
           "path": "server.js",
-          "bytes": 29530,
-          "sha256": "e8a48ff946ac45e76d0ae90b3b8b8afb712b1c8fe59af9112c86cc148b44781e"
+          "bytes": 11377,
+          "sha256": "42cfbd6551242ad1f3df5da239c87454c722290e679228672750a3bfbebfc0c2"
         }
       ]
     },
@@ -143,7 +178,7 @@
     {
       "id": "voice-director-pro",
       "name": "声音实验室",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "核心增强",
       "author": "VoiceTrack Studio",
       "tabTitle": "声音实验室",
@@ -167,13 +202,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 7367,
-          "sha256": "7ea767c14ca845c438c9c50941b54d861b44c209e6fe402117ea528762c3b408"
+          "bytes": 7435,
+          "sha256": "9c58ef1eb4e203c79d8eaae1fe152f34a24a204e7efb75eab4ce5b6b714e6b3a"
         },
         {
           "path": "plugin.json",
           "bytes": 549,
-          "sha256": "f7a388291406cf84c542d0e12a343fc99e08378c59fee150e4c16d71fbc9e4fa"
+          "sha256": "5b2666052b603bc4acafdaf607b6043650ba47ed3129b513d331f742b49c8d4a"
         }
       ]
     }

@@ -63,6 +63,8 @@
   function pluginApiFor(plugin) {
     return {
       id: plugin.id,
+      version: plugin.version,
+      core: VoiceTrackCore,
       apiBase: '/plugins/' + plugin.id + '/api',
       speechUrl: '/api/speech',
       toast: toast,
@@ -305,7 +307,7 @@
         rmBtn.className = 'btn btn-sm btn-ghost';
         rmBtn.textContent = '卸载';
         rmBtn.onclick = async () => {
-          if (!confirm('卸载插件「' + local.name + '」？')) return;
+          if (!await VoiceTrackCore.confirmDialog({ message: '卸载插件「' + local.name + '」？', danger: true })) return;
           rmBtn.disabled = true;
           try {
             await flush(local.id);
