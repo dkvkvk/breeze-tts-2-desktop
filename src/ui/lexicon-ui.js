@@ -88,8 +88,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  $('lexicon-open').onclick = () => { dialog.showModal(); update(); };
-  $('lexicon-close').onclick = () => dialog.close();
+  $('lexicon-open').onclick = () => { VoiceTrackCore.modal.open(dialog); update(); };
+  $('lexicon-close').onclick = () => VoiceTrackCore.modal.close(dialog);
   $('lexicon-new').onclick = () => edit();
   $('lexicon-templates').onclick = () => update('/templates', 'POST', {});
   $('lexicon-import').onclick = () => fileInput.click();

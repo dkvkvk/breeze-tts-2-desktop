@@ -103,7 +103,7 @@
     $('out-edit-title').value = item.title;
     $('out-edit-tags').value = item.tags.join('，');
     $('out-edit-status').textContent = '';
-    $('out-edit').showModal();
+    VoiceTrackCore.modal.open($('out-edit'));
   }
 
   function syncSelection() {
@@ -351,14 +351,14 @@
     for (const event of ['play', 'pause', 'ended']) audio.addEventListener(event, syncPlayback);
     $('out-favorites').onchange = render;
     $('out-zip').onclick = downloadSelection;
-    $('out-edit-cancel').onclick = () => $('out-edit').close();
+    $('out-edit-cancel').onclick = () => VoiceTrackCore.modal.close($('out-edit'));
     $('out-edit-form').onsubmit = async event => {
       event.preventDefault();
       const submit = event.submitter;
       if (submit) submit.disabled = true;
       try {
         await update(editingItem, { title: $('out-edit-title').value, tags: $('out-edit-tags').value.split(/[,，\n]/) });
-        $('out-edit').close();
+        VoiceTrackCore.modal.close($('out-edit'));
       } catch (error) {
         $('out-edit-status').textContent = error.message;
       } finally {

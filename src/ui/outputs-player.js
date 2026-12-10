@@ -60,7 +60,8 @@
       context.clearRect(0, 0, width, height);
       const center = height / 2;
       const step = width / Math.max(1, peaks.length);
-      const colors = ['#32689a', '#748392'];
+      const theme = getComputedStyle(canvas);
+      const colors = [theme.getPropertyValue('--wave-active').trim(), theme.getPropertyValue('--wave-inactive').trim()];
       for (let layer = 0; layer < 2; layer++) {
         context.beginPath();
         context.strokeStyle = colors[layer];
@@ -198,6 +199,7 @@
     audio.addEventListener('timeupdate', sync);
     audio.addEventListener('loadedmetadata', sync);
     new ResizeObserver(draw).observe(canvas);
+    VoiceTrackCore.bus.on('theme:changed', draw);
     document.addEventListener('keydown', event => {
       if (box.hidden || box.closest('[data-panel]').hidden || document.querySelector('dialog[open]') ||
           event.altKey || event.ctrlKey || event.metaKey || event.target.closest('input,textarea,select,button,a,audio,[contenteditable]')) return;

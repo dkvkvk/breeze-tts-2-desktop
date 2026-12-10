@@ -227,10 +227,15 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
     }, 1000);
   }
 
+  function stopModelPoll() {
+    clearInterval(mdTimer);
+    mdTimer = null;
+  }
+
   function bindModel() {
     $('model-open').onclick = function () {
       if (getSpeech().busy()) { toast('请先停止合成再切换模型。'); return; }
-      $('model-modal').hidden = false;
+      VoiceTrackCore.modal.open($('model-modal'), stopModelPoll);
       mdRefresh().then(function () {
         fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
           if ((s.download || {}).running) mdPoll();
@@ -238,7 +243,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
       });
     };
     $('model-close').onclick = function () {
-      $('model-modal').hidden = true;
+      VoiceTrackCore.modal.close($('model-modal'));
       if (mdTimer) { clearInterval(mdTimer); mdTimer = null; }
     };
     $('model-dl-stop').onclick = function () {
@@ -261,10 +266,6 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
         }).finally(function () { devSel.disabled = false; });
       };
     }
-    $('model-modal').onclick = function (e) { if (e.target === $('model-modal')) $('model-close').click(); };
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !$('model-modal').hidden) $('model-close').click();
-    });
   }
 
   return { bindModel, renderBootActions, downloadFlow };

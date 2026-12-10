@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>声轨工坊</title>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -47,6 +48,7 @@
       </section>
     </nav>
     <div class="side-foot">
+      <label class="theme-control">主题 <select id="theme-choice" aria-label="主题"><option value="system">跟随系统</option><option value="paper">浅色纸感</option><option value="dark">深色工作室</option></select></label>
       <div class="status" id="status"><i class="dot"></i><span id="statusText">连接中</span></div>
       <div class="side-meta" id="sideMeta"></div>
       <div class="side-update" id="side-update">
@@ -565,7 +567,7 @@
   </main>
 </div>
 
-<div id="api-modal" class="modal" hidden>
+<dialog id="api-modal" class="modal" aria-label="接口说明" hidden>
   <div class="modal-box">
     <div class="modal-head">
       <span class="modal-title">接口说明</span>
@@ -600,9 +602,9 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
-<div id="model-modal" class="modal" hidden>
+<dialog id="model-modal" class="modal" aria-label="模型管理" hidden>
   <div class="modal-box">
     <div class="modal-head">
       <span class="modal-title">模型</span>
@@ -642,9 +644,9 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
-<div id="help-modal" class="modal" hidden>
+<dialog id="help-modal" class="modal" aria-label="帮助" hidden>
   <div class="modal-box help-box">
     <div class="modal-head">
       <span class="modal-title">交互引导与帮助</span>
@@ -682,9 +684,9 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
-<div id="update-modal" class="modal" hidden>
+<dialog id="update-modal" class="modal" aria-label="软件更新" hidden>
   <div class="modal-box">
     <div class="modal-head">
       <span class="modal-title" id="upd-title">发现新版本</span>
@@ -706,9 +708,9 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
-<div id="plugin-modal" class="modal" hidden>
+<dialog id="plugin-modal" class="modal" aria-label="插件中心" hidden>
   <div class="modal-box help-box">
     <div class="modal-head">
       <span class="modal-title">插件中心</span>
@@ -734,7 +736,7 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
 <div id="tour-layer" class="tour-layer" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
   <div id="tour-ring" class="tour-ring"></div>
@@ -760,7 +762,7 @@
   </div>
 </div>
 
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" aria-live="polite" hidden></div>
 <dialog id="out-edit" class="panel" aria-label="编辑成品标题与标签">
   <form id="out-edit-form">
     <label>标题 <input id="out-edit-title" maxlength="80" required></label>

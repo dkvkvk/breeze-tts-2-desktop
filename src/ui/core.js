@@ -112,6 +112,35 @@ const VoiceTrackCore = (() => {
     }
   };
 
+  const initializedDialogs = new WeakSet();
+  const modal = {
+    open(dialog, onClose) {
+      if (dialog.open) return;
+      const previous = document.activeElement;
+      if (!initializedDialogs.has(dialog)) {
+        initializedDialogs.add(dialog);
+        dialog.addEventListener('click', event => {
+          if (event.target !== dialog) return;
+          const bounds = dialog.getBoundingClientRect();
+          if (event.clientX < bounds.left || event.clientX > bounds.right ||
+              event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+        });
+      }
+      dialog.addEventListener('close', () => {
+        dialog.hidden = true;
+        onClose?.();
+        if (previous?.isConnected) previous.focus();
+      }, { once: true });
+      dialog.hidden = false;
+      dialog.showModal();
+    },
+    close(dialog) {
+      if (!dialog?.open) return;
+      dialog.hidden = true;
+      dialog.close();
+    }
+  };
+
   function debounce(callback, delay = 150) {
     let timer;
     return (...args) => {
@@ -120,7 +149,7 @@ const VoiceTrackCore = (() => {
     };
   }
 
-  return { api, bus, el, esc, toast, confirmDialog, blobRegistry, debounce };
+  return { api, bus, el, esc, toast, confirmDialog, blobRegistry, debounce, modal };
 })();
 if (typeof window !== 'undefined') window.VoiceTrackCore = VoiceTrackCore;
 if (typeof module === 'object' && module.exports) module.exports = VoiceTrackCore;

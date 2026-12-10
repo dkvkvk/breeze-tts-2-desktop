@@ -54,10 +54,8 @@ function createModalsUI({ $, toast, switchTab }) {
     var base = apiBase();
     $('api-base').textContent = base;
     $('api-snippet').textContent = apiSnippet(base);
-    $('api-open').onclick = function () { modal.hidden = false; };
-    $('api-close').onclick = function () { modal.hidden = true; };
-    modal.onclick = function (e) { if (e.target === modal) modal.hidden = true; };
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modal.hidden = true; });
+    $('api-open').onclick = function () { VoiceTrackCore.modal.open(modal); };
+    $('api-close').onclick = function () { VoiceTrackCore.modal.close(modal); };
     $('api-copy-base').onclick = function () {
       copyText(base).then(function () { toast('已复制接口地址'); });
     };
@@ -104,7 +102,7 @@ function createModalsUI({ $, toast, switchTab }) {
 
   function loadDemoChapter() {
     dismissOnboard();
-    $('help-modal').hidden = true;
+    VoiceTrackCore.modal.close($('help-modal'));
     switchTab('chapter');
     var parseBtn = $('chapter-parse');
     if (!fillDemoChapterSource() || !parseBtn) return;
@@ -189,7 +187,7 @@ function createModalsUI({ $, toast, switchTab }) {
     } else {
       notesWrap.hidden = true;
     }
-    $('update-modal').hidden = false;
+    VoiceTrackCore.modal.open($('update-modal'));
   }
 
   function runUpdateCheck(manual) {
@@ -242,7 +240,7 @@ function createModalsUI({ $, toast, switchTab }) {
     }
 
     $('help-open').onclick = function () {
-      modal.hidden = false;
+      VoiceTrackCore.modal.open(modal);
       if (latestUpdateInfo && latestUpdateInfo.currentVersion) {
         $('help-version').textContent = '当前版本：v' + latestUpdateInfo.currentVersion;
       } else {
@@ -251,8 +249,7 @@ function createModalsUI({ $, toast, switchTab }) {
         }).catch(function () {});
       }
     };
-    $('help-close').onclick = function () { modal.hidden = true; };
-    modal.onclick = function (e) { if (e.target === modal) modal.hidden = true; };
+    $('help-close').onclick = function () { VoiceTrackCore.modal.close(modal); };
 
     $('help-tour-quick').onclick = startQuickTour;
     $('help-tour-chapter').onclick = startChapterTour;
@@ -273,11 +270,10 @@ function createModalsUI({ $, toast, switchTab }) {
     $('help-update-open').onclick = function () { openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl); };
 
     if (updModal) {
-      $('upd-close').onclick = function () { updModal.hidden = true; };
-      updModal.onclick = function (e) { if (e.target === updModal) updModal.hidden = true; };
+      $('upd-close').onclick = function () { VoiceTrackCore.modal.close(updModal); };
       $('upd-download').onclick = function () {
         openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl);
-        updModal.hidden = true;
+        VoiceTrackCore.modal.close(updModal);
       };
       $('upd-skip').onclick = function () {
         if (latestUpdateInfo && latestUpdateInfo.latestVersion) {
@@ -286,7 +282,7 @@ function createModalsUI({ $, toast, switchTab }) {
           if (btn) { btn.textContent = '检查更新'; btn.classList.remove('has-update'); }
           $('update-hint').textContent = '已忽略 v' + latestUpdateInfo.latestVersion;
         }
-        updModal.hidden = true;
+        VoiceTrackCore.modal.close(updModal);
       };
     }
 
@@ -295,9 +291,6 @@ function createModalsUI({ $, toast, switchTab }) {
       if (e.key === 'F1') {
         e.preventDefault();
         $('help-open').click();
-      } else if (e.key === 'Escape') {
-        if (!modal.hidden) modal.hidden = true;
-        if (updModal && !updModal.hidden) updModal.hidden = true;
       }
     });
   }

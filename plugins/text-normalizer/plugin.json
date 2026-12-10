@@ -1,7 +1,7 @@
 {
   "id": "text-normalizer",
   "name": "中英文读音规范化",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "文本预处理",
   "author": "VoiceTrack Studio",
   "tabTitle": "读音规范化",

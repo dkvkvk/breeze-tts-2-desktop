@@ -13,7 +13,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: var(--surface, #fff);
+  background: var(--surface, var(--surface));
 }
 .els-player-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .els-player-top audio { flex: 1; min-width: 240px; height: 36px; }
@@ -32,8 +32,8 @@
   transition: background .12s;
 }
 .els-line:hover { background: rgba(0, 0, 0, .03); }
-.els-line.is-active { border-color: #111; background: rgba(0, 0, 0, .06); }
+.els-line.is-active { border-color: var(--accent); background: rgba(0, 0, 0, .06); }
 .els-time { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
 .els-spk { font-weight: 600; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.els-text.is-masked { color: transparent; background: #e8e8e8; border-radius: 4px; user-select: none; }
+.els-text.is-masked { color: transparent; background: var(--line); border-radius: 4px; user-select: none; }
 .els-text.is-masked.is-revealed { color: inherit; background: transparent; user-select: text; }

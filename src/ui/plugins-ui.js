@@ -279,7 +279,7 @@
           openBtn.type = 'button';
           openBtn.className = 'btn btn-sm';
           openBtn.textContent = '打开';
-          openBtn.onclick = () => { $('plugin-modal').hidden = true; switchTab('plugin:' + local.id); };
+          openBtn.onclick = () => { VoiceTrackCore.modal.close($('plugin-modal')); switchTab('plugin:' + local.id); };
           actions.appendChild(openBtn);
         }
         const toggleBtn = document.createElement('button');
@@ -430,11 +430,10 @@
     const modal = $('plugin-modal');
     if (!modal) return;
     $('plugins-open').onclick = () => {
-      modal.hidden = false;
+      VoiceTrackCore.modal.open(modal);
       refreshPlugins(false).catch(() => {});
     };
-    $('pl-close').onclick = () => { modal.hidden = true; };
-    modal.onclick = (e) => { if (e.target === modal) modal.hidden = true; };
+    $('pl-close').onclick = () => { VoiceTrackCore.modal.close(modal); };
     $('pl-refresh').onclick = () => {
       $('pl-source').textContent = '正在刷新 GitHub 插件索引…';
       refreshPlugins(true).then(() => toast('插件目录已刷新')).catch(e => toast(e.message));
@@ -480,9 +479,6 @@
       await refreshPlugins(false);
       toast('已开启全部内置工作台模块。');
     };
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !modal.hidden) modal.hidden = true;
-    });
   }
 
   global.VoiceTrackPlugins = { register, bootPlugins, bindPluginCenter, refreshPlugins, flush };
