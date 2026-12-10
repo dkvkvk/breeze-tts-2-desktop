@@ -5,12 +5,12 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "2.1.0",
+      "version": "3.0.0",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
-      "tabDesc": "导入任意文档，AI 自动分镜编排语气，一键全自动配音成片。",
-      "description": "Agent 流水线工作台：支持导入 TXT/MD/DOCX/EPUB/SRT/HTML/JSON 等文档，长文自动分段连贯分镜，紧凑折叠精调、断点续跑自动重试与一键成片导出。",
+      "tabDesc": "自动分镜与质检、断点续录、多 Take 试听和锁定。",
+      "description": "导入正文生成分镜，自动保存原文、剧组和录音。预览质检修复与撤销，在镜内盲听三版 Take，锁定最佳版本导出成片。",
       "entry": {
         "html": "panel.html",
         "js": "panel.js",
@@ -19,34 +19,44 @@
       },
       "files": [
         {
+          "path": "critic.js",
+          "bytes": 5846,
+          "sha256": "30ef6872af99654fe805822fb5ee85d8899c98005ea8cae826c43eb45f63e5aa"
+        },
+        {
           "path": "extractor.js",
           "bytes": 7959,
           "sha256": "10870713eed21eca8e30025bcb8430a5f8a746a6b4404978c42b0fb35345c450"
         },
         {
           "path": "panel.css",
-          "bytes": 11166,
-          "sha256": "b926d34e2a4ed3bf145dcf93e9efd75b697e3da7e1c338d7995aa3ccb598d338"
+          "bytes": 11500,
+          "sha256": "13b3d6989300da63e606edf573cd7bab6afc3d0f4711b073dbc8b8d40f00fb32"
         },
         {
           "path": "panel.html",
-          "bytes": 8910,
-          "sha256": "2beaac0f290ca7833d2f2b8826d8dc2b41be1b2b7c0868df7424608f2c39b446"
+          "bytes": 10150,
+          "sha256": "b92e3eb459746d8d31cf6509c8d8aaea6ace64adcd3d76accea48716028f5adc"
         },
         {
           "path": "panel.js",
-          "bytes": 33380,
-          "sha256": "38b39f0b13af96246a5b0d0a843395ee7c9aee585ab90ebd71fd43e0912b2166"
+          "bytes": 47366,
+          "sha256": "92e68da5364c06bf8aa067cd1f8909ad1f40a3a24edf600418f6fd32bf71ee7a"
         },
         {
           "path": "plugin.json",
-          "bytes": 614,
-          "sha256": "fe112779100f91a5507eeafd0482e6f3b756d709af0fee0351ac33535f8a251d"
+          "bytes": 572,
+          "sha256": "3e21d1122b9ae09c60bb0a7477a835d37c88dd67b88e6b8f8eb1e1bbdb25f81b"
+        },
+        {
+          "path": "projects.js",
+          "bytes": 9001,
+          "sha256": "d15f93bb258c0c4d0fe97733d3b006995634e8bc81707b9dd34c25e13000e9c7"
         },
         {
           "path": "server.js",
-          "bytes": 23785,
-          "sha256": "fd43c3123978459be6f6138fe0b443b85ad513e02fd6ad8745ade8694cfc79ec"
+          "bytes": 28825,
+          "sha256": "b99ab27a47d7ce5e8b491f98c468ce0b9eccc3571088e4702b48ab5e2a7b632f"
         }
       ]
     },

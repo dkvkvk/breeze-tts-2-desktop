@@ -1,12 +1,12 @@
 {
   "id": "ai-director",
   "name": "AI 导演（Agent 自动分镜工作台）",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "category": "AI 自动化",
   "author": "VoiceTrack Studio",
   "tabTitle": "AI 导演",
-  "tabDesc": "导入任意文档，AI 自动分镜编排语气，一键全自动配音成片。",
-  "description": "Agent 流水线工作台：支持导入 TXT/MD/DOCX/EPUB/SRT/HTML/JSON 等文档，长文自动分段连贯分镜，紧凑折叠精调、断点续跑自动重试与一键成片导出。",
+  "tabDesc": "自动分镜与质检、断点续录、多 Take 试听和锁定。",
+  "description": "导入正文生成分镜，自动保存原文、剧组和录音。预览质检修复与撤销，在镜内盲听三版 Take，锁定最佳版本导出成片。",
   "entry": {
     "html": "panel.html",
     "js": "panel.js",

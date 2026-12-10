@@ -115,6 +115,7 @@
   function unmountPlugin(id) {
     const entry = mountedPlugins.get(id);
     if (!entry) return;
+    entry.lifecycle?.dispose?.();
     const tabKey = 'plugin:' + id;
     if (entry.navBtn.classList.contains('is-on')) switchTab('design');
     entry.navBtn.remove();
@@ -178,10 +179,20 @@
       }
       const initFn = registeredInits.get(plugin.id);
       if (typeof initFn === 'function') {
-        try { await initFn(panel, pluginApiFor(plugin)); }
+        try {
+          const lifecycle = await initFn(panel, pluginApiFor(plugin));
+          const entry = mountedPlugins.get(plugin.id);
+          if (entry) entry.lifecycle = lifecycle;
+          else lifecycle?.dispose?.();
+        }
         catch (e) { toast('插件「' + plugin.name + '」初始化失败：' + e.message); }
       }
     }
+  }
+
+  function flush(id) {
+    if (id) return mountedPlugins.get(id)?.lifecycle?.flush?.();
+    return Promise.all([...mountedPlugins.values()].map(entry => entry.lifecycle?.flush?.()));
   }
 
   async function syncMounted(installed) {
@@ -247,6 +258,7 @@
             upBtn.disabled = true;
             upBtn.textContent = '升级中…';
             try {
+              await flush(item.id);
               const res = await fetch('/local/plugins/install', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: item.id })
@@ -275,6 +287,7 @@
         toggleBtn.onclick = async () => {
           toggleBtn.disabled = true;
           try {
+            await flush(local.id);
             const res = await fetch('/local/plugins/toggle', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ kind: 'plugin', id: local.id, enabled: !local.enabled })
@@ -295,6 +308,7 @@
           if (!confirm('卸载插件「' + local.name + '」？')) return;
           rmBtn.disabled = true;
           try {
+            await flush(local.id);
             const res = await fetch('/local/plugins/' + encodeURIComponent(local.id), { method: 'DELETE' });
             const body = await res.json();
             if (!res.ok) throw new Error(body.error || '卸载失败');
@@ -432,6 +446,7 @@
       let okCount = 0;
       try {
         for (const item of updatable) {
+          await flush(item.local.id);
           const res = await fetch('/local/plugins/install', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: item.local.id })
@@ -468,5 +483,5 @@
     });
   }
 
-  global.VoiceTrackPlugins = { register, bootPlugins, bindPluginCenter, refreshPlugins };
+  global.VoiceTrackPlugins = { register, bootPlugins, bindPluginCenter, refreshPlugins, flush };
 })(window);

@@ -29,6 +29,11 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   const resultEl = q('#aid-result');
   const playerEl = q('#aid-player');
   const master = api.master?.bind(q('#aid-master'));
+  const projectSelect = q('#aid-projects');
+  const projectTitle = q('#aid-project-title');
+  const projectStatus = q('#aid-project-status');
+  const reviewBox = q('#aid-review');
+  const undoReview = q('#aid-review-undo');
 
   const SAMPLE_ARTICLE = [
     '暴雨后的旧书店安静得只剩挂钟滴答作响。柜台后，老板林默缓缓合上一本泛黄的笔记本。',
@@ -48,7 +53,200 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   let abortCtrl = null;
   let previewAudio = null;
   let playingIdx = -1;
+  let previewObjectUrl = '';
   const sessionLockedVoices = new Map();
+  let project = null;
+  let previousReview = null;
+  let proposal = null;
+  let takes = {};
+  let saveTimer;
+  let pendingEdit = false;
+  let saving = Promise.resolve();
+  let busy = false;
+  let dead = false;
+
+  function freshIds(board) {
+    return { ...board, shots: board.shots.map(shot => ({ ...shot, id: crypto.randomUUID() })) };
+  }
+
+  async function projectRequest(route, method = 'GET', value, signal) {
+    const response = await fetch(api.apiBase + route, {
+      method, signal, headers: value === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: value === undefined ? undefined : JSON.stringify(value)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '工程操作失败。');
+    return result;
+  }
+
+  function projectRoute() { return '/projects/' + project.id; }
+  function shotRoute(shot) { return projectRoute() + '/shots/' + shot.id; }
+  function snapshot() {
+    return { title: projectTitle.value, article: articleEl.value, style: styleEl.value,
+      autoLock: autoLockEl.checked, board: storyboard, previous: previousReview };
+  }
+
+  function flush() {
+    clearTimeout(saveTimer);
+    saving = saving.catch(() => {}).then(async () => {
+      while (pendingEdit && !dead) {
+        pendingEdit = false;
+        projectStatus.textContent = '保存中…';
+        try {
+          const body = snapshot();
+          if (project) {
+            const updated = await projectRequest(projectRoute(), 'PUT', { ...body, revision: project.revision });
+            project.revision = updated.revision;
+            const option = Array.from(projectSelect.options).find(item => item.value === project.id);
+            if (option) option.textContent = updated.title;
+          } else {
+            const created = await projectRequest('/projects', 'POST', body);
+            project = { id: created.id, revision: created.revision };
+            projectSelect.add(new Option(created.title, created.id), 0);
+            projectSelect.value = created.id;
+            q('#aid-project-delete').disabled = busy;
+          }
+          projectStatus.textContent = '已保存';
+        } catch (error) {
+          pendingEdit = true;
+          projectStatus.textContent = '保存失败：' + error.message;
+          throw error;
+        }
+      }
+    });
+    return saving;
+  }
+
+  function changed() {
+    pendingEdit = true;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flush().catch(() => {}), 220);
+  }
+
+  function activeTake(shotId) {
+    const group = takes[shotId];
+    return group?.takes.find(take => take.id === group.locked) || group?.takes[0];
+  }
+
+  function usable(index) {
+    const info = shotClips[index];
+    const shot = storyboard?.shots[index];
+    const take = info?.take;
+    return info?.clip && shot && info.shotId === shot.id && take?.text === shot.text && take.speaker === shot.speaker &&
+      take.voiceId === (storyboard.cast.find(role => role.name === shot.speaker)?.voiceId || '');
+  }
+
+  async function takeBlob(shot, takeId, signal) {
+    const response = await fetch(api.apiBase + shotRoute(shot) + '/takes/' + takeId, { signal });
+    if (!response.ok) throw new Error('找不到保存的单镜 WAV。');
+    return response.blob();
+  }
+
+  async function activateTake(index, shot, take, knownBlob) {
+    const blob = knownBlob || await takeBlob(shot, take.id);
+    const pcm = new Uint8Array(await blob.arrayBuffer(), 44);
+    if (storyboard?.shots[index]?.id !== shot.id) return;
+    if (shotClips[index]?.blobUrl) URL.revokeObjectURL(shotClips[index].blobUrl);
+    const clip = { chunks: [pcm], samples: pcm.byteLength / 2 };
+    shotClips[index] = { shotId: shot.id, take, clip, blob, blobUrl: URL.createObjectURL(blob), durSec: take.duration, error: '' };
+    if (usable(index) && autoLockEl.checked && !take.voiceId && take.duration >= 1.5 && !sessionLockedVoices.has(take.speaker)) {
+      sessionLockedVoices.set(take.speaker, { blob, text: take.spokenText || take.text });
+    }
+  }
+
+  function clearFinal() {
+    resultEl.hidden = true;
+    playerEl.pause();
+    playerEl.removeAttribute('src');
+    playerEl.load();
+    if (finalUrl) URL.revokeObjectURL(finalUrl);
+    finalUrl = finalWav = null;
+    finalSrt = '';
+    finalTracks = [];
+    finalSamples = 0;
+  }
+
+  async function loadBoard(board) {
+    clearShotUrls();
+    clearFinal();
+    storyboard = board;
+    undoReview.hidden = !previousReview;
+    boardEl.hidden = !storyboard;
+    emptyEl.hidden = Boolean(storyboard);
+    if (!storyboard) return;
+    const load = async worker => {
+      for (let index = worker; index < board.shots.length && !dead; index += 4) {
+        const shot = board.shots[index];
+        const take = activeTake(shot.id);
+        if (take) await activateTake(index, shot, take).catch(error => {
+          shotClips[index] = { error: error.message };
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, (_, worker) => load(worker)));
+    sessionLockedVoices.clear();
+    if (autoLockEl.checked) {
+      for (const [index, clip] of shotClips.entries()) {
+        if (usable(index) && !clip.take.voiceId && clip.durSec >= 1.5 && !sessionLockedVoices.has(clip.take.speaker)) {
+          sessionLockedVoices.set(clip.take.speaker, { blob: clip.blob, text: clip.take.spokenText || clip.take.text });
+        }
+      }
+    }
+    if (!dead) { renderBoard(); rebuildFinalMix(); }
+  }
+
+  async function showProject(record) {
+    project = record ? { id: record.id, revision: record.revision } : null;
+    projectTitle.value = record?.title || '';
+    articleEl.value = record?.article ?? SAMPLE_ARTICLE;
+    styleEl.value = record?.style || 'audiobook';
+    autoLockEl.checked = record?.autoLock !== false;
+    previousReview = record?.previous || null;
+    takes = record?.media || {};
+    pendingEdit = false;
+    reviewBox.hidden = true;
+    proposal = null;
+    projectSelect.value = record?.id || '';
+    projectStatus.textContent = record ? '已保存' : '';
+    updateCharCount();
+    setStage(record?.board ? 'plan' : 'input', '');
+    await loadBoard(record?.board || null);
+  }
+
+  async function history(selected) {
+    const { projects } = await projectRequest('/projects');
+    projectSelect.replaceChildren(new Option('选择工程', ''), ...projects.map(item => new Option(item.title, item.id)));
+    const id = selected || projects[0]?.id;
+    await showProject(id ? await projectRequest('/projects/' + id) : null);
+  }
+
+  function projectAction(action) {
+    return async () => {
+      if (busy || abortCtrl) return;
+      const selected = projectSelect.value;
+      setBusy(true);
+      try { await flush(); await action(selected); }
+      catch (error) { api.toast(error.message); projectSelect.value = project?.id || ''; }
+      finally { setBusy(false); }
+    };
+  }
+
+  projectSelect.onchange = projectAction(async id => {
+    if (id) await showProject(await projectRequest('/projects/' + id));
+    else projectSelect.value = project?.id || '';
+  });
+  q('#aid-project-new').onclick = projectAction(async () => {
+    const record = await projectRequest('/projects', 'POST', { title: '新工程', article: '', board: null });
+    await history(record.id);
+  });
+  q('#aid-project-delete').onclick = projectAction(async () => {
+    if (project && confirm('删除当前工程及其镜头录音？')) {
+      await projectRequest(projectRoute(), 'DELETE');
+      await history();
+    }
+  });
+  projectTitle.oninput = changed;
+  styleEl.onchange = autoLockEl.onchange = changed;
 
   function setStatus(text, isErr) {
     statusEl.textContent = text || '';
@@ -72,16 +270,23 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     charCountEl.textContent = n + ' 字' + (n > 1600 ? '（自动分块）' : '');
   }
 
-  function setBusy(busy) {
-    for (const id of ['#aid-auto-all', '#aid-plan-llm', '#aid-plan-local', '#aid-synth-all', '#aid-synth-resume']) {
+  function setBusy(state) {
+    busy = state;
+    for (const id of ['#aid-auto-all', '#aid-plan-llm', '#aid-plan-local', '#aid-synth-all', '#aid-synth-resume', '#aid-critic',
+      '#aid-import-btn', '#aid-load-sample', '#aid-project-new', '#aid-review-apply', '#aid-review-undo']) {
       const el = q(id);
       if (el) el.disabled = busy;
     }
-    stopBtn.disabled = !busy;
+    q('#aid-project-delete').disabled = busy || !project;
+    projectSelect.disabled = projectTitle.disabled = articleEl.disabled = styleEl.disabled = autoLockEl.disabled = busy;
+    boardEl.inert = busy;
+    stopBtn.disabled = !abortCtrl;
   }
 
   function stopPreview() {
     if (previewAudio) { try { previewAudio.pause(); } catch {} previewAudio = null; }
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = '';
     playingIdx = -1;
   }
 
@@ -236,7 +441,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   }
 
   async function importFile(file) {
-    if (!file) return;
+    if (!file || busy || abortCtrl) return;
     if (file.size > 10 * 1024 * 1024) { api.toast('单个文档请小于 10 MB'); return; }
     setStatus('正在解析文档：' + file.name + '…', false);
     try {
@@ -252,8 +457,10 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       updateCharCount();
       if (data.storyboard && Array.isArray(data.storyboard.shots)) {
         clearShotUrls();
-        storyboard = data.storyboard;
-        resultEl.hidden = true;
+        storyboard = freshIds(data.storyboard);
+        previousReview = null;
+        undoReview.hidden = true;
+        clearFinal();
         renderBoard();
         setStage('plan', '已导入分镜 JSON');
         setStatus('已直接还原分镜项目（' + storyboard.shots.length + ' 镜）', false);
@@ -261,6 +468,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         setStage('input', data.format + ' · ' + articleEl.value.length + ' 字');
         setStatus('已导入 ' + data.format + '：' + file.name + '（' + articleEl.value.length + ' 字）', false);
       }
+      changed();
+      await flush();
       api.toast('已导入 ' + file.name);
     } catch (e) { setStatus(e.message, true); api.toast(e.message); }
   }
@@ -276,8 +485,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     if (file) importFile(file);
   };
 
-  articleEl.oninput = updateCharCount;
-  q('#aid-load-sample').onclick = () => { articleEl.value = SAMPLE_ARTICLE; updateCharCount(); };
+  articleEl.oninput = () => { updateCharCount(); changed(); };
+  q('#aid-load-sample').onclick = () => { articleEl.value = SAMPLE_ARTICLE; updateCharCount(); changed(); };
   stopBtn.onclick = () => { if (abortCtrl) abortCtrl.abort(); };
 
   // ---------- 3. 紧凑剧组条 & 可展开分镜列表 ----------
@@ -310,13 +519,13 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         sel.add(new Option((v.metadata && v.metadata.display_name) || v.id, v.id));
       }
       sel.value = role.voiceId || '';
-      sel.onchange = () => { role.voiceId = sel.value; renderCast(); };
+      sel.onchange = () => { role.voiceId = sel.value; sessionLockedVoices.delete(role.name); changed(); renderBoard(); rebuildFinalMix(); };
 
       const desc = document.createElement('input');
       desc.type = 'text';
       desc.value = role.voiceDesign || '';
       desc.placeholder = '角色声线描述';
-      desc.oninput = () => { role.voiceDesign = desc.value; };
+      desc.oninput = () => { role.voiceDesign = desc.value; changed(); };
 
       card.append(head, sel, desc);
       castEl.appendChild(card);
@@ -344,11 +553,68 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     renderShots();
   }
 
+  async function audition(index, shot, take) {
+    try {
+      const blob = await takeBlob(shot, take.id);
+      if (storyboard?.shots[index]?.id !== shot.id) return;
+      stopPreview();
+      previewObjectUrl = URL.createObjectURL(blob);
+      previewAudio = new Audio(previewObjectUrl);
+      playingIdx = index;
+      previewAudio.onended = stopPreview;
+      await previewAudio.play();
+    } catch (error) { api.toast(error.message); }
+  }
+
+  async function chooseTake(index, shot, id) {
+    if (busy || abortCtrl) return;
+    setBusy(true);
+    try {
+      await flush();
+      takes[shot.id] = await projectRequest(shotRoute(shot) + '/lock', 'PUT', { takeId: id });
+      await activateTake(index, shot, activeTake(shot.id));
+      stopPreview();
+      renderShots();
+      rebuildFinalMix();
+    } catch (error) { api.toast(error.message); }
+    finally { setBusy(false); }
+  }
+
+  function takeControls(shot, index) {
+    const controls = document.createElement('div');
+    controls.className = 'aid-takes';
+    const group = takes[shot.id];
+    if (!group?.takes.length) return controls;
+    const button = (label, onclick) => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'btn btn-sm';
+      element.textContent = label;
+      element.onclick = onclick;
+      return element;
+    };
+    const ordered = [...group.takes].sort((a, b) => a.id.localeCompare(b.id));
+    for (const [slot, take] of ordered.entries()) {
+      const name = 'Take ' + 'ABC'[slot];
+      const locked = group.locked === take.id;
+      const tile = document.createElement('span');
+      tile.append(button('试听 ' + name, () => audition(index, shot, take)));
+      tile.append(button(locked ? '解锁 ' + name : '锁定 ' + name, () => chooseTake(index, shot, locked ? '' : take.id)));
+      if (locked) {
+        const settings = document.createElement('small');
+        settings.textContent = ' 已锁定 · 引导 ' + take.cfgScale + (take.instruction ? ' · ' + take.instruction : '');
+        tile.append(settings);
+      }
+      controls.append(tile);
+    }
+    return controls;
+  }
+
   function renderShots() {
     shotsEl.replaceChildren();
     if (!storyboard) return;
     const total = storyboard.shots.length;
-    const doneCount = storyboard.shots.filter((_, i) => shotClips[i] && shotClips[i].clip).length;
+    const doneCount = storyboard.shots.filter((_, i) => usable(i)).length;
     const failedCount = storyboard.shots.filter((_, i) => shotClips[i] && shotClips[i].error).length;
     const remainCount = total - doneCount;
     boardTitle.textContent = storyboard.title;
@@ -362,6 +628,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
 
     storyboard.shots.forEach((shot, idx) => {
       const info = shotClips[idx];
+      const ready = usable(idx);
       const isExpanded = expandedSet.has(idx);
       const card = document.createElement('div');
       card.className = 'aid-shot' + (info && info.error ? ' is-error' : '');
@@ -389,18 +656,18 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       prev.textContent = shot.text || '（空台词）';
 
       const st = document.createElement('span');
-      st.className = 'aid-shot-state' + (info && info.clip ? ' is-done' : (info && info.error ? ' is-err' : ''));
-      st.textContent = info && info.clip ? fmtSec(info.durSec) : (info && info.error ? '失败' : '待生成');
+      st.className = 'aid-shot-state' + (ready ? ' is-done' : (info && info.error ? ' is-err' : ''));
+      st.textContent = ready ? fmtSec(info.durSec) : (info && info.error ? '失败' : '待生成');
       if (info && info.error) st.title = info.error;
 
       const playBtn = document.createElement('button');
       playBtn.type = 'button';
       playBtn.className = 'aid-icon-btn' + (playingIdx === idx ? ' is-playing' : '');
       playBtn.textContent = playingIdx === idx ? '■' : '▶';
-      playBtn.title = info && info.clip ? '试听本镜' : '生成并试听本镜';
+      playBtn.title = ready ? '试听本镜' : '生成并试听本镜';
       playBtn.onclick = e => {
         e.stopPropagation();
-        if (info && info.clip) playShotInline(idx);
+        if (usable(idx)) playShotInline(idx);
         else synthesizeOne(idx, playBtn);
       };
 
@@ -430,26 +697,28 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         const spkSel = document.createElement('select');
         for (const c of storyboard.cast) spkSel.add(new Option(c.name, c.name));
         spkSel.value = shot.speaker;
-        spkSel.onchange = () => { shot.speaker = spkSel.value; spk.textContent = shot.speaker; };
+        spkSel.onchange = () => { shot.speaker = spkSel.value; changed(); renderShots(); rebuildFinalMix(); };
 
         const sceneIn = document.createElement('input');
         sceneIn.type = 'text';
         sceneIn.value = shot.scene || '';
         sceneIn.placeholder = '分镜场景备注';
-        sceneIn.oninput = () => { shot.scene = sceneIn.value; };
+        sceneIn.oninput = () => { shot.scene = sceneIn.value; changed(); };
 
         const instIn = document.createElement('input');
         instIn.type = 'text';
         instIn.value = shot.instruction || '';
         instIn.placeholder = '表演语气指令（如：低沉缓慢、略带焦急）';
-        instIn.oninput = () => { shot.instruction = instIn.value; };
+        instIn.oninput = () => { shot.instruction = instIn.value; changed(); };
 
         g.append(spkSel, sceneIn, instIn);
 
         const ta = document.createElement('textarea');
         ta.rows = 2;
         ta.value = shot.text;
-        ta.oninput = () => { shot.text = ta.value; prev.textContent = ta.value || '（空台词）'; };
+        ta.maxLength = 1000;
+        ta.oninput = () => { shot.text = ta.value; prev.textContent = ta.value || '（空台词）'; changed(); clearFinal(); };
+        ta.onchange = () => { st.textContent = usable(idx) ? fmtSec(info.durSec) : '待生成'; rebuildFinalMix(); };
 
         const foot = document.createElement('div');
         foot.className = 'aid-detail-foot';
@@ -458,26 +727,30 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         const cfgIn = document.createElement('input');
         cfgIn.className = 'aid-detail-num'; cfgIn.type = 'number'; cfgIn.step = '0.1'; cfgIn.min = '1.0'; cfgIn.max = '3.0';
         cfgIn.value = String(shot.cfgScale || 1.6);
-        cfgIn.oninput = () => { shot.cfgScale = Number(cfgIn.value) || 1.6; };
+        cfgIn.oninput = () => { shot.cfgScale = Math.min(3, Math.max(1, Number(cfgIn.value) || 1.6)); changed(); };
 
         const pLbl = document.createElement('span'); pLbl.className = 'aid-hint'; pLbl.textContent = '停顿ms';
         const pauseIn = document.createElement('input');
         pauseIn.className = 'aid-detail-num'; pauseIn.type = 'number'; pauseIn.step = '50'; pauseIn.min = '100'; pauseIn.max = '3000';
         pauseIn.value = String(shot.pauseMs || 550);
-        pauseIn.oninput = () => { shot.pauseMs = Number(pauseIn.value) || 550; };
+        pauseIn.oninput = () => { shot.pauseMs = Math.min(3000, Math.max(0, Number(pauseIn.value) || 0)); changed(); };
+        pauseIn.onchange = rebuildFinalMix;
 
         const rerunBtn = document.createElement('button');
         rerunBtn.type = 'button'; rerunBtn.className = 'btn btn-sm';
-        rerunBtn.textContent = info && info.clip ? '重录本镜' : '生成本镜';
+        rerunBtn.textContent = ready ? '重录本镜' : '生成本镜';
         rerunBtn.onclick = () => synthesizeOne(idx, rerunBtn);
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button'; delBtn.className = 'btn btn-sm btn-ghost';
         delBtn.textContent = '删除';
         delBtn.onclick = () => {
+          if (shotClips[idx]?.blobUrl) URL.revokeObjectURL(shotClips[idx].blobUrl);
           storyboard.shots.splice(idx, 1);
           shotClips.splice(idx, 1);
+          delete takes[shot.id];
           expandedSet.clear();
+          changed();
           renderShots();
           rebuildFinalMix();
         };
@@ -489,7 +762,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
           errLine.textContent = '失败原因：' + info.error;
           detail.append(errLine);
         }
-        detail.append(g, ta, foot);
+        detail.append(g, ta, foot, takeControls(shot, idx));
       }
 
       card.appendChild(detail);
@@ -514,6 +787,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   // ---------- 4. 自动逐镜合成（自动重试 + 断点续跑 + 混音拼接） ----------
   async function synthesizeShotCore(idx, signal) {
     const shot = storyboard.shots[idx];
+    if (!shot.text.trim()) throw new Error('请先填写本镜台词。');
     const role = storyboard.cast.find(c => c.name === shot.speaker) || { name: shot.speaker, voiceId: '', voiceDesign: '' };
     const instParts = [];
     if (!role.voiceId && role.voiceDesign) instParts.push(role.voiceDesign);
@@ -527,15 +801,16 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       refText = anchor.text;
     }
 
+    const instruction = refFile ? (shot.instruction || '') : instParts.join('，');
     const form = api.buildSpeechForm(
       shot.text,
-      refFile ? (shot.instruction || '') : instParts.join('，'),
+      instruction,
       role.voiceId || '',
       refFile,
       refText,
-      { cfgScale: shot.cfgScale || 1.6, seed: 42 + idx }
+      { cfgScale: shot.cfgScale || 1.6, seed: crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647 }
     );
-    const res = await fetch(api.speechUrl, { method: 'POST', body: form, signal });
+    const res = await fetch(api.speechUrl, { method: 'POST', body: form, signal, headers: { 'X-VoiceTrack-Spoken': '1' } });
     if (!res.ok) {
       const rawErr = await res.text().catch(() => '');
       let msg = 'HTTP ' + res.status;
@@ -550,16 +825,21 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     }
     const clip = await api.longform.readPcm(res, api.longform.sampleRate * 35, signal);
     const singleBlob = api.longform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
-    if (!role.voiceId && autoLockEl.checked && !sessionLockedVoices.has(role.name) && clip.samples >= api.longform.sampleRate * 1.5) {
-      sessionLockedVoices.set(role.name, { blob: singleBlob, text: shot.text });
-    }
-    if (shotClips[idx] && shotClips[idx].blobUrl) URL.revokeObjectURL(shotClips[idx].blobUrl);
-    shotClips[idx] = {
-      clip: { ...clip, text: shot.text, pauseMs: shot.pauseMs || 550 },
-      blobUrl: URL.createObjectURL(singleBlob),
-      durSec: clip.samples / api.longform.sampleRate,
-      error: ''
-    };
+    const encoded = res.headers.get('X-VoiceTrack-Spoken');
+    const spokenText = encoded
+      ? new TextDecoder().decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0))) : shot.text;
+    const body = new FormData();
+    body.set('wav', singleBlob, 'take.wav');
+    body.set('settings', JSON.stringify({ text: shot.text, speaker: shot.speaker, voiceId: role.voiceId || '',
+      spokenText, cfgScale: shot.cfgScale || 1.6, instruction }));
+    const save = await fetch(api.apiBase + shotRoute(shot) + '/takes', { method: 'POST', body });
+    const stored = await save.json();
+    if (!save.ok) throw new Error(stored.error || '无法保存单镜 WAV。');
+    takes[shot.id] = stored;
+    const take = activeTake(shot.id);
+    if (shotClips[idx]?.take?.id !== take.id) {
+      await activateTake(idx, shot, take, take.id === stored.takes[0].id ? singleBlob : null);
+    } else shotClips[idx].error = '';
   }
 
   async function synthesizeShotWithRetry(idx, signal, maxRetries = 1) {
@@ -583,16 +863,16 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
         if (attempt < maxRetries) await new Promise(r => setTimeout(r, 600));
       }
     }
-    shotClips[idx] = { clip: null, blobUrl: '', durSec: 0, error: lastErr.message };
+    shotClips[idx] = { ...shotClips[idx], error: lastErr.message };
     throw lastErr;
   }
 
   function rebuildFinalMix() {
     if (!storyboard) return;
     const valid = storyboard.shots
-      .map((s, idx) => (shotClips[idx] && shotClips[idx].clip ? { ...shotClips[idx].clip, text: s.text, speaker: s.speaker, pauseMs: s.pauseMs ?? 550 } : null))
+      .map((s, idx) => (usable(idx) ? { ...shotClips[idx].clip, text: s.text, speaker: s.speaker, pauseMs: s.pauseMs ?? 550 } : null))
       .filter(Boolean);
-    if (!valid.length) { resultEl.hidden = true; return; }
+    if (!valid.length) { clearFinal(); return; }
 
     const sr = api.longform.sampleRate;
     const processed = [];
@@ -622,12 +902,14 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   }
 
   async function synthesizeOne(idx, btn) {
-    if (abortCtrl) { api.toast('已有合成任务正在运行'); return; }
+    if (abortCtrl || busy) { api.toast('已有任务正在运行'); return; }
     abortCtrl = new AbortController();
+    setBusy(true);
     const orig = btn.textContent;
     btn.disabled = true;
     btn.textContent = '…';
     try {
+      await flush();
       await synthesizeShotWithRetry(idx, abortCtrl.signal, 1);
       renderShots();
       rebuildFinalMix();
@@ -637,6 +919,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       renderShots();
     } finally {
       abortCtrl = null;
+      setBusy(false);
       btn.disabled = false;
       btn.textContent = orig;
     }
@@ -665,8 +948,14 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || '分镜生成失败');
     clearShotUrls();
-    storyboard = data.storyboard;
-    resultEl.hidden = true;
+    storyboard = freshIds(data.storyboard);
+    previousReview = null;
+    undoReview.hidden = true;
+    takes = {};
+    if (!projectTitle.value.trim()) projectTitle.value = storyboard.title;
+    clearFinal();
+    changed();
+    await flush();
     renderBoard();
     setStage('plan', '已生成 ' + storyboard.shots.length + ' 镜');
     setStatus('分镜就绪：共 ' + storyboard.shots.length + ' 镜，点「合成全篇」或直接点任意镜头的 ▶ 试听。', false);
@@ -674,7 +963,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   }
 
   async function runSynthesizeBatch(onlyMissing) {
-    if (!storyboard || !storyboard.shots.length) return;
+    if (!storyboard || !storyboard.shots.length || abortCtrl || busy) return;
     abortCtrl = new AbortController();
     setBusy(true);
     progWrap.hidden = false;
@@ -683,9 +972,10 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     let lastFailReason = '';
 
     try {
+      await flush();
       const total = storyboard.shots.length;
       for (let i = 0; i < total; i++) {
-        if (onlyMissing && shotClips[i] && shotClips[i].clip) continue;
+        if (onlyMissing && usable(i)) continue;
         const pct = Math.round((i / total) * 100);
         progFill.style.width = pct + '%';
         setStage('synth', (i + 1) + ' / ' + total + ' 镜');
@@ -700,8 +990,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
           lastFailReason = e.message || String(e);
         }
         renderShots();
-        rebuildFinalMix();
       }
+      rebuildFinalMix();
       progFill.style.width = '100%';
       setStage('export', failed ? ('完成（' + failed + ' 镜失败可重试）') : '全篇已完成');
       if (!failed && finalWav && typeof api.saveOutput === 'function') {
@@ -733,6 +1023,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
       abortCtrl = null;
       setBusy(false);
       renderShots();
+      if (failed || !finalWav) rebuildFinalMix();
     }
   }
 
@@ -761,12 +1052,14 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
 
   q('#aid-add-shot').onclick = () => {
     if (!storyboard) return;
+    if (storyboard.shots.length >= 1000) { api.toast('单个工程最多 1000 镜。'); return; }
     const idx = storyboard.shots.length;
     storyboard.shots.push({
-      index: idx + 1, scene: '新镜头', speaker: storyboard.cast[0]?.name || '旁白',
+      id: crypto.randomUUID(), index: idx + 1, scene: '新镜头', speaker: storyboard.cast[0]?.name || '旁白',
       text: '', instruction: '语气自然清晰', cfgScale: 1.6, pauseMs: 550
     });
     expandedSet.add(idx);
+    changed();
     renderShots();
   };
   q('#aid-export-json').onclick = () => {
@@ -819,7 +1112,54 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     api.sendToChapter(storyboard.shots.map(s => s.speaker + '：' + s.text).join('\n'), storyboard.title);
   };
 
-  articleEl.value = SAMPLE_ARTICLE;
-  updateCharCount();
-  loadConfig();
+  q('#aid-critic').onclick = projectAction(async () => {
+    if (!storyboard?.shots.length) { api.toast('请先生成分镜。'); return; }
+    const current = JSON.stringify([articleEl.value, storyboard]);
+    const result = await projectRequest('/critic', 'POST', {
+      article: articleEl.value, board: storyboard, useModel: q('#aid-critic-model').checked
+    });
+    proposal = { ...result, current };
+    const { split, missing, directions, roles, examples } = result.summary;
+    q('#aid-review-summary').textContent = '拆分 ' + split + ' 镜 · 补回 ' + missing +
+      ' 处 · 清理 ' + directions + ' 镜 · 规范 ' + roles + ' 个角色标记';
+    q('#aid-review-examples').replaceChildren(...examples.map(message => {
+      const li = document.createElement('li');
+      li.textContent = message;
+      return li;
+    }));
+    q('#aid-review-apply').hidden = !(split || missing || directions || roles);
+    reviewBox.hidden = false;
+    setStatus('质检完成，请核对变更。', false);
+  });
+  q('#aid-review-dismiss').onclick = () => { proposal = null; reviewBox.hidden = true; };
+  q('#aid-review-apply').onclick = projectAction(async () => {
+    if (proposal?.current !== JSON.stringify([articleEl.value, storyboard])) throw new Error('分镜已编辑，请重新质检。');
+    previousReview = storyboard;
+    storyboard = proposal.board;
+    reviewBox.hidden = true;
+    proposal = null;
+    changed();
+    await flush();
+    await loadBoard(storyboard);
+  });
+  undoReview.onclick = projectAction(async () => {
+    if (!previousReview) return;
+    storyboard = previousReview;
+    previousReview = null;
+    changed();
+    await flush();
+    await loadBoard(storyboard);
+  });
+  setBusy(true);
+  Promise.all([loadConfig(), history()]).catch(error => setStatus(error.message, true)).finally(() => setBusy(false));
+  return {
+    flush,
+    dispose() {
+      dead = true;
+      clearTimeout(saveTimer);
+      abortCtrl?.abort();
+      clearShotUrls();
+      clearFinal();
+    }
+  };
 });

@@ -1,4 +1,11 @@
 <div class="aid-wrap">
+  <div class="aid-actions aid-project-bar">
+    <label>历史工程 <select id="aid-projects" aria-label="历史工程"></select></label>
+    <input id="aid-project-title" type="text" maxlength="80" aria-label="工程名称" placeholder="工程名称">
+    <button type="button" class="btn btn-sm" id="aid-project-new">新建</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="aid-project-delete" disabled>删除</button>
+    <span class="aid-hint" id="aid-project-status" role="status"></span>
+  </div>
   <!-- Agent 4 阶段流水线进度条 -->
   <div class="aid-stepper" id="aid-stepper">
     <div class="aid-step is-active" data-step="input"><i>1</i><span>导入文稿</span></div>
@@ -73,7 +80,7 @@
         </div>
         <div class="aid-drop-hint">支持拖拽或导入：TXT / MD / Word(.docx) / EPUB / SRT / VTT / ASS / HTML / JSON / CSV / RTF（自动识别 GBK/UTF-8）</div>
 
-        <textarea id="aid-article" rows="8" placeholder="粘贴或拖入任意文本文档，长文自动分段连贯编排…"></textarea>
+        <textarea id="aid-article" rows="8" maxlength="300000" placeholder="粘贴或拖入任意文本文档，长文自动分段连贯编排…"></textarea>
 
         <div class="aid-style-row">
           <select id="aid-style" aria-label="制作风格">
@@ -89,9 +96,18 @@
           <button type="button" class="btn btn-sm btn-primary" id="aid-auto-all">一键全自动成片</button>
           <button type="button" class="btn btn-sm" id="aid-plan-llm">仅 AI 分镜</button>
           <button type="button" class="btn btn-sm btn-ghost" id="aid-plan-local" title="免 API Key，按本地规则快速体验">免 Key 试玩</button>
+          <button type="button" class="btn btn-sm" id="aid-critic">AI 质检修复</button>
           <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" disabled>停止</button>
         </div>
         <div class="aid-status" id="aid-status"></div>
+        <label class="aid-chk"><input type="checkbox" id="aid-critic-model"> 质检时也用已配置的 AI 模型</label>
+        <div id="aid-review" class="aid-review" hidden>
+          <p id="aid-review-summary" role="status"></p>
+          <ul id="aid-review-examples"></ul>
+          <button type="button" class="btn btn-sm btn-primary" id="aid-review-apply">应用修复</button>
+          <button type="button" class="btn btn-sm" id="aid-review-dismiss">取消</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" id="aid-review-undo" hidden>撤销上次质检</button>
       </section>
     </div>
 

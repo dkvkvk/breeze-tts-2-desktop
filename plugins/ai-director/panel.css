@@ -271,3 +271,7 @@
   .aid-shot-row { grid-template-columns: 28px 64px minmax(0, 1fr) auto auto; }
   .aid-shot-state { display: none; }
 }
+.aid-project-bar { margin-block: 6px 12px; align-items: center; }
+.aid-project-bar select, .aid-project-bar input { max-width: 15em; }
+.aid-review { margin-block: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.aid-takes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-block: 6px; }

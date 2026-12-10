@@ -302,9 +302,15 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
     if (!PLUGIN_ID_RE.test(id)) return null;
     const plugin = listInstalled().find(p => p.id === id);
     if (!plugin || !plugin.enabled) return null;
+    const publicEntries = [plugin.entry.html, plugin.entry.js, plugin.entry.css];
+    if (!publicEntries.includes(relPath) &&
+        !/^assets\/.*\.(?:js|css|png|jpe?g|webp|svg|ico|woff2?)$/i.test(relPath)) return null;
     try {
       const full = safePluginFile(plugin.dir, relPath);
       if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+      const target = fs.realpathSync(full);
+      const relative = path.relative(fs.realpathSync(plugin.dir), target);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
       return full;
     } catch { return null; }
   }

@@ -123,6 +123,7 @@ function proxy(req, res, url, srvPort, rewritten) {
   delete opts.headers['accept-encoding'];
   delete opts.headers['connection'];
   delete opts.headers['x-voicetrack-desktop'];
+  delete opts.headers['x-voicetrack-spoken'];
   if (rewritten) {
     opts.headers['content-type'] = rewritten.type;
     opts.headers['content-length'] = rewritten.body.length;
@@ -131,6 +132,8 @@ function proxy(req, res, url, srvPort, rewritten) {
 
   const upReq = http.request(opts, upRes => {
     const headers = { ...upRes.headers, 'Cache-Control': 'no-store' };
+    delete headers['x-voicetrack-spoken'];
+    if (rewritten?.spokenHeader) headers['x-voicetrack-spoken'] = rewritten.spokenHeader;
     delete headers['transfer-encoding'];
     delete headers['connection'];
     res.writeHead(upRes.statusCode || 502, headers);
@@ -250,7 +253,9 @@ function start(opts) {
           const encoded = new Response(form);
           const body = Buffer.from(await encoded.arrayBuffer());
           if (res.destroyed) return;
-          return proxy(req, res, url, activeSrvPort(), { body, type: encoded.headers.get('content-type') });
+          const spokenHeader = req.headers['x-voicetrack-spoken'] === '1' && typeof spoken === 'string' &&
+            Buffer.byteLength(spoken) <= 2048 && spoken !== original ? Buffer.from(spoken).toString('base64') : '';
+          return proxy(req, res, url, activeSrvPort(), { body, type: encoded.headers.get('content-type'), spokenHeader });
         }
       }
       if (p.startsWith('/api/')) return proxy(req, res, url, activeSrvPort());

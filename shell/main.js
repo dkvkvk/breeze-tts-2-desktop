@@ -131,7 +131,11 @@ function buildMenu() {
     {
       label: '视图',
       submenu: [
-        { label: '重新加载', accelerator: 'Ctrl+R', click: () => win && win.reload() },
+        { label: '重新加载', accelerator: 'Ctrl+R', click: () => {
+          const current = win;
+          if (current) current.webContents.executeJavaScript('window.VoiceTrackPlugins?.flush()')
+            .then(() => current.reload()).catch(error => dialog.showErrorBox('工程保存失败', error.message));
+        } },
         { label: '开发者工具', accelerator: 'Ctrl+Shift+I', click: () => win && win.webContents.toggleDevTools() },
         { type: 'separator' },
         { role: 'resetZoom', label: '实际大小' },
@@ -215,6 +219,8 @@ function createWindow(show) {
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false }
   });
   win.once('ready-to-show', () => { if (show) win.show(); });
+  let flushed = false;
+  let flushing = false;
   win.on('close', (e) => {
     if (!quitting && !SELFTEST && uiIsBusy && uiIsBusy()) {
       e.preventDefault();
@@ -231,7 +237,24 @@ function createWindow(show) {
         quitting = true;
         win.close();
       }
+      return;
     }
+    if (SELFTEST || flushed) return;
+    e.preventDefault();
+    if (flushing) return;
+    flushing = true;
+    const current = win;
+    current.webContents.executeJavaScript('window.VoiceTrackPlugins?.flush()')
+      .then(() => {
+        flushed = true;
+        if (quitting) app.quit();
+        else current.close();
+      })
+      .catch(error => {
+        quitting = false;
+        dialog.showErrorBox('工程保存失败', error.message);
+      })
+      .finally(() => { flushing = false; });
   });
   win.on('closed', () => { win = null; });
   const origin = 'http://127.0.0.1:' + uiPort;
@@ -297,8 +320,10 @@ async function selftest() {
     } else {
       check('模型存在', backend.modelPresent(), fs.existsSync(paths.modelPath) ? (fs.statSync(paths.modelPath).size / 1e9).toFixed(2) + ' GB' : 'missing');
     }
+    const localDirector = DEV && OFFLINE_SELFTEST && fs.existsSync(path.resolve(__dirname, '../plugins/registry.json'));
     const bound = await uiServer.start({
-      uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage, hooks: {}
+      uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage, hooks: {},
+      pluginRegistryBases: localDirector ? [] : undefined
     });
     uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
@@ -462,6 +487,47 @@ async function selftest() {
           cue.getAttribute('aria-current') === 'true';
       })()`);
       check('成品库解码波形与点击字幕精准跳转', outputPlayback === true, String(outputPlayback));
+      if (localDirector) {
+        const installed = await fetch('http://127.0.0.1:' + uiPort + '/local/plugins/install', {
+          method: 'POST', headers: { ...desktopHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: 'ai-director' })
+        });
+        const director = installed.ok && await w.webContents.executeJavaScript(`(async () => {
+          const originalFetch = window.fetch;
+          window.fetch = (url, options) => url === '/api/speech'
+            ? Promise.resolve(new Response(new Uint8Array(96000), { headers: { 'Content-Type': 'audio/pcm' } }))
+            : originalFetch(url, options);
+          try {
+            await VoiceTrackPlugins.refreshPlugins(false);
+            document.querySelector('[data-tab="plugin:ai-director"]').click();
+            const el = name => document.getElementById('aid-' + name);
+            for (let i = 0; i < 30 && el('project-new').disabled; i++) {
+              await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            await el('project-new').onclick();
+            const id = el('projects').value;
+            el('article').value = '门开了。';
+            el('article').dispatchEvent(new Event('input'));
+            await el('plan-local').onclick();
+            await el('synth-all').onclick();
+            if (el('result').hidden) return '单镜成片不可用：' + el('status').textContent;
+            el('article').value += '\\n门外是旧书店。';
+            el('article').dispatchEvent(new Event('input'));
+            await el('critic').onclick();
+            if (el('review').hidden || el('review-apply').hidden) return '缺漏质检未显示：' + el('review-summary').textContent;
+            await el('review-apply').onclick();
+            if (el('shots').children.length !== 2) return '应用质检后镜头数量不符';
+            await el('review-undo').onclick();
+            await el('project-new').onclick();
+            el('projects').value = id;
+            await el('projects').onchange();
+            return el('shots').children.length === 1 && !el('result').hidden && el('article').value.includes('旧书店');
+          } finally {
+            window.fetch = originalFetch;
+          }
+        })()`);
+        check('AI 导演工程重开保留录音，质检可应用和撤销', director === true, String(director));
+      }
       if (process.env.VOICETRACK_SELFTEST_SCREENSHOT) {
         w.showInactive();
         await w.webContents.executeJavaScript(`(async () => {
@@ -558,8 +624,8 @@ if (SELFTEST) {
     }
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') { quitting = true; app.quit(); } });
-  app.on('before-quit', () => {
-    quitting = true;
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => {
     if (tray) { tray.destroy(); tray = null; }
     if (backend.getPaths() && backend.status().downloading) backend.stopDownload();
     backend.stop();
