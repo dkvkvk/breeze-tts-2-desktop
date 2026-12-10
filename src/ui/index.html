@@ -65,6 +65,7 @@
         <p id="pageDesc" class="page-desc">为旁白和角色分配音色，再按原文顺序生成配音。</p>
       </div>
       <div class="top-actions">
+        <button class="btn btn-sm" id="command-open" type="button" title="命令面板 (Ctrl+K)" aria-label="命令面板"><span>Ctrl K</span></button>
         <button class="btn btn-sm" id="lexicon-open" type="button">发音词典</button>
         <button class="btn btn-sm" id="plugins-open" type="button" title="按需下载和启停功能插件">插件</button>
         <button class="btn btn-sm" id="help-open" type="button" title="新手教程与使用帮助 (F1)">帮助</button>
@@ -372,7 +373,7 @@
         <audio id="out-player" controls></audio>
         <canvas id="out-wave" role="slider" tabindex="0" aria-label="波形与播放位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
         <p id="out-wave-status" role="status"></p>
-        <label>倍速 <select id="out-rate"><option value="0.75">0.75x</option><option value="1" selected>1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2.0x</option></select></label>
+        <div class="out-transport"><span id="out-clock">0:00 / 0:00</span><label>倍速 <select id="out-rate"><option value="0.75">0.75x</option><option value="1" selected>1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2.0x</option></select></label><small>空格播放 / 暂停 · ← → 跳转 3 秒</small></div>
         <div id="out-subtitles" aria-label="同步字幕" hidden></div>
       </div>
       <div class="out-list" id="out-list"></div>
@@ -667,6 +668,8 @@
       </div>
 
       <div class="shortcut-strip" aria-label="快捷键">
+        <span><code>Ctrl+K</code> 命令面板</span> <span><code>Ctrl+Enter</code> 开始合成</span>
+        <span><code>Space</code> 播放或暂停</span> <span><code>← →</code> 跳转 3 秒</span>
         <span><code>F1</code> 帮助</span>
         <span><code>Alt + N</code> 下一处待确认</span>
         <span><code>Ctrl + Z</code> / <code>Y</code> 撤销重做</span>
@@ -762,6 +765,11 @@
   </div>
 </div>
 
+<dialog id="command-dialog" class="panel command-dialog" aria-label="命令面板" hidden>
+  <header class="command-head"><input id="command-search" type="search" aria-label="搜索命令" placeholder="查找页面、工具或操作" aria-controls="command-results"><button class="btn btn-sm" type="button" id="command-close">关闭</button></header>
+  <div id="command-results" class="command-results"></div>
+  <footer>↑ ↓ 选择 · Enter 执行 · Esc 关闭</footer>
+</dialog>
 <div id="toast" class="toast" aria-live="polite" hidden></div>
 <dialog id="out-edit" class="panel" aria-label="编辑成品标题与标签">
   <form id="out-edit-form">
@@ -824,6 +832,7 @@
 <script src="convert-ui.js"></script>
 <script src="models-ui.js"></script>
 <script src="modals-ui.js"></script>
+<script src="command-palette.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ export function bindReview({ getBoard, getPrevious, setBoard, setPrevious, artic
       ' 处 · 清理 ' + directions + ' 镜 · 规范 ' + roles + ' 个角色标记';
     q('#aid-review-examples').replaceChildren(...examples.map(message => {
       const li = document.createElement('li');
+      li.className = message.includes('清理') ? 'aid-review-remove' : 'aid-review-add';
       li.textContent = message;
       return li;
     }));

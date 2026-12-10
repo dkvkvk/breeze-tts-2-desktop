@@ -58,6 +58,9 @@ for (const file of shellScripts) {
 
 const html = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
 const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+for (const file of plugins.filter(name => name.endsWith('.html'))) {
+  for (const match of fs.readFileSync(file, 'utf8').matchAll(/\bid="([^"]+)"/g)) ids.add(match[1]);
+}
 const dynamicIds = new Set(['side-restart']);
 for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
   if (!fs.existsSync(path.join(uiDir, match[1]))) fail('UI 脚本缺失: ' + match[1]);

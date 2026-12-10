@@ -39,6 +39,27 @@ const VoiceTrackCore = (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
+  function icon(name) {
+    const paths = {
+      search: 'M10.7 10.7l3.2 3.2M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+      play: 'M5 3l8 5-8 5z',
+      pause: 'M5.5 3.5v9m5-9v9',
+      star: 'm8 1.8 1.9 4 4.4.5-3.2 3  .9 4.4L8 11.6l-4 2.1.9-4.4-3.2-3 4.4-.5z',
+      folder: 'M2 5V3h4l1.5 2H14v7.5H2z',
+      trash: 'M2 4h12M6 4V2h4v2m3 0-.7 10H3.7L3 4m3 3v4m4-4v4',
+      refresh: 'M13 6A5.5 5.5 0 1 0 13 10m.3-7V6H10',
+      theme: 'M13 9.5A5.8 5.8 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5'
+    };
+    const ns = 'http://www.w3.org/2000/svg';
+    const node = document.createElementNS(ns, 'svg');
+    for (const [key, value] of Object.entries({ viewBox: '0 0 16 16', width: '16', height: '16',
+      'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6',
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) node.setAttribute(key, value);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', paths[name] || '');
+    node.append(path);
+    return node;
+  }
 
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
@@ -149,7 +170,7 @@ const VoiceTrackCore = (() => {
     };
   }
 
-  return { api, bus, el, esc, toast, confirmDialog, blobRegistry, debounce, modal };
+  return { api, bus, el, esc, icon, toast, confirmDialog, blobRegistry, debounce, modal };
 })();
 if (typeof window !== 'undefined') window.VoiceTrackCore = VoiceTrackCore;
 if (typeof module === 'object' && module.exports) module.exports = VoiceTrackCore;

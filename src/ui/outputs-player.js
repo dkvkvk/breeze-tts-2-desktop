@@ -82,6 +82,8 @@
 
     function sync() {
       draw();
+      const clock = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+      $('out-clock').textContent = clock(audio.currentTime || 0) + ' / ' + clock(duration() || 0);
       const index = cueAt(cues, audio.currentTime);
       if (index === activeIndex) return;
       subtitles.children[activeIndex]?.removeAttribute('aria-current');

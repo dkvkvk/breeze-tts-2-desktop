@@ -29,7 +29,10 @@
   media.addEventListener('change', () => { if (choice === 'system') apply(); });
   document.addEventListener('DOMContentLoaded', () => {
     const select = document.getElementById('theme-choice');
-    if (select) select.onchange = () => set(select.value);
+    if (select) {
+      select.onchange = () => set(select.value);
+      select.parentElement.prepend(window.VoiceTrackCore.icon('theme'));
+    }
     apply();
   }, { once: true });
   window.VoiceTrackTheme = { set, current: () => choice };

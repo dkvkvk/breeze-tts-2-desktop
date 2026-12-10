@@ -457,6 +457,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       const name = 'Take ' + 'ABC'[slot];
       const locked = group.locked === take.id;
       const tile = document.createElement('span');
+      tile.className = locked ? 'aid-take is-locked' : 'aid-take';
       tile.append(button('试听 ' + name, () => audition(index, shot, take)));
       tile.append(button(locked ? '解锁 ' + name : '锁定 ' + name, () => chooseTake(index, shot, locked ? '' : take.id)));
       if (locked) {

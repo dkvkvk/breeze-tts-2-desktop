@@ -276,3 +276,10 @@
 .aid-project-bar select, .aid-project-bar input { width: auto; min-width: 148px; max-width: 220px; padding: 5px 10px; }
 .aid-review { margin-block: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
 .aid-takes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-block: 6px; }
+.aid-review-remove,.aid-review-add { border-radius:var(--r-sm); margin:4px 0; padding:3px 8px; }
+.aid-review-remove { color:var(--danger); background:var(--danger-soft); }
+.aid-review-add { color:var(--ok); background:var(--ok-soft); }
+.aid-take { border:1px solid var(--line-strong); border-radius:999px; padding:2px 5px; display:inline-flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.aid-take .btn { border-color:transparent; border-radius:999px; }
+.aid-take.is-locked { background:var(--accent-soft); border-color:var(--accent); }
+.aid-take.is-locked small { padding-inline:5px; color:var(--fg-secondary); }

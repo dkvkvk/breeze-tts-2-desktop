@@ -57,6 +57,7 @@
       "ui/chapter-ai-ui.js",
       "ui/core.js",
       "ui/theme.js",
+      "ui/command-palette.js",
       "ui/chapter-editor-ui.js",
       "ui/chapter-cast-queue-ui.js",
       "ui/voices-ui.js",

@@ -286,13 +286,6 @@ function createModalsUI({ $, toast, switchTab }) {
       };
     }
 
-    document.addEventListener('keydown', function (e) {
-      if (window.VoiceTrackTour && VoiceTrackTour.isActive()) return;
-      if (e.key === 'F1') {
-        e.preventDefault();
-        $('help-open').click();
-      }
-    });
   }
 
   return { bindApi, bindHelpAndUpdates, maybeShowOnboard, scheduleAutoUpdateCheck };

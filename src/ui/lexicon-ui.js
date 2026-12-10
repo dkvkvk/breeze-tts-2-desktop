@@ -34,7 +34,17 @@ document.addEventListener('DOMContentLoaded', () => {
     timer = setTimeout(async () => {
       try {
         const result = await request('/preview', 'POST', { text: input.value });
-        if (version === previewVersion) spoken.textContent = result.spoken;
+        if (version === previewVersion) {
+          const before = [...result.original];
+          const after = [...result.spoken];
+          let prefix = 0;
+          let suffix = 0;
+          while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
+          while (suffix + prefix < Math.min(before.length, after.length) && before.at(-1 - suffix) === after.at(-1 - suffix)) suffix++;
+          const end = after.length - suffix;
+          const changedText = after.slice(prefix, end).join('');
+          spoken.replaceChildren(after.slice(0, prefix).join(''), changedText ? VoiceTrackCore.el('mark', {}, changedText) : '', after.slice(end).join(''));
+        }
       } catch (error) {
         if (version === previewVersion) spoken.textContent = error.message;
       }
@@ -71,6 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
       row.append(text, button('编辑', () => edit(entry)), button('删除', () => update('/' + entry.id, 'DELETE')));
       return row;
     });
+    if (!rows.length) rows.push(VoiceTrackCore.el('li', { class: 'lib-empty' },
+      entries.length ? '未找到匹配的词条。' : '词典为空。可以添加词条或导入常用模板。'));
     $('lexicon-list').replaceChildren(...rows);
   }
   $('lexicon-search').oninput = VoiceTrackCore.debounce(render);

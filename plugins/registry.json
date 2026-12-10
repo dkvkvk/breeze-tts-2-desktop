@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "3.1.2",
+      "version": "3.1.3",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -35,13 +35,13 @@
         },
         {
           "path": "assets/review.js",
-          "bytes": 1974,
-          "sha256": "fc7b542baebf3f3fbdb5a81c291ba4677105e79a7a87921fc7684dc91f3981c1"
+          "bytes": 2064,
+          "sha256": "88b45e39d5995c1447d69179a8dd7c495deaf13ccb1af91fb2ee59921c217223"
         },
         {
           "path": "assets/shots.js",
-          "bytes": 8170,
-          "sha256": "e6873479f6161d56cb691394b28640f767c196eba0de75b1aebda9f10a1a731b"
+          "bytes": 8195,
+          "sha256": "6beecdc433ef4c30a2b840a5b72c4b98712b19cdadcce5fe5247e0add649a68d"
         },
         {
           "path": "assets/synthesis.js",
@@ -65,8 +65,8 @@
         },
         {
           "path": "panel.css",
-          "bytes": 12650,
-          "sha256": "fff8d2204043bd16da2f0a8efdb1639e07c8cd6bfd32894fbb54658f75e36d7d"
+          "bytes": 13267,
+          "sha256": "1dffabaf57e8fa0d065d7146cac972e3eda82ff59ddf249240228627e5829330"
         },
         {
           "path": "panel.html",
@@ -75,13 +75,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 28757,
-          "sha256": "0501c4877c1948480f440b50142c6b7aabc5112646219538e4a715f11e66d9f6"
+          "bytes": 28824,
+          "sha256": "fbd070f5ddd018b717738881d221a45790428bf6286d75e416ab94d33c408f98"
         },
         {
           "path": "plugin.json",
           "bytes": 572,
-          "sha256": "4ba26218438ca6953df165707dd4f08cf17b3e97ff6dd384322d1d06fe8a787a"
+          "sha256": "363e02e6ae5960bfdb20492d459249d5a9b7e6751716936bc94f6c38ad4f2461"
         },
         {
           "path": "projects.js",

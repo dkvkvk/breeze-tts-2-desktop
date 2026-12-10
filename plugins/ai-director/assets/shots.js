@@ -68,7 +68,7 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'aid-icon-btn' + (playingIdx === idx ? ' is-playing' : '');
-    playBtn.textContent = playingIdx === idx ? '■' : '▶';
+    playBtn.append(window.VoiceTrackCore.icon(playingIdx === idx ? 'pause' : 'play'));
     playBtn.title = ready ? '试听本镜' : '生成并试听本镜';
     playBtn.onclick = e => {
       e.stopPropagation();

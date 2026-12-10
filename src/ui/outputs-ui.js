@@ -118,7 +118,9 @@
       if (!row.dataset.id) continue;
       const active = row.dataset.id === playingId;
       row.classList.toggle('is-playing', active);
-      row.querySelector('.out-play-btn').textContent = active && !paused ? 'Ⅱ' : '▶';
+      const button = row.querySelector('.out-play-btn');
+      const icon = active && !paused ? 'pause' : 'play';
+      if (button.dataset.icon !== icon) { button.replaceChildren(VoiceTrackCore.icon(icon)); button.dataset.icon = icon; }
     }
   }
 
@@ -187,6 +189,13 @@
       empty.textContent = cached.items.length
         ? '没有符合筛选条件的成品。'
         : '还没有成品记录。你在「音色设计」「表演指挥」「AI 导演」「英语听力」等页面生成的音频都会自动归档到这里。';
+      const action = VoiceTrackCore.el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
+        if (!cached.items.length) { switchTab('design'); return; }
+        $('out-search').value = $('out-filter').value = '';
+        $('out-favorites').checked = false;
+        render();
+      } }, cached.items.length ? '清除筛选' : '开始快速配音');
+      empty.append(action);
       listEl.replaceChildren(empty);
       return;
     }
@@ -245,7 +254,7 @@
       const star = document.createElement('button');
       star.type = 'button';
       star.className = 'btn btn-sm btn-ghost';
-      star.textContent = item.favorite ? '★' : '☆';
+      star.append(VoiceTrackCore.icon('star'));
       star.setAttribute('aria-label', item.favorite ? '取消星标' : '添加星标');
       star.setAttribute('aria-pressed', String(item.favorite));
       star.onclick = () => update(item, { favorite: !item.favorite }).catch(error => toast(error.message));
@@ -292,14 +301,17 @@
       const reveal = document.createElement('button');
       reveal.type = 'button';
       reveal.className = 'btn btn-sm btn-ghost';
-      reveal.textContent = '定位';
+      reveal.append(VoiceTrackCore.icon('folder'));
+      reveal.title = '在资源管理器中定位';
+      reveal.setAttribute('aria-label', reveal.title);
       reveal.onclick = () => request(outputRoute(item.id) + '/reveal', 'POST').catch(error => toast(error.message));
       actions.appendChild(reveal);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn btn-sm btn-ghost';
-      delBtn.textContent = '删除';
+      delBtn.append(VoiceTrackCore.icon('trash'));
+      delBtn.setAttribute('aria-label', '删除成品');
       delBtn.onclick = async () => {
         if (!await VoiceTrackCore.confirmDialog({ message: '删除成品「' + item.title + '」及其音频和字幕？', danger: true })) return;
         try {

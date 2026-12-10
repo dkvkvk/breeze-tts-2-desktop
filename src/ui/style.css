@@ -558,3 +558,39 @@ dialog.panel { padding:20px; overflow:auto; }
 .side-meta { color:var(--muted); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; } }
+
+.top-main { min-width:0; }
+.top-actions { flex-wrap:nowrap; flex-shrink:0; }
+.top-actions .btn { white-space:nowrap; }
+#command-open,.out-actions button,.out-play-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.out-head [aria-pressed=true] svg { fill:var(--accent); color:var(--accent); }
+.out-transport { display:flex; align-items:center; flex-wrap:wrap; gap:10px; color:var(--fg-secondary); }
+.out-transport small { margin-inline-start:auto; color:var(--muted); }
+#out-clock { font-variant-numeric:tabular-nums; }
+#out-subtitles { scrollbar-color:var(--line-strong) transparent; scrollbar-width:thin; }
+.master-settings { padding:6px 0; }
+.master-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); align-items:center; gap:8px; }
+.master-fields label { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:12px; }
+.master-fields label:has(input[type=file]) { grid-column:span 2; min-width:0; }
+.master-fields input[type=file] { max-width:70%; }
+.master-fields select { min-width:0; max-width:100%; }
+#lexicon-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 12px; align-items:end; }
+#lexicon-form label:has(input:not([type=checkbox])), #lexicon-form label:has(select) { display:grid; gap:4px; }
+#lexicon-form input:not([type=checkbox]), #lexicon-form select { min-width:0; width:100%; }
+#lexicon-spoken mark { padding:0 2px; border-radius:3px; background:var(--accent-soft); color:var(--fg); font-weight:650; }
+.command-head { display:flex; align-items:center; gap:10px; }
+.command-head input { min-width:0; flex:1; }
+.command-results { display:grid; gap:4px; padding:12px 0; max-height:45vh; overflow:auto; }
+.command-item { display:flex; border:0; background:transparent; padding:8px 12px; cursor:pointer; }
+.command-item.is-selected,.command-item:hover { background:var(--accent-soft); color:var(--fg); }
+.command-dialog footer { color:var(--muted); font-size:12px; }
+.lib-empty>.btn { display:block; margin-top:10px; }
+@media(max-width:1100px) {
+  .top-actions { gap:4px; }
+  .top-actions .btn { padding-inline:7px; }
+  #command-open span { display:none; }
+}
+@media(max-width:640px) {
+  #lexicon-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .master-fields label:has(input[type=file]) { grid-column:1/-1; }
+}
