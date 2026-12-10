@@ -1,0 +1,111 @@
+'use strict';
+
+const path = require('node:path');
+const { waveform } = require('../outputs');
+const { json, readBody, streamFile, attachment } = require('./http-utils');
+
+module.exports = function createRoutes({ getOutputs, hooks, uiDir }) {
+  let bundlingOutputs = false;
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/local/outputs-dir' && req.method === 'POST') {
+      const os = getOutputs();
+      if (os && hooks && hooks.openOutputs) hooks.openOutputs(os.dir);
+      return json(res, { ok: true });
+    }
+    if (p === '/local/outputs' && req.method === 'GET') {
+      const os = getOutputs();
+      if (!os) return json(res, { items: [], totalBytes: 0, dir: '' });
+      return json(res, os.list());
+    }
+    if (p === '/local/outputs' && req.method === 'POST') {
+      const os = getOutputs();
+      if (!os) return json(res, { ok: false, error: '成品库未就绪' }, 503);
+      try {
+        const metaHeader = req.headers['x-output-meta'];
+        const meta = metaHeader ? JSON.parse(Buffer.from(String(metaHeader), 'base64').toString('utf8')) : {};
+        const audioBuffer = await readBody(req, 120 * 1024 * 1024);
+        const item = os.save({ ...meta, audioBuffer });
+        return json(res, { ok: true, item }, 201);
+      } catch (e) {
+        return json(res, { ok: false, error: (e && e.message) || '保存成品失败' }, e.status || 400);
+      }
+    }
+    if (p === '/local/outputs/zip' && req.method === 'POST') {
+      const os = getOutputs();
+      if (!os) return json(res, { error: '成品库未就绪' }, 503);
+      if (bundlingOutputs) return json(res, { error: '正在打包成品，请稍候。' }, 409);
+      bundlingOutputs = true;
+      try {
+        const { ids } = JSON.parse(await readBody(req, 4096));
+        const { buildZip } = require(path.resolve(uiDir, 'audio.js'));
+        const archive = await os.batchZip(ids, buildZip);
+        if (res.destroyed) return;
+        res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.size,
+          'Content-Disposition': 'attachment; filename="voicetrack-outputs.zip"', 'Cache-Control': 'no-store' });
+        for await (const chunk of archive.stream()) {
+          if (res.destroyed) break;
+          await new Promise((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
+        }
+        return res.end();
+      } catch (error) {
+        if (res.headersSent || res.destroyed) return res.destroy();
+        return json(res, { error: error.message }, error.status || 400);
+      } finally {
+        bundlingOutputs = false;
+      }
+    }
+    if (p.startsWith('/local/outputs/')) {
+      const os = getOutputs();
+      if (!os) return json(res, { error: '成品库未就绪' }, 503);
+      const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt|waveform|reveal))?$/.exec(p);
+      if (!m) return json(res, { error: '无效的成品路径' }, 404);
+      const [, outId, sub] = m;
+      if (sub === 'reveal' && req.method === 'POST') {
+        const found = os.resolveAudio(outId);
+        if (!found) return json(res, { error: '找不到该成品。' }, 404);
+        if (!hooks?.revealOutput) return json(res, { error: '文件定位仅在桌面端可用。' }, 501);
+        hooks.revealOutput(found.filePath);
+        return json(res, { ok: true });
+      }
+      if (sub === 'waveform' && req.method === 'GET') {
+        const found = os.resolveAudio(outId);
+        if (!found) return json(res, { error: '找不到该成品。' }, 404);
+        const samples = await waveform(found.filePath);
+        return samples ? json(res, samples) : json(res, { error: '请在播放器中解码波形。' }, 415);
+      }
+      if ((sub === 'audio' || sub === 'srt') && ['GET', 'HEAD'].includes(req.method)) {
+        const found = sub === 'audio' ? os.resolveAudio(outId) : os.resolveSrt(outId);
+        if (!found) return json(res, { error: '找不到该成品文件。' }, 404);
+        const headers = { 'Content-Type': found.contentType || 'text/plain; charset=utf-8' };
+        if (sub === 'srt' || url.searchParams.get('download') === '1') headers['Content-Disposition'] = attachment(found.downloadName);
+        return streamFile(req, res, found.filePath, headers, sub === 'audio');
+      }
+      if (sub === 'srt' && req.method === 'POST') {
+        try {
+          const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
+          return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
+        } catch (e) {
+          return json(res, { ok: false, error: e.message }, e.status || 400);
+        }
+      }
+      if (!sub && req.method === 'PATCH') {
+        try {
+          const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+          return json(res, { ok: true, item: os.update(outId, body) });
+        } catch (e) {
+          return json(res, { ok: false, error: e.message }, e.status || 400);
+        }
+      }
+      if (!sub && req.method === 'DELETE') {
+        try {
+          return json(res, os.remove(outId));
+        } catch (e) {
+          return json(res, { ok: false, error: e.message }, 404);
+        }
+      }
+      return json(res, { error: '不支持的请求方法' }, 405);
+    }
+    return json(res, { error: '接口或请求方法不受支持。' }, 404);
+  };
+};

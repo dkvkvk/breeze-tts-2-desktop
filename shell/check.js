@@ -12,87 +12,76 @@ const backend = require('./backend');
 const errors = [];
 const fail = msg => errors.push(msg);
 
-// 1. Node syntax check on all shell, UI, and plugin JS files
-const pluginsDir = path.resolve(shellDir, '..', 'plugins');
-const pluginJsFiles = [];
-if (fs.existsSync(pluginsDir)) {
-  for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const dir = path.join(pluginsDir, entry.name);
-    for (const f of fs.readdirSync(dir).filter(name => /\.js$/.test(name))) {
-      pluginJsFiles.push(path.join(dir, f));
-    }
-  }
-}
-const jsFiles = [
-  ...fs.readdirSync(shellDir).filter(f => /\.(?:js|cjs)$/.test(f)).map(f => path.join(shellDir, f)),
-  ...fs.readdirSync(path.join(shellDir, 'test')).filter(f => /\.js$/.test(f)).map(f => path.join(shellDir, 'test', f)),
-  ...fs.readdirSync(uiDir).filter(f => /\.js$/.test(f)).map(f => path.join(uiDir, f)),
-  ...pluginJsFiles
-];
+const repo = path.dirname(shellDir);
+const pluginsDir = path.join(repo, 'plugins');
+const buildFiles = pkg.build.files;
+const skip = new Set(['node_modules', 'runtime', 'ui', 'agent', 'assets', 'presets', '.git']);
 
+function walk(root, exclude = new Set()) {
+  return fs.readdirSync(root, { withFileTypes: true }).flatMap(item => {
+    if (item.name.startsWith('.') || exclude.has(item.name)) return [];
+    const name = path.join(root, item.name);
+    if (item.isDirectory()) return walk(name, exclude);
+    return item.isFile() ? [name] : [];
+  });
+}
+
+const relative = (base, file) => path.relative(base, file).split(path.sep).join('/');
+const isScript = file => /\.(?:js|cjs|mjs)$/.test(file);
+const isPackaged = name => buildFiles.some(pattern => path.matchesGlob(name, pattern));
+const shellScripts = walk(shellDir, skip).filter(isScript);
+const uiFiles = walk(uiDir);
+const plugins = walk(pluginsDir);
+const jsFiles = [...shellScripts, ...uiFiles.filter(isScript), ...plugins.filter(isScript)];
 for (const file of jsFiles) {
-  try {
-    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
-  } catch (e) {
-    fail('语法错误: ' + path.relative(path.resolve(shellDir, '..'), file) + '\n' + String(e.stderr || e.message));
-  }
+  try { execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }); }
+  catch (error) { fail('语法错误: ' + relative(repo, file) + '\n' + String(error.stderr || error.message)); }
 }
 
-// 2. Ensure every local require('./...') inside packaged shell files is included in package.json build.files
-const packagedFiles = new Set((pkg.build && pkg.build.files) || []);
-const entryShellFiles = [...packagedFiles].filter(f => f.endsWith('.js') && !f.includes('*') && fs.existsSync(path.join(shellDir, f)));
-for (const rel of entryShellFiles) {
-  const src = fs.readFileSync(path.join(shellDir, rel), 'utf8');
-  for (const m of src.matchAll(/require\(['"]\.\/([^'"]+)['"]\)/g)) {
-    const dep = m[1].endsWith('.js') || m[1].endsWith('.json') ? m[1] : m[1] + '.js';
-    if (dep === 'package.json') continue;
-    if (!packagedFiles.has(dep)) {
-      fail('打包遗漏: ' + rel + ' 引用了 ./' + dep + '，但未加入 shell/package.json build.files');
+for (const file of shellScripts) {
+  const rel = relative(shellDir, file);
+  if (!isPackaged(rel)) continue;
+  const source = fs.readFileSync(file, 'utf8');
+  for (const match of source.matchAll(/require(?:\.resolve)?\(['"](\.\.?\/[^'"]+)['"]\)/g)) {
+    let dependency;
+    try { dependency = require.resolve(path.resolve(path.dirname(file), match[1])); }
+    catch { fail('模块缺失: ' + rel + ' → ' + match[1]); continue; }
+    const target = relative(shellDir, dependency);
+    if (target !== 'package.json' && !isPackaged(target)) fail('打包遗漏: ' + rel + ' → ' + target);
+  }
+  if (/^(?:main\.js|selftest\.js|server\.js|routes\/)/.test(rel)) {
+    for (const ref of source.matchAll(/\bbackend\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+      if (!Object.hasOwn(backend, ref[1])) fail('后端导出缺失: ' + rel + ' → ' + ref[1]);
     }
   }
 }
 
-// 3. Check backend.<PROP> references in main.js and server.js exist on backend exports
-for (const rel of ['main.js', 'server.js']) {
-  const src = fs.readFileSync(path.join(shellDir, rel), 'utf8');
-  for (const m of src.matchAll(/\bbackend\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
-    if (!Object.hasOwn(backend, m[1])) {
-      fail('导出缺失: ' + rel + ' 引用了 backend.' + m[1] + '，但 shell/backend.js 未导出');
-    }
-  }
-}
-
-// 4. Verify UI element IDs referenced in src/ui/*.js exist in src/ui/index.html
 const html = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
-for (const match of html.matchAll(/<script src="([^"]+\.js)"/g)) {
-  if (!fs.existsSync(path.join(uiDir, match[1])) ||
-      !(packagedFiles.has('ui/' + match[1]) || packagedFiles.has('ui/**/*'))) {
-    fail('UI 脚本缺失或未打包: ' + match[1]);
-  }
-}
-for (const file of packagedFiles) {
-  if (!file.endsWith('.js') || file.includes('*')) continue;
-  const source = file.startsWith('ui/') ? path.join(uiDir, file.slice(3)) : path.join(shellDir, file);
-  if (!fs.existsSync(source)) fail('打包清单引用了不存在的文件: ' + file);
-}
-const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
+const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 const dynamicIds = new Set(['side-restart']);
-for (const file of fs.readdirSync(uiDir).filter(f => /\.js$/.test(f))) {
-  const src = fs.readFileSync(path.join(uiDir, file), 'utf8');
-  for (const m of src.matchAll(/\$\(['"]([a-z0-9-]+)['"]\)/g)) {
-    if (!htmlIds.has(m[1]) && !dynamicIds.has(m[1])) {
-      fail('DOM ID 缺失: src/ui/' + file + " 引用了 $('" + m[1] + "')，但 index.html 中未定义");
+for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+  if (!fs.existsSync(path.join(uiDir, match[1]))) fail('UI 脚本缺失: ' + match[1]);
+}
+for (const name of buildFiles.filter(name => name.endsWith('.js') && !name.includes('*'))) {
+  const file = name.startsWith('ui/') ? path.join(uiDir, name.slice(3)) : path.join(shellDir, name);
+  if (!fs.existsSync(file)) fail('打包清单引用了不存在的文件: ' + name);
+}
+for (const file of uiFiles) {
+  const rel = relative(uiDir, file);
+  if (!isPackaged('ui/' + rel)) fail('UI 资源未打包: ' + rel);
+  if (!isScript(file)) continue;
+  const source = fs.readFileSync(file, 'utf8');
+  for (const m of source.matchAll(/\$\(['"]([a-z0-9-]+)['"]\)/g)) {
+    if (!ids.has(m[1]) && !dynamicIds.has(m[1])) fail('DOM ID 缺失: ' + rel + ' → #' + m[1]);
+  }
+  if (rel.startsWith('chapter-')) {
+    for (const m of source.matchAll(/\bview\(['"]([a-z0-9-]+)['"]\)/g)) {
+      if (!ids.has('chapter-' + m[1])) fail('DOM ID 缺失: ' + rel + ' → #chapter-' + m[1]);
     }
   }
-  if (file.startsWith('chapter-')) {
-    for (const m of src.matchAll(/\bview\(['"]([a-z0-9-]+)['"]\)/g)) {
-      const id = 'chapter-' + m[1];
-      if (!htmlIds.has(id)) {
-        fail('DOM ID 缺失: src/ui/' + file + ' 引用了 view(\'' + m[1] + '\')（#' + id + '），但 index.html 中未定义');
-      }
-    }
-  }
+}
+for (const file of plugins) {
+  if (/\.(?:js|json|css|html)$/.test(file) && fs.readFileSync(file).includes(13)) fail('插件须使用 LF: ' + relative(repo, file));
 }
 
 if (errors.length) {

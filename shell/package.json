@@ -35,6 +35,8 @@
       "main.js",
       "backend.js",
       "server.js",
+      "routes/**/*.js",
+      "selftest.js",
       "agent-api.js",
       "audio-export.js",
       "chapter-ai.js",
