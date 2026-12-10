@@ -1,6 +1,293 @@
 'use strict';
 
 const BATCH_SAMPLES = 11520;
+const SAMPLE_RATE = 24000;
+const TARGETS = { audiobook: -18, podcast: -16 };
+const amplitude = db => 10 ** (db / 20);
+const db = value => 20 * Math.log10(value);
+
+function biquad(b0, b1, b2, a1, a2) {
+  let z1 = 0;
+  let z2 = 0;
+  return input => {
+    const output = b0 * input + z1;
+    z1 = b1 * input - a1 * output + z2;
+    z2 = b2 * input - a2 * output;
+    return output;
+  };
+}
+
+function highPass(freq, q, normalize = true) {
+  const k = Math.tan(Math.PI * freq / SAMPLE_RATE);
+  const a0 = 1 + k / q + k * k;
+  const b = normalize ? 1 / a0 : 1;
+  return biquad(b, -2 * b, b, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
+}
+
+function measureLoudness(samples) {
+  // ITU-R BS.1770 K weighting adapted to the application's 24 kHz mono PCM.
+  const k = Math.tan(Math.PI * 1681.974450955533 / SAMPLE_RATE);
+  const q = 0.7071752369554196;
+  const vh = amplitude(3.999843853973347);
+  const vb = vh ** 0.4996667741545416;
+  const a0 = 1 + k / q + k * k;
+  const shelf = biquad((vh + vb * k / q + k * k) / a0, 2 * (k * k - vh) / a0,
+    (vh - vb * k / q + k * k) / a0, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
+  const rlb = highPass(38.13547087602444, 0.5003270373238773, false);
+  const step = SAMPLE_RATE / 10;
+  const blocks = [];
+  const recent = new Float64Array(4);
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const weighted = rlb(shelf(samples[i]));
+    sum += weighted * weighted;
+    if ((i + 1) % step === 0) {
+      const hop = (i + 1) / step - 1;
+      recent[hop % 4] = sum;
+      if (hop >= 3) blocks.push((recent[0] + recent[1] + recent[2] + recent[3]) / (4 * step));
+      sum = 0;
+    }
+  }
+  if (!blocks.length && samples.length) {
+    blocks.push((sum + recent[0] + recent[1] + recent[2]) / samples.length);
+  }
+  const absolute = blocks.filter(power => power > 10 ** ((-70 + 0.691) / 10));
+  if (!absolute.length) return -Infinity;
+  const mean = values => values.reduce((total, value) => total + value, 0) / values.length;
+  const relative = mean(absolute) / 10;
+  return -0.691 + 10 * Math.log10(mean(absolute.filter(power => power >= relative)));
+}
+
+// Polyphase windowed sinc interpolation, including the original sample (4x).
+const phases = [0.25, 0.5, 0.75].map(phase => {
+  const taps = Array.from({ length: 12 }, (_, tap) => {
+    const x = phase - (tap - 5);
+    return Math.sin(Math.PI * x) / (Math.PI * x) *
+      (0.42 + 0.5 * Math.cos(Math.PI * x / 6) + 0.08 * Math.cos(2 * Math.PI * x / 6));
+  });
+  const gain = taps.reduce((sum, tap) => sum + tap, 0);
+  return taps.map(tap => tap / gain);
+});
+
+function peakAt(samples, i) {
+  let peak = Math.abs(samples[i]);
+  for (const phase of phases) {
+    let value = 0;
+    if (i >= 5 && i + 6 < samples.length) {
+      for (let j = 0; j < 12; j++) value += samples[i + j - 5] * phase[j];
+    } else {
+      for (let j = 0; j < 12; j++) value += (samples[i + j - 5] || 0) * phase[j];
+    }
+    peak = Math.max(peak, Math.abs(value));
+  }
+  return peak;
+}
+
+function truePeak(samples) {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, peakAt(samples, i));
+  return db(peak);
+}
+
+function limit(samples, musicTrack) {
+  const ceiling = -1.15;
+  const knee = 2;
+  const lookahead = Math.round(SAMPLE_RATE * 0.005);
+  const recovery = Math.exp(-1 / (SAMPLE_RATE * 0.08));
+  const ring = lookahead + 2;
+  const indexes = new Int32Array(ring);
+  const levels = new Float32Array(ring);
+  let head = 0;
+  let tail = 0;
+  let gainDb = 0;
+  let scanned = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (head !== tail && indexes[head % ring] < i) head++;
+    for (; scanned < Math.min(samples.length, i + lookahead + 1); scanned++) {
+      const peak = peakAt(samples, scanned);
+      while (tail > head && levels[(tail - 1) % ring] <= peak) tail--;
+      indexes[tail % ring] = scanned;
+      levels[tail % ring] = peak;
+      tail++;
+    }
+    const over = db(levels[head % ring]) - ceiling;
+    const reduction = over >= knee / 2 ? over : over <= -knee / 2 ? 0 : (over + knee / 2) ** 2 / (2 * knee);
+    gainDb = Math.min(-reduction, gainDb * recovery);
+    const gain = amplitude(gainDb);
+    samples[i] *= gain;
+    if (musicTrack) musicTrack[i] *= gain;
+  }
+  const excess = truePeak(samples) - ceiling;
+  if (excess > 0) {
+    const gain = amplitude(-excess);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] *= gain;
+      if (musicTrack) musicTrack[i] *= gain;
+    }
+  }
+}
+
+function bounded(value, fallback, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+function mixMaster(voice, music, options = {}, keepMusic = false) {
+  const hasMusic = Boolean(music?.length);
+  const leading = hasMusic ? Math.round(bounded(options.introSec, 0, 0, 15) * SAMPLE_RATE) : 0;
+  const mix = new Float32Array(leading + voice.length);
+  const target = Object.hasOwn(TARGETS, options.preset) ? TARGETS[options.preset] : undefined;
+  const highpass = highPass(80, Math.SQRT1_2);
+  let gate = 1;
+  for (let i = 0; i < voice.length; i++) {
+    const value = target === undefined ? voice[i] : highpass(voice[i]);
+    if (options.roomGate && target !== undefined) {
+      const open = Math.abs(value) > amplitude(-49) ? 1 : 0.25;
+      gate += (open - gate) * (open > gate ? 0.005 : 0.00013);
+    }
+    mix[leading + i] = value * gate;
+  }
+  if (target !== undefined) {
+    const measured = measureLoudness(mix);
+    if (Number.isFinite(measured)) {
+      const gain = amplitude(bounded(target - measured, 0, -48, 24));
+      for (let i = leading; i < mix.length; i++) mix[i] *= gain;
+    }
+  }
+  const musicTrack = hasMusic && keepMusic ? new Float32Array(mix.length) : null;
+  if (hasMusic) {
+    const level = amplitude(bounded(options.musicDb, -18, -42, 0));
+    const duck = amplitude(bounded(options.duckDb, -12, -36, 0));
+    const fade = Math.round(bounded(options.fadeSec, 2, 0, 15) * SAMPLE_RATE);
+    const attack = 1 - Math.exp(-1000 / (SAMPLE_RATE * bounded(options.attackMs, 35, 5, 1000)));
+    const release = 1 - Math.exp(-1000 / (SAMPLE_RATE * bounded(options.releaseMs, 330, 30, 5000)));
+    const threshold = amplitude(-42);
+    let envelope = 0;
+    for (let i = 0; i < mix.length; i++) {
+      const detector = Math.min(1, Math.abs(mix[i]) / threshold);
+      envelope += (detector - envelope) * (detector > envelope ? attack : release);
+      const fadeGain = fade ? Math.min(1, (mix.length - i - 1) / fade) : 1;
+      // Crossfade the wrap to avoid discontinuities in short music loops.
+      const crossfade = Math.min(Math.round(SAMPLE_RATE * 0.03), Math.floor(music.length / 4));
+      const period = music.length - crossfade;
+      const pos = i < music.length ? i : crossfade + (i - music.length) % period;
+      let source = music[pos];
+      if (crossfade && pos >= period) {
+        const balance = (pos - period + 1) / crossfade;
+        source += (music[pos - period] - source) * balance;
+      }
+      const sample = source * level * (1 - envelope * (1 - duck)) * fadeGain;
+      if (musicTrack) musicTrack[i] = sample;
+      mix[i] += sample;
+    }
+  }
+  if (target !== undefined || hasMusic) limit(mix, musicTrack);
+  return { mix, musicTrack, leading };
+}
+
+function pcm24kWav(wav) {
+  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('需要 PCM WAV 音频。');
+  }
+  let format = false;
+  let data;
+  for (let pos = 12; pos + 8 <= wav.length;) {
+    const name = wav.toString('ascii', pos, pos + 4);
+    const bytes = wav.readUInt32LE(pos + 4);
+    const start = pos + 8;
+    if (start + bytes > wav.length) throw new Error('WAV 数据不完整。');
+    if (name === 'fmt ' && bytes >= 16) {
+      format = wav.readUInt16LE(start) === 1 && wav.readUInt16LE(start + 2) === 1 &&
+        wav.readUInt32LE(start + 4) === SAMPLE_RATE && wav.readUInt16LE(start + 14) === 16;
+    }
+    if (name === 'data') data = wav.subarray(start, start + bytes);
+    pos = start + bytes + (bytes % 2);
+  }
+  if (!format || !data?.length || data.length % 2) throw new Error('需要 24 kHz 单声道 16 位 PCM WAV。');
+  return data;
+}
+
+function wavFromPcm(pcm, leading = 0) {
+  const bytes = pcm.length + 2 * leading;
+  const wav = Buffer.alloc(44 + bytes);
+  wav.write('RIFF');
+  wav.writeUInt32LE(36 + bytes, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(SAMPLE_RATE, 24);
+  wav.writeUInt32LE(SAMPLE_RATE * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(bytes, 40);
+  pcm.copy(wav, 44 + leading * 2);
+  return wav;
+}
+
+function decodeSamples(pcm) {
+  const samples = new Float32Array(pcm.length / 2);
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(2 * i) / 32768;
+  return samples;
+}
+
+function encodeSamples(samples) {
+  const pcm = Buffer.allocUnsafe(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), 2 * i);
+  }
+  return pcm;
+}
+
+function alignSrt(text, leading) {
+  if (!leading) return text;
+  const offset = Math.round(leading * 1000 / SAMPLE_RATE);
+  return text.replace(/^(\d+:\d{2}:\d{2}[,.]\d{3})\s+-->\s+(\d+:\d{2}:\d{2}[,.]\d{3})(?=[\t \r]*$)/gm, (_, start, end) => {
+    function shift(time) {
+      const [h, m, s, ms] = time.split(/[:,.]/).map(Number);
+      const value = ((h * 60 + m) * 60 + s) * 1000 + ms + offset;
+      return [Math.floor(value / 3600000), Math.floor(value / 60000) % 60, Math.floor(value / 1000) % 60]
+        .map(part => String(part).padStart(2, '0')).join(':') + ',' + String(value % 1000).padStart(3, '0');
+    }
+    return shift(start) + ' --> ' + shift(end);
+  });
+}
+
+async function masterExport({ voiceWav, musicWav, options, format, srt, stems, zip }) {
+  const voice = pcm24kWav(voiceWav);
+  const music = musicWav && pcm24kWav(musicWav);
+  const isRaw = options.preset !== 'audiobook' && options.preset !== 'podcast' && !music;
+  if (isRaw && format === 'wav') return voiceWav;
+  const rendered = isRaw ? { leading: 0 } : mixMaster(decodeSamples(voice), music && decodeSamples(music), options, format === 'zip');
+  const pcm = isRaw ? voice : encodeSamples(rendered.mix);
+  if (format === 'mp3') {
+    return encodeMp3FromTimeline([{ chunks: [pcm], samples: pcm.length / 2 }], 0, SAMPLE_RATE);
+  }
+  const full = wavFromPcm(pcm);
+  if (format === 'wav') return full;
+  const entries = [
+    { name: '00-master.wav', data: full },
+    { name: 'chapter.srt', data: Buffer.from(alignSrt(srt, rendered.leading)) }
+  ];
+  if (rendered.musicTrack) {
+    entries.push({ name: 'music.wav', data: wavFromPcm(encodeSamples(rendered.musicTrack)) });
+  }
+  if (stems) {
+    const archive = Uint8Array.from(stems).buffer;
+    const tracks = (await zip.zipEntries(archive)).filter(entry => /^\d{2,3}-[^/\\]+\.wav$/i.test(entry.name));
+    if (tracks.length > 100 || tracks.some(track => track.method !== 0)) throw new Error('分轨 ZIP 格式无效。');
+    for (const [index, track] of tracks.entries()) {
+      const content = Buffer.from(await zip.readEntry(archive, track));
+      const original = pcm24kWav(content);
+      if (original.length !== voice.length) throw new Error('分轨长度与人声时间轴不一致。');
+      const name = String(index + 1).padStart(2, '0') + '-' + sanitizeTrackName(track.name.slice(track.name.indexOf('-') + 1), 'track.wav');
+      entries.push({ name, data: rendered.leading ? wavFromPcm(original, rendered.leading) : content });
+    }
+  } else {
+    entries.push({ name: '01-voice.wav', data: wavFromPcm(voice, rendered.leading) });
+  }
+  return Buffer.from(await zip.buildZip(entries).arrayBuffer());
+}
 
 async function loadMp3Encoder() {
   const mod = await import('@breezystack/lamejs');
@@ -103,4 +390,19 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   return Buffer.from(await blob.arrayBuffer());
 }
 
-module.exports = { encodeMp3FromTimeline, buildStemsZip };
+module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, alignSrt, pcm24kWav, wavFromPcm };
+
+const { isMainThread, parentPort, workerData } = require('node:worker_threads');
+if (!isMainThread && workerData?.audioExport) {
+  const { voiceWav, musicWav, stems, zipPath, ...options } = workerData.audioExport;
+  masterExport({
+    ...options,
+    voiceWav: Buffer.from(voiceWav),
+    musicWav: musicWav && Buffer.from(musicWav),
+    stems: stems && Buffer.from(stems),
+    zip: require(zipPath)
+  }).then(buffer => {
+    const bytes = Uint8Array.from(buffer);
+    parentPort.postMessage({ bytes }, [bytes.buffer]);
+  }).catch(error => parentPort.postMessage({ error: error.message }));
+}

@@ -331,6 +331,7 @@
           </div>
           <div class="export-opts">
             <label><input id="b-polish" type="checkbox" checked> 音频优化（去静音 · 淡入淡出 · 均衡音量）</label>
+            <div id="b-master"></div>
             <label>字幕单行
               <select id="b-srt-max" aria-label="字幕单行字数">
                 <option value="0">按原段不拆</option>
@@ -542,6 +543,7 @@
         <div class="export-opts">
           <label><input id="chapter-include-speakers" type="checkbox"> 字幕显示角色名</label>
           <label><input id="chapter-polish" type="checkbox" checked> 音频优化（去静音 · 淡入淡出 · 均衡音量）</label>
+          <div id="chapter-master"></div>
           <label>字幕单行
             <select id="chapter-srt-max" aria-label="章节字幕单行字数">
               <option value="0">按原段不拆</option>
@@ -783,6 +785,7 @@
   <p id="lexicon-status" role="status"></p>
 </dialog>
 <script src="audio.js"></script>
+<script src="master-ui.js"></script>
 <script src="lexicon-ui.js"></script>
 <script src="longform.js"></script>
 <script src="chapter.js"></script>

@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "2.0.2",
+      "version": "2.1.0",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -30,18 +30,18 @@
         },
         {
           "path": "panel.html",
-          "bytes": 8672,
-          "sha256": "8b1971a1d32728bc2ad7fa415c07abe743ce63c9480abb16b3cf5a07cbb85ac4"
+          "bytes": 8910,
+          "sha256": "2beaac0f290ca7833d2f2b8826d8dc2b41be1b2b7c0868df7424608f2c39b446"
         },
         {
           "path": "panel.js",
-          "bytes": 31658,
-          "sha256": "217ff543928e740bb571fcef9cb6a2e3b79e9ff08353963c9e5665913344d804"
+          "bytes": 33380,
+          "sha256": "38b39f0b13af96246a5b0d0a843395ee7c9aee585ab90ebd71fd43e0912b2166"
         },
         {
           "path": "plugin.json",
           "bytes": 614,
-          "sha256": "2632683f539e5408c0dafdf4b684393fe78f67ae7a04b06eef2bb2e4706e716c"
+          "sha256": "fe112779100f91a5507eeafd0482e6f3b756d709af0fee0351ac33535f8a251d"
         },
         {
           "path": "server.js",

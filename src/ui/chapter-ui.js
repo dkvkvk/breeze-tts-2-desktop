@@ -25,6 +25,7 @@ function bindChapter() {
   const aliasTarget = view('alias-target');
   const output = view('output');
   const player = generatedAudio(view('player'));
+  const master = VoiceTrackMaster.bind(view('master'));
   const history = view('history');
   const api = '/api/v1/jobs';
   const aiPath = '/api/v1/chapter-ai/';
@@ -1042,10 +1043,10 @@ function bindChapter() {
     }
   }
 
-  async function play(route) {
+  async function play(route, full = false) {
     const id = job.id;
     try {
-      const audio = await (await request(route)).blob();
+      const audio = full ? await exportOutput('wav') : await (await request(route)).blob();
       if (job?.id === id && !dirty()) player.listen(audio);
     } catch (error) { toast(error.message); }
   }
@@ -1062,23 +1063,38 @@ function bindChapter() {
 
   async function download(ext) {
     const filename = (title.value.trim() || job.title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '章节配音';
-    try { downloadBlob(await (await request(partial(ext))).blob(), filename + '.' + ext); }
+    try { downloadBlob(await exportOutput(ext), filename + '.' + ext); }
     catch (error) { toast(error.message); }
   }
 
-  async function downloadStems() {
-    const filename = (title.value.trim() || job.title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '章节配音';
+  function stemsRoute() {
     const params = new URLSearchParams();
     if (view('include-speakers').checked) params.set('speakers', '1');
     if (view('polish')?.checked) params.set('polish', '1');
     const maxChars = Number(view('srt-max')?.value || 0);
     if (maxChars > 0) params.set('maxChars', String(maxChars));
     const query = params.toString();
+    return jobPath() + '/stems' + (query ? '?' + query : '');
+  }
+
+  function exportOutput(ext) {
+    if (!master.enabled()) return request(ext === 'zip' ? stemsRoute() : partial(ext)).then(res => res.blob());
+    const wav = partial('wav');
+    const srt = partial('srt');
+    const stems = stemsRoute();
+    return master.exportAudio(ext, {
+      wav: () => request(wav).then(res => res.blob()),
+      srt: () => request(srt).then(res => res.text()),
+      stems: () => request(stems).then(res => res.blob())
+    });
+  }
+
+  async function downloadStems() {
+    const filename = (title.value.trim() || job.title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '章节配音';
     const btn = view('stems');
     if (btn) btn.disabled = true;
     try {
-      const res = await request(jobPath() + '/stems' + (query ? '?' + query : ''));
-      downloadBlob(await res.blob(), filename + '-分轨.zip');
+      downloadBlob(await exportOutput('zip'), filename + '-分轨.zip');
     } catch (error) { toast(error.message); }
     finally { refresh(); }
   }
@@ -1252,7 +1268,7 @@ function bindChapter() {
   view('go').onclick = () => submit(false);
   view('save').onclick = () => submit(true);
   view('stop').onclick = stop;
-  view('play').onclick = () => play(partial('wav'));
+  view('play').onclick = () => play(partial('wav'), true);
   view('wav').onclick = () => download('wav');
   if (view('mp3')) view('mp3').onclick = () => download('mp3');
   if (view('stems')) view('stems').onclick = downloadStems;

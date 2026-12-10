@@ -28,6 +28,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   const toggleAllBtn = q('#aid-toggle-all');
   const resultEl = q('#aid-result');
   const playerEl = q('#aid-player');
+  const master = api.master?.bind(q('#aid-master'));
 
   const SAMPLE_ARTICLE = [
     '暴雨后的旧书店安静得只剩挂钟滴答作响。柜台后，老板林默缓缓合上一本泛黄的笔记本。',
@@ -41,6 +42,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   const expandedSet = new Set();
   let finalWav = null;
   let finalSrt = '';
+  let finalTracks = [];
+  let finalSamples = 0;
   let finalUrl = null;
   let abortCtrl = null;
   let previewAudio = null;
@@ -587,7 +590,7 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
   function rebuildFinalMix() {
     if (!storyboard) return;
     const valid = storyboard.shots
-      .map((s, idx) => (shotClips[idx] && shotClips[idx].clip ? { ...shotClips[idx].clip, text: s.text, pauseMs: s.pauseMs || 550 } : null))
+      .map((s, idx) => (shotClips[idx] && shotClips[idx].clip ? { ...shotClips[idx].clip, text: s.text, speaker: s.speaker, pauseMs: s.pauseMs ?? 550 } : null))
       .filter(Boolean);
     if (!valid.length) { resultEl.hidden = true; return; }
 
@@ -596,8 +599,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     let cursor = 0;
     for (let i = 0; i < valid.length; i++) {
       const cleaned = api.longform.processClip(valid[i], { trimSilence: true, normalize: true, fadeMs: 12 });
-      processed.push({ ...cleaned, start: cursor, text: valid[i].text });
-      cursor += cleaned.samples + (i < valid.length - 1 ? Math.round((valid[i].pauseMs || 550) * sr / 1000) : 0);
+      processed.push({ ...cleaned, start: cursor, text: valid[i].text, speaker: valid[i].speaker });
+      cursor += cleaned.samples + (i < valid.length - 1 ? Math.round(valid[i].pauseMs * sr / 1000) : 0);
     }
     const pcm = new Int16Array(cursor);
     for (const clip of processed) {
@@ -610,6 +613,8 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     }
     finalWav = new Blob([api.longform.wavHeader(pcm.byteLength), new Uint8Array(pcm.buffer)], { type: 'audio/wav' });
     finalSrt = api.longform.srt(processed, { maxLineChars: 22 });
+    finalTracks = processed;
+    finalSamples = cursor;
     if (finalUrl) URL.revokeObjectURL(finalUrl);
     finalUrl = URL.createObjectURL(finalWav);
     playerEl.src = finalUrl;
@@ -768,8 +773,47 @@ VoiceTrackPlugins.register('ai-director', function (root, api) {
     if (!storyboard) return;
     api.downloadBlob(new Blob([JSON.stringify(storyboard, null, 2) + '\n'], { type: 'application/json;charset=utf-8' }), 'ai-storyboard.json');
   };
-  q('#aid-dl-wav').onclick = () => { if (finalWav) api.downloadBlob(finalWav, 'ai-director.wav'); };
-  q('#aid-dl-srt').onclick = () => { if (finalSrt) api.downloadBlob(new Blob([finalSrt], { type: 'text/plain;charset=utf-8' }), 'ai-director.srt'); };
+  async function makeStems(clips, samples) {
+    const tracks = Map.groupBy(clips, clip => clip.speaker);
+    if (tracks.size * samples * 2 > 120 * 1024 * 1024) throw new Error('分轨过大，请分段导出。');
+    const entries = [];
+    for (const [speaker, lines] of tracks) {
+      const pcm = new Uint8Array(samples * 2);
+      for (const line of lines) {
+        let offset = line.start * 2;
+        for (const chunk of line.chunks) {
+          pcm.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+      }
+      const wav = new Blob([api.longform.wavHeader(pcm.length), pcm]);
+      const name = speaker.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+      entries.push({ name: String(entries.length + 1).padStart(2, '0') + '-' + name + '.wav', data: new Uint8Array(await wav.arrayBuffer()) });
+    }
+    return api.audio.buildZip(entries);
+  }
+
+  async function exportAudio(format) {
+    if (!finalWav) return;
+    const wav = finalWav;
+    const srt = finalSrt;
+    const tracks = finalTracks;
+    const samples = finalSamples;
+    try {
+      const blob = master && (master.enabled() || format === 'mp3' || format === 'zip')
+        ? await master.exportAudio(format, { wav: () => wav, srt: () => srt, stems: () => makeStems(tracks, samples) })
+        : format === 'wav' ? wav : new Blob([srt], { type: 'text/plain;charset=utf-8' });
+      api.downloadBlob(blob, 'ai-director.' + format);
+    } catch (error) {
+      api.toast(error.message);
+    }
+  }
+  for (const [format, button] of [['wav', 'wav'], ['srt', 'srt'], ['mp3', 'mp3'], ['zip', 'stems']]) {
+    const element = q('#aid-dl-' + button);
+    if (!element) continue;
+    element.hidden = !master && (format === 'mp3' || format === 'zip');
+    element.onclick = () => exportAudio(format);
+  }
   q('#aid-to-chapter').onclick = () => {
     if (!storyboard) return;
     api.sendToChapter(storyboard.shots.map(s => s.speaker + '：' + s.text).join('\n'), storyboard.title);

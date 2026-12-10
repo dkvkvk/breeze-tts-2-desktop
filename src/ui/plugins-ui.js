@@ -75,6 +75,7 @@
       longform: BreezeLongform,
       chapter: VoiceTrackChapter,
       audio: BreezeAudio,
+      master: window.VoiceTrackMaster,
       sendToLongform: (text) => {
         const el = $('b-text');
         if (el) {

@@ -45,6 +45,7 @@ function bindLongform() {
   const mp3 = $('b-mp3');
   const subtitles = $('b-srt');
   const polish = $('b-polish');
+  const master = VoiceTrackMaster.bind($('b-master'));
   const srtMax = $('b-srt-max');
   const progress = $('b-progress');
   const status = $('b-status');
@@ -430,15 +431,22 @@ function bindLongform() {
     if (!job) return;
     const safeName = (name || 'breeze-长文配音').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'breeze-长文配音';
     try {
-      const blob = await (await req(partialUrl(ext))).blob();
+      const blob = await exportOutput(ext);
       downloadBlob(blob, safeName + '.' + ext);
     } catch (error) { toast(error.message); }
+  }
+
+  function exportOutput(ext) {
+    if (!master.enabled()) return req(partialUrl(ext)).then(res => res.blob());
+    const wav = partialUrl('wav');
+    const srt = partialUrl('srt');
+    return master.exportAudio(ext, { wav: () => req(wav).then(res => res.blob()), srt: () => req(srt).then(res => res.text()) });
   }
 
   playAll.onclick = async () => {
     if (!job) return;
     try {
-      const blob = await (await req(partialUrl('wav'))).blob();
+      const blob = await exportOutput('wav');
       listen(blob);
     } catch (error) { toast(error.message); }
   };

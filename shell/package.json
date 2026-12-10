@@ -46,6 +46,7 @@
       "sync-ui.js",
       "ui/**/*",
       "ui/lexicon-ui.js",
+      "ui/master-ui.js",
       "assets/**/*"
     ],
     "extraResources": [

@@ -121,8 +121,11 @@
 
           <div class="aid-result" id="aid-result" hidden>
             <audio id="aid-player" controls></audio>
+            <div id="aid-master"></div>
             <div class="aid-actions">
               <button type="button" class="btn btn-sm btn-primary" id="aid-dl-wav">导出 WAV</button>
+              <button type="button" class="btn btn-sm" id="aid-dl-mp3" hidden>导出 MP3</button>
+              <button type="button" class="btn btn-sm" id="aid-dl-stems" hidden>分轨 ZIP</button>
               <button type="button" class="btn btn-sm" id="aid-dl-srt">导出 SRT</button>
               <button type="button" class="btn btn-sm btn-ghost" id="aid-export-json">分镜 JSON</button>
               <button type="button" class="btn btn-sm btn-ghost" id="aid-to-chapter">发往章节配音</button>
