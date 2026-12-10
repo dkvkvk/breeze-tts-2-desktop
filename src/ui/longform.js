@@ -19,8 +19,8 @@ const BreezeLongform = (() => {
     return latin > 0 && latin >= cjk * 3 ? latinPieceLength : pieceLength;
   }
 
-  function splitScript(script) {
-    if (script.length > maxChars) throw new Error('一次最多处理 ' + maxChars + ' 字，请拆成几次生成。');
+  function splitScript(script, { textLimit = maxChars, pieceLimit = maxPieces } = {}) {
+    if (script.length > textLimit) throw new Error('一次最多处理 ' + textLimit + ' 字，请拆成几次生成。');
     const pieces = [];
     for (const line of script.split(/\r\n?|\n/)) {
       const chars = Array.from(line.trim());
@@ -48,7 +48,7 @@ const BreezeLongform = (() => {
         }
         const text = chars.slice(start, end).join('').trim();
         if (text) pieces.push(text);
-        if (pieces.length > maxPieces) throw new Error('分段超过 ' + maxPieces + ' 段，请拆成几次生成。');
+        if (pieces.length > pieceLimit) throw new Error('分段超过 ' + pieceLimit + ' 段，请拆成几次生成。');
         start = end;
       }
     }

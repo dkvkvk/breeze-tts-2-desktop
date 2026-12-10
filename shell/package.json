@@ -48,9 +48,21 @@
       "ui/lexicon-ui.js",
       "ui/master-ui.js",
       "ui/outputs-player.js",
+      "ui/quick-speech-ui.js",
+      "ui/chapter-document-ui.js",
+      "ui/chapter-export-ui.js",
+      "ui/chapter-ai-ui.js",
       "assets/**/*"
     ],
     "extraResources": [
+      {
+        "from": "../plugins",
+        "to": "bundled-plugins",
+        "filter": [
+          "registry.json",
+          "ai-director/**/*"
+        ]
+      },
       {
         "from": "presets",
         "to": "presets",

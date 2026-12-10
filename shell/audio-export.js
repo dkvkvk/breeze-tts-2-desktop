@@ -360,6 +360,9 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   }
 
   const totalBytes = totalSamples * 2;
+  if (tracks.size * (44 + totalBytes) > 128 * 1024 * 1024) {
+    throw Object.assign(new Error('分轨超过 128 MiB，请分章或减少分轨数量后导出。'), { status: 413 });
+  }
   const header = wavHeader(totalBytes);
   const entries = [];
   let index = 0;

@@ -220,7 +220,7 @@ function bindLongform() {
   }
 
   async function startOrUpdate(redoSegment = null) {
-    if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
+    if (QuickSpeech.busy()) { toast('已有合成任务，完成或停止后再生成。'); return; }
     if (importing || submitting || locking || isBusy() || !pieces.length) return;
     const settings = inputs();
     if (segmentSeeds.length !== pieces.length) segmentSeeds = pieces.map(() => undefined);
@@ -229,6 +229,7 @@ function bindLongform() {
     }
     const spec = {
       title: name,
+      workspace: 'longform',
       source: settings.text,
       mode: 'novel',
       pauseMs: settings.pauseMs,
@@ -252,7 +253,7 @@ function bindLongform() {
 
     submitting = true;
     clearPlayer();
-    resetPlayback();
+    QuickSpeech.resetPlayback();
     $('b-result').hidden = false;
     if (!revising && !resuming) makeRows(pieces);
     refresh();
@@ -336,14 +337,15 @@ function bindLongform() {
           : '天色渐亮，窗外传来轻轻的脚步声。我们先到门口看看，再决定往哪里走。';
         const signal = AbortSignal.timeout(180000);
         const response = await req('/api/speech', {
-          method: 'POST', body: buildSpeechForm(refText, desc, '', null, ''), signal
+          method: 'POST', body: QuickSpeech.buildSpeechForm(refText, desc, '', null, ''), signal,
+          headers: { 'X-VoiceTrack-Spoken': '1' }
         });
         const clip = await BreezeLongform.readPcm(response, BreezeLongform.sampleRate * 30, signal);
         const wav = BreezeLongform.wav([{ ...clip, start: 0 }], 0);
         const displayName = '长文锁定-' + new Date().toTimeString().slice(0, 5).replace(':', '');
         const fd = new FormData();
         fd.append('ref_audio', wav, 'locked.wav');
-        fd.append('ref_text', refText);
+        fd.append('ref_text', QuickSpeech.spokenText(response, refText));
         fd.append('description', desc.slice(0, 1000));
         fd.append('metadata', JSON.stringify({ display_name: displayName }));
         fd.append('name', 'longform-' + crypto.randomUUID().slice(0, 8));
@@ -365,7 +367,7 @@ function bindLongform() {
   }
 
   file.onchange = async () => {
-    const script = fileOf(file);
+    const script = QuickSpeech.fileOf(file);
     if (!script) return;
     importing = true;
     file.disabled = true;

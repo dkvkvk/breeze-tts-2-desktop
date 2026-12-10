@@ -71,6 +71,11 @@ for (const match of html.matchAll(/<script src="([^"]+\.js)"/g)) {
     fail('UI 脚本缺失或未打包: ' + match[1]);
   }
 }
+for (const file of packagedFiles) {
+  if (!file.endsWith('.js') || file.includes('*')) continue;
+  const source = file.startsWith('ui/') ? path.join(uiDir, file.slice(3)) : path.join(shellDir, file);
+  if (!fs.existsSync(source)) fail('打包清单引用了不存在的文件: ' + file);
+}
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 const dynamicIds = new Set(['side-restart']);
 for (const file of fs.readdirSync(uiDir).filter(f => /\.js$/.test(f))) {
@@ -80,11 +85,11 @@ for (const file of fs.readdirSync(uiDir).filter(f => /\.js$/.test(f))) {
       fail('DOM ID 缺失: src/ui/' + file + " 引用了 $('" + m[1] + "')，但 index.html 中未定义");
     }
   }
-  if (file === 'chapter-ui.js') {
+  if (file.startsWith('chapter-')) {
     for (const m of src.matchAll(/\bview\(['"]([a-z0-9-]+)['"]\)/g)) {
       const id = 'chapter-' + m[1];
       if (!htmlIds.has(id)) {
-        fail('DOM ID 缺失: src/ui/chapter-ui.js 引用了 view(\'' + m[1] + '\')（#' + id + '），但 index.html 中未定义');
+        fail('DOM ID 缺失: src/ui/' + file + ' 引用了 view(\'' + m[1] + '\')（#' + id + '），但 index.html 中未定义');
       }
     }
   }

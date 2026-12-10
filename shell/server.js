@@ -181,7 +181,10 @@ function start(opts) {
     const root = backend?.getPaths?.()?.dataRoot;
     return root ? createLexicon(root) : null;
   };
-  const speak = (text, entries = lexicon()?.list()) => applyLexicon(text, entries);
+  const spokenSnapshot = () => {
+    const entries = lexicon()?.list() || [];
+    return text => applyLexicon(text, entries);
+  };
   let foreground = 0;
   let changingModel = false;
   let mastering = false;
@@ -189,7 +192,8 @@ function start(opts) {
   const agentApi = createAgentApi({
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
-    foregroundBusy: () => foreground > 0 || changingModel, speak
+    foregroundBusy: () => foreground > 0 || changingModel, spokenSnapshot,
+    archiveOutput: entry => getOutputs()?.save(entry)
   });
   let pluginManager = opts.pluginManager || null;
   function getPlugins() {
@@ -220,15 +224,20 @@ function start(opts) {
   let server = null;
 
   const handler = async (req, res) => {
-    const url = new URL(req.url, 'http://127.0.0.1');
-    const p = url.pathname;
     try {
+      let url;
+      try { url = new URL(req.url, 'http://127.0.0.1'); }
+      catch { return json(res, { error: '请求路径无效。' }, 400); }
+      const p = url.pathname;
       if (p.startsWith('/api/v1/')) return agentApi.handle(req, res, url);
       if (!isAllowedLoopback(req)) return json(res, { error: '接口仅接受本机请求。' }, 403);
-      if ((p.startsWith('/local/') || p.startsWith('/plugins/')) && desktopBytes.length) {
+      if (p.startsWith('/local/') || p.startsWith('/plugins/')) {
         const received = req.headers['x-voicetrack-desktop'];
-        if (typeof received !== 'string' || !equalToken(desktopBytes, received)) {
+        if (!desktopBytes.length || typeof received !== 'string' || !equalToken(desktopBytes, received)) {
           return json(res, { error: '仅限桌面应用内部调用。' }, 403);
+        }
+        if (Number(req.headers['content-length']) > 160 * 1024 * 1024) {
+          return json(res, { error: '请求超过体积限制。' }, 413);
         }
       }
       if (synthPaths.has(p) && req.method === 'POST') {
@@ -248,7 +257,7 @@ function start(opts) {
             return json(res, { error: '配音表单格式无效。' }, 400);
           }
           const original = form.get('text');
-          const spoken = speak(original, entries);
+          const spoken = applyLexicon(original, entries);
           if (typeof spoken === 'string' && spoken !== original) form.set('text', spoken);
           const encoded = new Response(form);
           const body = Buffer.from(await encoded.arrayBuffer());
@@ -340,7 +349,7 @@ function start(opts) {
             if (typeof body?.text !== 'string' || body.text.length > MAX_TEXT) {
               return json(res, { error: '预览最多支持 65536 个字符。' }, 400);
             }
-            return json(res, { original: body.text, spoken: speak(body.text) });
+            return json(res, { original: body.text, spoken: spokenSnapshot()(body.text) });
           }
         }
         return json(res, { error: '不支持的请求方法。' }, 405);
@@ -662,6 +671,7 @@ function start(opts) {
             dataRoot: backend.getPaths().dataRoot,
             pluginDataDir: path.join(backend.getPaths().dataRoot, 'plugin-data', pluginId),
             backend,
+            secureStorage: opts.secureStorage,
             json,
             readBody
           };

@@ -12,7 +12,7 @@
 
 | 插件 ID | 名称 | 分类 | 功能说明 |
 | --- | --- | --- | --- |
-| `ai-director` | **AI 导演（自动分镜配音）** | AI 自动化 | 接入 DeepSeek / 通义千问 / 本机 Ollama / OpenAI，丢入文章即可自动拆分分镜、分配角色音色、编排单句语气/拟声与停顿，并支持首句锁音色防漂移、一键全自动成片导出 WAV + SRT。 |
+| `ai-director` | **AI 导演 3.0（自动分镜配音）** | AI 自动化 | 历史工程、可撤销的分镜质检、每镜最多三个 Take、背景音乐闪避，以及 WAV、MP3、SRT 和分轨 ZIP 导出。 |
 | `voice-director-pro` | **声音实验室** | 核心增强 | 多参数 A/B 批量试音（对比多组引导强度 / 随机种子 / 表演情绪），并列盲测，一键「存为音色」，内置中英文表演指令模板库。 |
 | `english-listening-studio` | **英语听力工坊** | 英语学习 | 雅思/托福级英语听力制作，支持 `显示文本 \|\| 朗读文本` 双轨脚本与 JSON 导入、一键生成并锁定英/美音考官参考音色防漂移、页面内点句复读与遮罩盲听，导出 WAV + SRT + 时间轴 JSON。 |
 | `text-normalizer` | **中英文读音规范化** | 文本预处理 | 纯本地规则引擎，把日期、年份、金额、百分比、房间号（如 `Room 304`）、缩写与 Markdown 杂符号清洗为自然朗读文本，一键发送到「长文配音」或「章节配音」，并开放 `/plugins/text-normalizer/api/normalize`。 |
@@ -22,9 +22,16 @@
 ## 二、用户使用步骤
 
 1. 点击应用右上角的 **「插件」** 按钮打开插件中心。
-2. 在「GitHub 扩展插件」列表中找到所需插件，点击 **「下载安装」**。
+2. 在扩展插件列表中找到所需插件，点击「下载安装」。安装包自带 AI 导演的离线副本，插件中心会在本地副本和在线版本之间选择可用的较新版本。
 3. 安装完成后无需重启，左侧边栏会自动出现新的「扩展插件」分组，点击即可打开使用。
 4. 不再需要时，可随时点击 **「停用」**（保留文件，侧边栏隐藏并卸载后端路由）或 **「卸载」**。
+
+### AI 导演 3.0
+
+1. 打开「历史工程」可新建、切换或删除项目。编辑文稿、剧组绑定和镜头参数时自动保存。下次可恢复并继续补录，数据位于 `plugin-data/ai-director/projects/<projectId>/`。
+2. 在分镜后点击「AI 质检修复」。本地规则检查 75 字以上的镜头、按原文检测遗漏、处理舞台提示和角色名。可启用已配置的模型辅助检查角色归属。确认变更摘要后再应用，需要时点击「撤销上次质检」恢复上一版分镜和录音选择。
+3. 在镜头「精调」区重录后盲听 Take A/B/C，再锁定喜欢的版本。锁定的录音参与成片，并在后续重录时保留。解锁后使用最新录音。修改台词或角色后可继续盲听历史 Take，重新生成后再拼入当前成片。
+4. 导出前可配置 −18/−16 LUFS 母带、背景音乐和自动闪避。带音乐片头的导出采用同一字幕偏移。在线模式使用已配置的服务，Windows 使用系统凭据加密保存密钥。[导出使用手册](guide.md#母带与背景音乐)
 
 ---
 
@@ -79,6 +86,7 @@ VoiceTrackPlugins.register('my-plugin', function (root, api) {
   // - api.downloadBlob(blob, filename)
   // - api.longform         -> BreezeLongform（readPcm / processTimeline / wav / srt / splitScript）
   // - api.audio            -> BreezeAudio
+  // - api.master           -> 可选的母带与背景音乐导出控件
   // - api.sendToLongform(text)
   // - api.sendToChapter(text, title)
 });
@@ -91,7 +99,7 @@ VoiceTrackPlugins.register('my-plugin', function (root, api) {
 ```js
 'use strict';
 module.exports = function createHandler(ctx) {
-  // ctx: { inferUrl(), dataRoot, backend, json, readBody }
+  // ctx: { inferUrl(), dataRoot, pluginDataDir, backend, json, readBody, secureStorage }
   return {
     async handle(req, res, url, routePath) {
       if (routePath === '/ping' && req.method === 'GET') {
@@ -108,7 +116,7 @@ module.exports = function createHandler(ctx) {
 
 ### 4. 发布到 GitHub 插件目录
 
-修改或新增 `plugins/<id>/` 后，在 `shell/` 目录执行：
+修改 `plugins/<id>/` 后保持 LF 换行并按需提升插件版本，再在 `shell/` 目录执行以下命令。
 
 ```powershell
 npm run build:plugins

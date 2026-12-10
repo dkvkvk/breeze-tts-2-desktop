@@ -32,7 +32,8 @@ async function jsonBody(req) {
   catch (error) { throw new JobError(400, 'invalid_json', '请求 JSON 无效。'); }
 }
 
-function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, foregroundBusy, secureStorage, speak = text => text }) {
+function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, foregroundBusy, secureStorage,
+  spokenSnapshot = () => text => text, archiveOutput }) {
   const enabled = typeof token === 'string' && token.length >= 24;
   const tokenBytes = Buffer.from(enabled ? token : '');
   const desktopBytes = Buffer.from(desktopToken || '');
@@ -50,21 +51,25 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       root: path.join(backend.getPaths().dataRoot, 'chapter-jobs'),
       chapter, audio,
       modelPath: () => backend.getPaths().modelPath || '',
-      request: async (piece, signal) => {
-        const form = new FormData();
-        form.append('text', speak(piece.text));
-        if (piece.voiceId) form.append('voice_id', piece.voiceId);
-        if (piece.instruction) form.append('instruction', piece.instruction);
-        if (piece.cfgScale && piece.cfgScale !== 1) form.append('cfg_scale', String(piece.cfgScale));
-        if (Number.isInteger(piece.seed)) form.append('seed', String(piece.seed));
-        const upstreamSignal = AbortSignal.any([signal, AbortSignal.timeout(600000)]);
-        // An aborted HTTP request can leave the engine finishing that turn in the background.
-        while (true) {
-          const response = await fetch(inferUrl() + '/v1/audio/speech', { method: 'POST', body: form, signal: upstreamSignal });
-          if (response.status !== 409) return response;
-          await response.body?.cancel();
-          await sleep(500, undefined, { signal: upstreamSignal });
-        }
+      archiveOutput,
+      createRequest: () => {
+        const speak = spokenSnapshot();
+        return async (piece, signal) => {
+          const form = new FormData();
+          form.append('text', speak(piece.text));
+          if (piece.voiceId) form.append('voice_id', piece.voiceId);
+          if (piece.instruction) form.append('instruction', piece.instruction);
+          if (piece.cfgScale && piece.cfgScale !== 1) form.append('cfg_scale', String(piece.cfgScale));
+          if (Number.isInteger(piece.seed)) form.append('seed', String(piece.seed));
+          const upstreamSignal = AbortSignal.any([signal, AbortSignal.timeout(600000)]);
+          // An aborted HTTP request can leave the engine finishing that turn in the background.
+          while (true) {
+            const response = await fetch(inferUrl() + '/v1/audio/speech', { method: 'POST', body: form, signal: upstreamSignal });
+            if (response.status !== 409) return response;
+            await response.body?.cancel();
+            await sleep(500, undefined, { signal: upstreamSignal });
+          }
+        };
       }
     });
   }

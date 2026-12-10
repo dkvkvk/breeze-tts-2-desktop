@@ -31,6 +31,10 @@ function uiDir() {
   return fs.existsSync(packed) ? packed : path.join(__dirname, '..', 'src', 'ui');
 }
 
+function repoPluginsDir() {
+  return DEV ? path.resolve(__dirname, '..', 'plugins') : path.join(process.resourcesPath, 'bundled-plugins');
+}
+
 function installDefaultVoices() {
   const source = path.join(DEV ? __dirname : process.resourcesPath, 'presets');
   const { defaultVoices } = require(path.join(uiDir(), 'chapter.js'));
@@ -282,6 +286,7 @@ async function boot() {
   backend.log(PRODUCT_NAME + ' ' + backend.VERSION + ' starting, data=' + root + ', runtime=' + paths.runtime);
   const bound = await uiServer.start({
     uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage,
+    repoPluginsDir: repoPluginsDir(),
     hooks: {
       quit: () => { quitting = true; app.quit(); },
       openVoices: () => shell.openPath(paths.voicesDir),
@@ -320,10 +325,10 @@ async function selftest() {
     } else {
       check('模型存在', backend.modelPresent(), fs.existsSync(paths.modelPath) ? (fs.statSync(paths.modelPath).size / 1e9).toFixed(2) + ' GB' : 'missing');
     }
-    const localDirector = DEV && OFFLINE_SELFTEST && fs.existsSync(path.resolve(__dirname, '../plugins/registry.json'));
+    const localDirector = OFFLINE_SELFTEST && fs.existsSync(path.join(repoPluginsDir(), 'registry.json'));
     const bound = await uiServer.start({
       uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage, hooks: {},
-      pluginRegistryBases: localDirector ? [] : undefined
+      repoPluginsDir: repoPluginsDir(), pluginRegistryBases: localDirector ? [] : undefined
     });
     uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
@@ -352,6 +357,17 @@ async function selftest() {
     check('audio.js 可达', js.ok);
 
     if (OFFLINE_SELFTEST) {
+      const { wavFromPcm, pcm24kWav } = require('./audio-export');
+      const source = wavFromPcm(Buffer.alloc(48000, 2));
+      const exportForm = new FormData();
+      exportForm.set('format', 'wav');
+      exportForm.set('options', JSON.stringify({ preset: 'audiobook' }));
+      exportForm.set('voice', new Blob([source]), 'offline.wav');
+      const mastered = await fetch('http://127.0.0.1:' + uiPort + '/local/audio-export', {
+        method: 'POST', headers: desktopHeaders, body: exportForm
+      });
+      const validMaster = mastered.ok && pcm24kWav(Buffer.from(await mastered.arrayBuffer())).length === 48000;
+      check('母带工作线程输出合法 WAV', validMaster, mastered.ok ? '' : await mastered.text());
       const w = createWindow(false);
       let firstRunReady = false;
       for (let i = 0; i < 30; i++) {
@@ -560,6 +576,46 @@ async function selftest() {
         if (preview.isEmpty()) throw new Error('章节工作台截图为空。');
         fs.writeFileSync(process.env.VOICETRACK_SELFTEST_SCREENSHOT, preview.toPNG());
       }
+      const largeChapter = await w.webContents.executeJavaScript(`(() => {
+        document.querySelector('[data-tab="chapter"]').click();
+        const el = name => document.getElementById('chapter-' + name);
+        const confirm = window.confirm;
+        try { window.confirm = () => true; el('new').click(); }
+        finally { window.confirm = confirm; }
+        el('mode').value = 'script';
+        el('source').value = Array.from({ length: 1000 }, (_, i) =>
+          (i % 2 ? '林夏' : '周明') + '：第 ' + i + ' 句，她打开窗户，听见楼下的人在说话。').join('\\n');
+        const before = performance.now();
+        el('parse').click();
+        const parseMs = performance.now() - before;
+        const paper = el('document');
+        const lines = paper.querySelectorAll('[data-index]');
+        if (lines.length !== 1000) return { ok: false, lines: lines.length, status: el('status').textContent };
+        const watch = new MutationObserver(() => {});
+        watch.observe(paper, { subtree: true, attributes: true, childList: true, characterData: true });
+        const target = lines[499];
+        getSelection().removeAllRanges();
+        const editing = performance.now();
+        target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        el('use-voice').click();
+        el('speaker-choice').value = 'role:role-1';
+        el('speaker-choice').dispatchEvent(new Event('change'));
+        el('apply-voice').click();
+        const roleChanges = watch.takeRecords();
+        const editMs = performance.now() - editing;
+        target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+        el('line-inst').click();
+        el('line-inst-input').value = '语速稍慢';
+        el('inst-form').requestSubmit();
+        const instructionChanges = watch.takeRecords();
+        watch.disconnect();
+        return { ok: target.title === '周明' && roleChanges.length > 0 &&
+          roleChanges.every(change => change.type === 'attributes' && change.target === target) &&
+          instructionChanges.length === 0 && paper.querySelector('[data-index="999"]') === lines[999],
+          lines: lines.length, parseMs: Math.round(parseMs), editMs: Math.round(editMs),
+          roleChanges: roleChanges.length, instructionChanges: instructionChanges.length };
+      })()`);
+      check('1000 句正文单句换角色只更新目标节点，改语气不重绘正文', largeChapter.ok, JSON.stringify(largeChapter));
     } else if (backend.modelPresent()) {
       backend.start();
       const t0 = Date.now();

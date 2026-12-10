@@ -41,7 +41,7 @@ test('authenticated chapter API resumes stored audio on restart and exports role
         return res.end('busy');
       }
       calls.push([text, form.get('voice_id')]);
-      if (text === '门开了。' && failOnce) {
+      if (text === '门已开启。' && failOnce) {
         failOnce = false;
         res.writeHead(503);
         return res.end('try later');
@@ -116,6 +116,7 @@ test('authenticated chapter API resumes stored audio on restart and exports role
       { id: 'linxia', name: '林夏', voiceId: 'voice-linxia', instruction: '' }],
     segments: [{ speakerId: 'narrator', text: '下雨了。' }, { speakerId: 'linxia', text: '门开了。' }]
   };
+  require('../lexicon').createLexicon(dataRoot).add({ pattern: '门开了', replacement: '门已开启', scope: 'zh' });
   const submit = (payload, key = 'test-chapter') => client.send('/jobs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
@@ -161,7 +162,7 @@ test('authenticated chapter API resumes stored audio on restart and exports role
   const complete = await until(restarted, id, 'complete');
   assert.equal(complete.completed, 2);
   assert.equal(engineBusy, false);
-  assert.deepEqual(calls, [['下雨了。', null], ['门开了。', 'voice-linxia'], ['门开了。', 'voice-linxia']]);
+  assert.deepEqual(calls, [['下雨了。', null], ['门已开启。', 'voice-linxia'], ['门已开启。', 'voice-linxia']]);
 
   const list = await (await restarted.send('/jobs/' + id + '/artifacts')).json();
   assert.deepEqual(list.map(item => item.name), ['chapter.wav', 'chapter.srt']);
@@ -171,6 +172,12 @@ test('authenticated chapter API resumes stored audio on restart and exports role
   assert.equal(wav.readUInt32LE(40), 108000);
   const srt = await (await restarted.send('/jobs/' + id + '/artifacts/chapter.srt')).text();
   assert.match(srt, /00:00:01,250 --> 00:00:02,250\r\n林夏：门开了。/);
+  const outputs = await (await fetch('http://127.0.0.1:' + restarted.port + '/local/outputs', {
+    headers: { 'X-VoiceTrack-Desktop': desktopToken }
+  })).json();
+  assert.equal(outputs.items.length, 1);
+  assert.equal(outputs.items[0].source, '章节配音');
+  assert.equal(outputs.items[0].srtFile, outputs.items[0].id + '.srt');
   assert.equal((await restarted.send('/jobs/' + id + '/artifacts/private.txt')).status, 404);
 
   const changed = { ...spec, title: '同一个章节', segments: [spec.segments[0],

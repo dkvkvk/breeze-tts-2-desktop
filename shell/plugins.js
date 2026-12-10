@@ -202,25 +202,48 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
     throw lastErr || new Error('无法从 GitHub 插件源下载 ' + relPath);
   }
 
+  function localCatalog() {
+    if (!repoPluginsDir) return [];
+    try {
+      const registry = JSON.parse(fs.readFileSync(path.join(repoPluginsDir, 'registry.json'), 'utf8'));
+      if (!Array.isArray(registry?.plugins)) return [];
+      return registry.plugins.filter(item => PLUGIN_ID_RE.test(item?.id) && Array.isArray(item.files) && item.files.length &&
+        item.files.every(spec => fs.existsSync(safePluginFile(path.join(repoPluginsDir, item.id), spec.path))))
+        .map(item => ({ ...item, bundled: true }));
+    } catch { return []; }
+  }
+
+  function atLeast(left, right) {
+    const a = left.split('.').map(Number);
+    const b = String(right || '').split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      const difference = (a[i] || 0) - (b[i] || 0);
+      if (difference) return difference > 0;
+    }
+    return true;
+  }
+
   async function fetchCatalog({ force = false } = {}) {
     if (!force && catalogCache && Date.now() - catalogCache.fetchedAt < 5 * 60 * 1000) {
       return catalogCache;
     }
+    const bundled = localCatalog();
     try {
       const { buf, source } = await fetchFromSources('registry.json');
       const data = JSON.parse(buf.toString('utf8'));
       if (!Array.isArray(data?.plugins)) throw new Error('插件索引格式无效');
-      catalogCache = { plugins: data.plugins, source, fetchedAt: Date.now(), error: '' };
+      const catalog = new Map(data.plugins.filter(item => item && PLUGIN_ID_RE.test(item.id))
+        .map(item => [item.id, { ...item, bundled: false }]));
+      for (const candidate of bundled) {
+        const remote = catalog.get(candidate.id);
+        if (!remote || atLeast(candidate.version, remote.version)) catalog.set(candidate.id, candidate);
+      }
+      catalogCache = { plugins: [...catalog.values()], source, fetchedAt: Date.now(), error: '' };
       return catalogCache;
     } catch (e) {
-      // Fall back to local repository plugins/registry.json when running offline or in dev/test
-      const localReg = repoPluginsDir && path.join(repoPluginsDir, 'registry.json');
-      if (localReg && fs.existsSync(localReg)) {
-        const data = JSON.parse(fs.readFileSync(localReg, 'utf8'));
-        if (Array.isArray(data?.plugins)) {
-          catalogCache = { plugins: data.plugins, source: '本地内置索引', fetchedAt: Date.now(), error: '' };
-          return catalogCache;
-        }
+      if (bundled.length) {
+        catalogCache = { plugins: bundled, source: '本地内置索引', fetchedAt: Date.now(), error: '' };
+        return catalogCache;
       }
       return { plugins: [], source: '', fetchedAt: Date.now(), error: (e && e.message) || String(e) };
     }
@@ -230,8 +253,11 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
     if (!PLUGIN_ID_RE.test(id)) throw new Error('无效的插件 ID');
     const catalog = await fetchCatalog();
     const item = catalog.plugins.find(p => p.id === id);
-    if (!item || !Array.isArray(item.files) || !item.files.length) {
+    if (!item || !Array.isArray(item.files) || !item.files.length || item.files.length > 100) {
       throw new Error('插件市场中找不到该插件：' + id);
+    }
+    if (item.files.some(spec => typeof spec?.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(spec.sha256))) {
+      throw new Error('插件索引缺少有效的 SHA-256 校验值。');
     }
 
     const tempDir = path.join(pluginsDir, '.' + id + '-' + randomUUID() + '.tmp');
@@ -242,7 +268,7 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
         const rel = fileSpec.path;
         const dest = safePluginFile(tempDir, rel);
         let buf;
-        const localSource = catalog.source === '本地内置索引' && repoPluginsDir
+        const localSource = item.bundled && repoPluginsDir
           ? safePluginFile(path.join(repoPluginsDir, id), rel)
           : null;
         if (localSource && fs.existsSync(localSource)) {
@@ -250,11 +276,9 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
         } else {
           buf = (await fetchFromSources(id + '/' + rel)).buf;
         }
-        if (fileSpec.sha256) {
-          const actual = sha256(buf);
-          if (actual !== fileSpec.sha256.toLowerCase()) {
-            throw new Error('校验失败（SHA-256 不匹配）：' + rel);
-          }
+        const actual = sha256(buf);
+        if (actual !== fileSpec.sha256.toLowerCase()) {
+          throw new Error('校验失败（SHA-256 不匹配）：' + rel);
         }
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, buf);

@@ -2,14 +2,14 @@
 <h1 align="center">声轨工坊 · VoiceTrack Studio</h1>
 <p align="center"><strong>轻量模块化 Windows 本地 AI 配音、有声书制作与自动化分镜工作台。</strong></p>
 <p align="center">
-  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 108 MB）</strong></a>
+  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 114 MB）</strong></a>
   · <a href="docs/quickstart.md"><strong>新手教程</strong></a>
   · <a href="docs/plugins.md"><strong>插件中心与开发</strong></a>
   · <a href="docs/guide.md">使用手册</a>
   · <a href="docs/development.md">开发文档</a>
 </p>
 
-**声轨工坊**是一款完全运行在本地 Windows 的开源配音软件，基于 [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) 与 [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp)（Vulkan GPU / CPU）。所有语音合成、音色克隆、音频后处理与成品归档均在本机完成，不上传文稿。
+**声轨工坊**是一款 Windows 本地开源配音软件，使用 Breeze TTS 2 和 Breeze-TTS-2.cpp（Vulkan GPU / CPU）。语音合成、音色克隆、母带处理与成品归档在本机完成。选择在线 AI 分镜、质检或章节标定时，文稿由已配置的模型服务处理。[Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp)
 
 软件采用 **「极简核心基础版 + GitHub 按需插件」** 架构：基础版仅保留 5 个零重叠核心入口，高阶玩法（如 AI 自动分镜导演、英语听力工坊、声音参数实验室、中英文读音规范化）托管在本仓库 `plugins/` 目录，可在软件内一键校验下载、热加载与自动更新。
 
@@ -38,11 +38,13 @@
 
 | 导航分组 | 入口 | 核心能力 |
 | --- | --- | --- |
-| **配音创作** | **整篇配音** | 顶部一键切换 **`多角色章节`** 与 **`单音色长文`**：小说正文自动识别对白、划词换角色/设单句语气、AI 标定、剧组表跨章复用、批量导入多章排队、长文首句音色锁防漂移与断点续跑，导出音频优化后的 `WAV` / `MP3` / 按角色对齐 `分轨 ZIP` / 智能分行 `SRT`。 |
+| **配音创作** | **整篇配音** | 切换多角色章节与单音色长文。章节最多支持 1000 个配音片段，可划词换角色、设单句语气、复用剧组和批量排队。提供母带预设、WAV/MP3 背景音乐自动闪避，以及 WAV、MP3、SRT 和章节分轨 ZIP。 |
 | **配音创作** | **快速配音** | 顶部一键切换 **`文字捏声`** / **`选音色表演`** / **`录音克隆`**：支持自然语言描述生成人声、`[叹气]` `[笑]` `(sigh)` `(laugh)` 拟声标签一键插入、`cfg_scale` / 随机种子 / 温度微调、流式边算边听，满意一键「存为音色」。 |
 | **素材成品** | **音色库** | 集中管理已保存的参考音色：支持 MP3/M4A/FLAC/OGG/WAV 自动转 24 kHz WAV、批量导入、`.btv` 音色包导出导入、一键试听与彻底删除。 |
-| **素材成品** | **成品库** | **全页面与插件自动归档**：每次生成的音频和配套字幕自动永久写入本机 `outputs/`，支持搜索、按来源筛选、在线拖动试听、下载 `WAV`/`SRT`、重命名与打开目录，升级覆盖安装自动保留。 |
+| **素材成品** | **成品库** | 本机归档音频和配套字幕。拖动波形精听，点击字幕跳到对应句，支持五档倍速、星标、标签、组合筛选、批量 ZIP 和资源管理器定位。 |
 | **音频工具** | **变声转换** | 保留原录音的说话节奏与停顿，将说话人替换为音色库中的目标音色。 |
+
+右上角「发音词典」可预览多音字、专有名词和缩写的读法。词条在合成时应用于朗读，编辑区和 SRT 采用原始文稿。支持常用模板和 JSON 导入导出。[使用手册](docs/guide.md)
 
 > 💡 **交互式新手引导与自动更新**：首次启动可一键开启全界面「聚光灯 + 方向箭头」引导（按 `F1` 随时重开）；应用启动后会在后台静默检查软件新版本（支持 GitHub Releases / jsDelivr 多源防 403 回退）与已装插件新版本（右上角自动亮起更新提示角标）。
 
@@ -50,11 +52,11 @@
 
 ## GitHub 官方插件市场（按需热安装）
 
-点击软件右上角 **「插件」** 即可浏览安装，无需重启；插件配置保存在独立的 `plugin-data/` 目录，升级插件与覆盖安装主程序均不丢失 API Key。完整说明与自研插件 SDK 见 [插件文档](docs/plugins.md)。
+点击右上角「插件」即可按需安装或更新。AI 导演随安装包提供可选离线安装资源。插件配置和项目保存在 `plugin-data/`，覆盖安装时会保留。[插件文档](docs/plugins.md)
 
 | 插件 ID | 名称 | 分类 | 功能简介 |
 | --- | --- | --- | --- |
-| `ai-director` | **AI 导演（Agent 工作台）** | AI 自动化 | 支持拖拽导入 `TXT/MD/DOCX/EPUB/SRT/VTT/ASS/HTML/JSON/CSV/RTF`（自动识别 GBK/UTF-8），接入 OpenRouter 免费模型 / DeepSeek / 通义千问 / 本机 Ollama / OpenAI，自动扫描可用模型、长文分块连贯分镜、编排单句语气与停顿，支持断点续跑、409 繁忙自动重试并自动归档进成品库。 |
+| `ai-director` | **AI 导演 3.0** | AI 自动化 | 支持拖拽导入文档、长文分块分镜、历史工程自动保存、质检修复预览与撤销。单镜可盲听三版 Take 并锁定选中版本，再导出母带 WAV、MP3、SRT 和分轨 ZIP。 |
 | `english-listening-studio` | **英语听力工坊** | 英语学习 | 雅思/托福级英语听力制作，支持 `显示文本 \|\| 朗读文本` 双轨脚本与 JSON 导入、一键锁定英/美音考官参考音色防漂移、页内点句复读与遮罩盲听，导出 `WAV` + `SRT` + `timeline.json`。 |
 | `voice-director-pro` | **声音实验室** | 核心增强 | 一句台词批量生成多组 `cfg_scale` / 随机种子 / 表演情绪变体并列盲测，内置中英文指令模板，满意一键存为音色。 |
 | `text-normalizer` | **中英文读音规范化** | 文本预处理 | 本地规则清洗日期、年份、金额、百分比、房间号（如 `Room 304`）、英文缩写与 Markdown 杂符号，一键发往整篇配音，并开放本地 API。 |
@@ -63,7 +65,7 @@
 
 ## 快速上手
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/dkvkvk/breeze-tts-2-desktop/releases) 下载 `VoiceTrackStudio-Setup-*.exe`（约 `108 MB`，已内置 Electron 渲染环境与 `breeze-server.exe`，不依赖本机浏览器）。
+1. 下载 Windows 安装包 `VoiceTrackStudio-Setup-*.exe`，内含 Electron 和推理运行时。[GitHub Releases](https://github.com/dkvkvk/breeze-tts-2-desktop/releases)
 2. **准备模型**：首次启动可直接一键下载默认 `Q4_K` 模型（2.54 GB，多源加速与断点续传），也可在右上角「模型」中切换更高精度的 `Q6_K / Q8_0`、选择已有 `.gguf` 文件，或切换 `自动 Vulkan GPU / 仅 CPU`。
 3. **跟着箭头 30 秒上手**：点击顶部「开始箭头引导」或按 `F1`，跟着聚光灯箭头体验文字捏声、整篇配音、成品库与插件安装。
 
@@ -78,9 +80,10 @@
 ```powershell
 cd shell
 npm install
-npm test                 # 静态语法/打包/DOM 校验 + 43 项单元与集成测试
-npm run selftest:offline # Electron 22 项离线桌面自检
 npm run build:plugins    # 重新计算 plugins/registry.json 校验索引
+npm run sync-ui          # 同步原生前端资源
+npm test                 # 静态语法、打包、DOM、单元与集成测试
+npm run selftest:offline # Electron 离线桌面自检
 npm run dist             # 打包 Windows NSIS 安装包
 ```
 

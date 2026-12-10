@@ -228,7 +228,8 @@ async function callSingleChunk({ baseURL, apiKey, model, chunkText, chunkIdx, to
         ],
         ...extraBody
       }),
-      signal: signal || AbortSignal.timeout(120000)
+      signal: signal || AbortSignal.timeout(120000),
+      redirect: 'error'
     });
   }
 
@@ -240,7 +241,7 @@ async function callSingleChunk({ baseURL, apiKey, model, chunkText, chunkIdx, to
       if (/reasoning/i.test(peek)) {
         res = await postOnce({ reasoning: { effort: 'low', exclude: true } });
       } else {
-        throw new Error('AI 接口返回 HTTP 400：' + peek.slice(0, 140));
+        throw new Error('AI 接口返回 HTTP 400，请检查模型和接入配置。');
       }
     }
   } catch (firstErr) {
@@ -251,8 +252,8 @@ async function callSingleChunk({ baseURL, apiKey, model, chunkText, chunkIdx, to
     }
   }
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error('AI 接口返回 HTTP ' + res.status + (errText ? '：' + errText.slice(0, 120) : ''));
+    await res.body?.cancel().catch(() => {});
+    throw new Error('AI 接口返回 HTTP ' + res.status + '，请检查模型和接入配置。');
   }
   const ct = (res.headers?.get?.('content-type') || '').toLowerCase();
   const raw = await res.text();
@@ -397,7 +398,13 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
     fs.mkdirSync(cfgDir, { recursive: true });
     const tmp = cfgFile + '.' + randomUUID() + '.tmp';
     try {
-      fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+      const { apiKey, ...settings } = next;
+      if (apiKey && ctx.secureStorage?.isEncryptionAvailable()) {
+        settings.encryptedKey = ctx.secureStorage.encryptString(apiKey).toString('base64');
+      } else if (apiKey && ctx.secureStorage) {
+        throw new Error('系统凭据加密暂不可用。');
+      } else if (apiKey) settings.apiKey = apiKey;
+      fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
       fs.renameSync(tmp, cfgFile);
     } finally {
       fs.rmSync(tmp, { force: true });
@@ -413,7 +420,11 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
           model: typeof data.model === 'string' ? data.model : '',
           apiKey: typeof data.apiKey === 'string' ? data.apiKey : ''
         };
-        if (file === legacyCfgFile && (cfg.baseURL || cfg.apiKey)) {
+        if (typeof data.encryptedKey === 'string' && ctx.secureStorage?.isEncryptionAvailable()) {
+          try { cfg.apiKey = ctx.secureStorage.decryptString(Buffer.from(data.encryptedKey, 'base64')); }
+          catch { cfg.apiKey = ''; }
+        }
+        if ((file === legacyCfgFile && (cfg.baseURL || cfg.apiKey)) || (data.apiKey && ctx.secureStorage?.isEncryptionAvailable())) {
           try { writeConfig(cfg); } catch { /* Non-fatal migration. */ }
         }
         return cfg;

@@ -69,7 +69,7 @@
       switchTab: switchTab,
       getVoices: () => (state.voices || []).filter(v => v.saved),
       loadVoices: loadVoices,
-      buildSpeechForm: buildSpeechForm,
+      buildSpeechForm: QuickSpeech.buildSpeechForm,
       downloadBlob: downloadBlob,
       saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
       longform: BreezeLongform,

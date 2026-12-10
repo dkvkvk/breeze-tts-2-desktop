@@ -114,6 +114,28 @@ test('plugin manager falls back across mirrors, enforces SHA-256, and rejects pa
   assert.equal(fs.existsSync(path.join(dataRoot, 'plugins', 'evil-plug')), false);
 });
 
+test('packaged AI Director installs offline and takes precedence over an older catalog version', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-bundled-plugin-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bundled = path.join(root, 'bundled-plugins');
+  fs.mkdirSync(bundled);
+  fs.copyFileSync(path.join(repoPluginsDir, 'registry.json'), path.join(bundled, 'registry.json'));
+  fs.cpSync(path.join(repoPluginsDir, 'ai-director'), path.join(bundled, 'ai-director'), { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(bundled, 'ai-director', 'plugin.json'), 'utf8'));
+  const offline = createPluginManager({ dataRoot: path.join(root, 'offline'), repoPluginsDir: bundled, registryBases: [] });
+  assert.deepEqual((await offline.fetchCatalog()).plugins.map(item => item.id), ['ai-director']);
+  assert.equal((await offline.install('ai-director')).plugin.version, manifest.version);
+
+  const online = createPluginManager({
+    dataRoot: path.join(root, 'online'), repoPluginsDir: bundled, registryBases: [{ name: 'test', base: 'https://example.invalid/' }],
+    fetcher: async url => {
+      assert.match(url, /registry\.json$/);
+      return Response.json({ plugins: [{ id: 'ai-director', version: '2.0.2', files: [] }] });
+    }
+  });
+  assert.equal((await online.install('ai-director')).plugin.version, manifest.version);
+});
+
 test('local server enforces desktop token, installs plugin, mounts static + backend API, toggles modules and unloads on disable', { timeout: 10000 }, async t => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-srv-plugin-'));
   const desktopToken = 'plugin-desktop-token-1234567890';

@@ -3,7 +3,8 @@
 const VoiceTrackChapter = (longform => {
   const narratorId = 'narrator';
   const maxRoles = 64;
-  const maxSegments = 200;
+  const maxSegments = 1000;
+  const maxChars = 100000;
   const allowedGaps = [0, 250, 500, 1000];
   const roleNamePattern = /^[\p{L}\p{N}][\p{L}\p{N} ._·-]{0,31}$/u;
   const speakerIdPattern = /^[a-z][a-z0-9-]{0,31}$/;
@@ -16,8 +17,8 @@ const VoiceTrackChapter = (longform => {
   }
 
   function parse(source, mode) {
-    if (typeof source !== 'string' || source.length > longform.maxChars) {
-      throw new Error('一次最多导入 ' + longform.maxChars + ' 字。');
+    if (typeof source !== 'string' || source.length > maxChars) {
+      throw new Error('一次最多导入 ' + maxChars + ' 字。');
     }
     if (!['script', 'novel'].includes(mode)) throw new Error('请选择明确的导入格式。');
     const lines = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
@@ -85,8 +86,8 @@ const VoiceTrackChapter = (longform => {
   }
 
   function readDocument(input, mode) {
-    if (typeof input !== 'string' || input.length > longform.maxChars) {
-      throw new Error('一次最多导入 ' + longform.maxChars + ' 字。');
+    if (typeof input !== 'string' || input.length > maxChars) {
+      throw new Error('一次最多导入 ' + maxChars + ' 字。');
     }
     const source = input.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n');
     const roles = [{ id: narratorId, name: '旁白', voiceId: '', instruction: '' }];
@@ -288,7 +289,7 @@ const VoiceTrackChapter = (longform => {
       }
       slots.add(slot);
       size += segment.text.length;
-      if (size > longform.maxChars) throw new Error('一次最多处理 ' + longform.maxChars + ' 字。');
+      if (size > maxChars) throw new Error('一次最多处理 ' + maxChars + ' 字。');
     });
     return roles;
   }
@@ -309,7 +310,7 @@ const VoiceTrackChapter = (longform => {
         : role.instruction;
       const cfgScale = segment.cfgScale && segment.cfgScale !== 1 ? Number(segment.cfgScale.toFixed(2)) : undefined;
       const seed = Number.isInteger(segment.seed) ? segment.seed : undefined;
-      for (const [partIndex, text] of longform.splitScript(segment.text).entries()) {
+      for (const [partIndex, text] of longform.splitScript(segment.text, { textLimit: maxChars, pieceLimit: maxSegments }).entries()) {
         const keyParts = [segment.slot ?? index, partIndex, text, role.voiceId, instruction];
         if (cfgScale !== undefined || seed !== undefined) keyParts.push(cfgScale ?? 1, seed ?? '');
         const key = JSON.stringify(keyParts);
@@ -424,7 +425,7 @@ const VoiceTrackChapter = (longform => {
     return updated;
   }
 
-  return { narratorId, narratorVoice, defaultVoices, fillDefaultVoices, applyCastSheet, maxRoles, maxSegments, parse, readDocument, restoreDocument, assignRange, validRanges, splitSelection, validate, prepare, roleName, timeline, synthesize };
+  return { narratorId, narratorVoice, defaultVoices, fillDefaultVoices, applyCastSheet, maxRoles, maxSegments, maxChars, parse, readDocument, restoreDocument, assignRange, validRanges, splitSelection, validate, prepare, roleName, timeline, synthesize };
 })(typeof module === 'object' && module.exports ? require('./longform') : BreezeLongform);
 
 if (typeof module === 'object') module.exports = VoiceTrackChapter;

@@ -77,7 +77,7 @@ async function writeWavStream(target, completed, gapSamples, wavHeader) {
   }
 }
 
-function createChapterJobs({ root, chapter, audio, request, modelPath }) {
+function createChapterJobs({ root, chapter, audio, request, createRequest, modelPath, archiveOutput }) {
   fs.mkdirSync(root, { recursive: true });
   const jobs = new Map();
   let active = null;
@@ -128,23 +128,26 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
     const title = typeof input.title === 'string' ? input.title.trim().slice(0, 100) : '';
     const source = typeof input.source === 'string' ? input.source : '';
     // Older Agent projects may only supply synthesized turns joined by line breaks in the editor.
-    const maxSourceLength = audio.maxChars + (input.ranges === undefined ? 0 : chapter.maxSegments - 1);
+    const maxSourceLength = chapter.maxChars + (input.ranges === undefined ? chapter.maxSegments - 1 : 0);
     if (source.length > maxSourceLength) throw new JobError(400, 'invalid_source', '章节原文超过长度限制。');
     const ranges = input.ranges;
     if (ranges !== undefined && !chapter.validRanges(source, input.segments, ranges)) {
       throw new JobError(400, 'invalid_ranges', '正文与音色批注的位置不一致。');
     }
-    return { title, source, mode: input.mode === 'novel' ? 'novel' : 'script', ranges };
+    const workspace = input.workspace === 'longform' ? 'longform' : 'chapter';
+    return { title, source, mode: input.mode === 'novel' ? 'novel' : 'script', ranges, workspace };
   }
 
   function ready(job) {
-    const pieces = chapter.prepare(job.chapter);
+    const running = active?.id === job.id ? active : null;
+    const pieces = running?.pieces || chapter.prepare(job.chapter);
     const counts = new Map();
     let completed = 0;
     let contiguous = 0;
     for (const [position, piece] of pieces.entries()) {
-      const stat = fs.lstatSync(partPath(job.id, piece.key), { throwIfNoEntry: false });
-      const available = stat?.isFile() && stat.size > 0 && stat.size % 2 === 0 && stat.size <= audio.maxSamples * 2;
+      const stat = running?.stored ? null : fs.lstatSync(partPath(job.id, piece.key), { throwIfNoEntry: false });
+      const available = running?.stored ? running.stored.has(piece.key) :
+        stat?.isFile() && stat.size > 0 && stat.size % 2 === 0 && stat.size <= audio.maxSamples * 2;
       const value = counts.get(piece.segmentIndex) || { missing: false };
       if (available) {
         completed++;
@@ -163,6 +166,7 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
       id: job.id, state: job.state, title: job.editor?.title || '未命名章节',
       source: job.origin || 'agent', createdAt: job.createdAt, updatedAt: job.updatedAt || job.createdAt,
       currentSegment: job.currentSegment ?? null, error: job.error ?? null,
+      archiveWarning: job.archiveWarning || '',
       artifacts: job.state === 'complete' ? artifactNames : []
     };
     if (!detail) return summary;
@@ -208,6 +212,7 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
       const pieces = chapter.prepare(job.chapter);
       const clips = loadParts(job, pieces);
       const stored = new Map(clips);
+      Object.assign(active, { pieces, stored });
       const saveParts = () => {
         for (const [key, clip] of clips) {
           if (stored.get(key) === clip) continue;
@@ -215,19 +220,36 @@ function createChapterJobs({ root, chapter, audio, request, modelPath }) {
           stored.set(key, clip);
         }
       };
-      await chapter.synthesize(pieces, clips, job.chapter.pauseMs, request, controller.signal, index => {
+      await chapter.synthesize(pieces, clips, job.chapter.pauseMs, createRequest?.() || request, controller.signal, index => {
         if (index === null) saveParts();
         job.currentSegment = index === null ? null : index + 1;
-        save(job);
       }, job.redoSegment ?? null);
       saveParts();
       job.redoSegment = null;
       controller.signal.throwIfAborted();
       const time = chapter.timeline(pieces, clips, job.chapter.pauseMs, job.includeSpeakers);
       if (time.completed.length === pieces.length) {
-        await writeWavStream(path.join(folder(job.id), 'chapter.wav'), time.completed, time.gapSamples, audio.wavHeader);
+        const wavPath = path.join(folder(job.id), 'chapter.wav');
+        await writeWavStream(wavPath, time.completed, time.gapSamples, audio.wavHeader);
         controller.signal.throwIfAborted();
-        atomicWrite(path.join(folder(job.id), 'chapter.srt'), audio.srt(time.completed));
+        const srtText = audio.srt(time.completed);
+        atomicWrite(path.join(folder(job.id), 'chapter.srt'), srtText);
+        job.archiveWarning = '';
+        if (archiveOutput) {
+          try {
+            archiveOutput({
+              title: job.editor?.title,
+              source: job.editor?.workspace === 'longform' ? '单音色长文' : '章节配音',
+              voice: job.chapter.roles.map(role => role.name).join(' / '),
+              text: job.editor?.source || pieces.map(part => part.text).join(' '),
+              durationSec: time.samples / audio.sampleRate,
+              audioBuffer: await readFile(wavPath),
+              srtText
+            });
+          } catch {
+            job.archiveWarning = '已生成配音，成品库写入失败。仍可从工程导出。';
+          }
+        }
         job.state = 'complete';
         discardSuperseded(job, pieces);
       } else job.state = 'interrupted';

@@ -265,6 +265,7 @@ test('server follows dynamic backend srvPort, exposes /local/restart, and report
   const { server, port, isBusy } = await startServer({
     port: 32310,
     srvPort: 1,
+    desktopToken: 'backend-restart-test',
     uiDir: path.resolve(__dirname, '../../src/ui'),
     backend: mockBackend
   });
@@ -281,7 +282,9 @@ test('server follows dynamic backend srvPort, exposes /local/restart, and report
   assert.equal(isBusy(), true);
   downloading = false;
 
-  const restartRes = await fetch('http://127.0.0.1:' + port + '/local/restart', { method: 'POST' });
+  const restartRes = await fetch('http://127.0.0.1:' + port + '/local/restart', {
+    method: 'POST', headers: { 'X-VoiceTrack-Desktop': 'backend-restart-test' }
+  });
   assert.equal(restartRes.status, 200);
   assert.equal(restarted, true);
 
