@@ -3,6 +3,11 @@
 (function (global) {
   let cached = { items: [], totalBytes: 0, dir: '' };
   let playingId = '';
+  let player;
+  let editingItem;
+  let downloading = false;
+  const selected = new Set();
+  const outputRoute = id => '/local/outputs/' + encodeURIComponent(id);
 
   function toBase64Utf8(obj) {
     const bytes = new TextEncoder().encode(JSON.stringify(obj));
@@ -68,23 +73,84 @@
   }
 
   function playItem(item) {
-    const box = $('out-player-box');
-    const player = $('out-player');
-    const nowTitle = $('out-playing-title');
-    if (!player || !box) return;
-    if (playingId === item.id && !player.paused) {
-      player.pause();
-      playingId = '';
-      render();
-      return;
-    }
     playingId = item.id;
-    box.hidden = false;
-    nowTitle.textContent = item.title + '（' + item.source + '）';
-    player.src = '/local/outputs/' + encodeURIComponent(item.id) + '/audio?t=' + Date.now();
-    player.play().catch(() => {});
-    player.onended = () => { playingId = ''; render(); };
+    $('out-playing-title').textContent = item.title + '（' + item.source + '）';
+    player.open(outputRoute(item.id), Boolean(item.srtFile));
+  }
+
+  async function request(route, method = 'GET', payload) {
+    const response = await fetch(route, {
+      method,
+      headers: payload === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || '成品操作失败。');
+    return response;
+  }
+
+  async function update(item, patch) {
+    const { item: updated } = await (await request(outputRoute(item.id), 'PATCH', patch)).json();
+    cached.items = cached.items.map(old => old.id === updated.id ? updated : old);
+    if (playingId === updated.id) $('out-playing-title').textContent = updated.title + '（' + updated.source + '）';
     render();
+  }
+
+  function showEdit(item) {
+    editingItem = item;
+    $('out-edit-title').value = item.title;
+    $('out-edit-tags').value = item.tags.join('，');
+    $('out-edit-status').textContent = '';
+    $('out-edit').showModal();
+  }
+
+  function syncSelection() {
+    const button = $('out-zip');
+    button.disabled = !selected.size || downloading;
+    button.textContent = selected.size ? '下载所选 ZIP（' + selected.size + '）' : '下载所选 ZIP';
+  }
+
+  function syncPlayback() {
+    const paused = $('out-player').paused;
+    for (const row of $('out-list').children) {
+      if (!row.dataset.id) continue;
+      const active = row.dataset.id === playingId;
+      row.classList.toggle('is-playing', active);
+      row.querySelector('.out-play-btn').textContent = active && !paused ? 'Ⅱ' : '▶';
+    }
+  }
+
+  async function downloadSelection() {
+    const ids = [...selected];
+    const items = ids.map(id => cached.items.find(item => item.id === id));
+    downloading = true;
+    syncSelection();
+    try {
+      let archive = await (await request('/local/outputs/zip', 'POST', { ids })).blob();
+      if (items.some(item => item?.format === 'mp3')) {
+        const bytes = await archive.arrayBuffer();
+        const files = [];
+        let size = 0;
+        for (const entry of await BreezeAudio.zipEntries(bytes)) {
+          let data = await BreezeAudio.readEntry(bytes, entry);
+          let name = entry.name;
+          if (/\.mp3$/i.test(name)) {
+            const audio = await BreezeAudio.prepare(new Blob([data], { type: 'audio/mpeg' }));
+            data = new Uint8Array(await audio.blob.arrayBuffer());
+            name = name.replace(/\.mp3$/i, '.wav');
+          }
+          size += data.length;
+          if (size > 120 * 1024 * 1024) throw new Error('转为 WAV 后超过 120 MiB，请分批下载。');
+          files.push({ name, data });
+        }
+        archive = BreezeAudio.buildZip(files);
+      }
+      downloadBlob(archive, '声轨工坊-成品.zip');
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      downloading = false;
+      syncSelection();
+    }
   }
 
   function render() {
@@ -98,9 +164,10 @@
     const src = filterEl ? filterEl.value : '';
     const items = (cached.items || []).filter(item => {
       if (src && item.source !== src) return false;
+      if ($('out-favorites').checked && !item.favorite) return false;
       if (kw) {
-        const hay = (item.title + ' ' + item.text + ' ' + item.source + ' ' + item.voice).toLowerCase();
-        if (!hay.includes(kw)) return false;
+        const hay = [item.title, item.text, item.source, item.voice, ...item.tags].join(' ').toLowerCase();
+        if (!kw.split(/\s+/).every(word => hay.includes(word))) return false;
       }
       return true;
     });
@@ -123,11 +190,26 @@
     for (const item of items) {
       const row = document.createElement('div');
       row.className = 'out-row' + (playingId === item.id ? ' is-playing' : '');
+      row.dataset.id = item.id;
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = selected.has(item.id);
+      checkbox.setAttribute('aria-label', '选择 ' + item.title);
+      checkbox.onchange = () => {
+        if (checkbox.checked && selected.size >= 30) {
+          checkbox.checked = false;
+          toast('每批最多选择 30 条成品。');
+          return;
+        }
+        if (checkbox.checked) selected.add(item.id);
+        else selected.delete(item.id);
+        syncSelection();
+      };
 
       const playBtn = document.createElement('button');
       playBtn.type = 'button';
       playBtn.className = 'btn btn-sm out-play-btn' + (playingId === item.id ? ' btn-primary' : '');
-      playBtn.textContent = playingId === item.id ? '■' : '▶';
+      playBtn.textContent = '▶';
       playBtn.title = '播放 / 暂停';
       playBtn.onclick = () => playItem(item);
 
@@ -144,9 +226,22 @@
       const meta = document.createElement('span');
       meta.className = 'out-meta';
       meta.textContent = [fmtDur(item.durationSec), fmtSize(item.bytes), fmtTime(item.createdAt)].filter(Boolean).join(' · ');
-      head.append(title, badge, meta);
+      const star = document.createElement('button');
+      star.type = 'button';
+      star.className = 'btn btn-sm btn-ghost';
+      star.textContent = item.favorite ? '★' : '☆';
+      star.setAttribute('aria-label', item.favorite ? '取消星标' : '添加星标');
+      star.setAttribute('aria-pressed', String(item.favorite));
+      star.onclick = () => update(item, { favorite: !item.favorite }).catch(error => toast(error.message));
+      head.append(star, title, badge, meta);
 
       main.appendChild(head);
+      if (item.tags.length) {
+        const tags = document.createElement('div');
+        tags.className = 'out-meta';
+        tags.textContent = item.tags.join(' · ');
+        main.append(tags);
+      }
       if (item.text) {
         const snippet = document.createElement('div');
         snippet.className = 'out-snippet';
@@ -174,18 +269,16 @@
       const renBtn = document.createElement('button');
       renBtn.type = 'button';
       renBtn.className = 'btn btn-sm btn-ghost';
-      renBtn.textContent = '重命名';
-      renBtn.onclick = async () => {
-        const next = prompt('输入新的成品名称：', item.title);
-        if (!next || !next.trim() || next.trim() === item.title) return;
-        const r = await fetch('/local/outputs/' + encodeURIComponent(item.id), {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: next.trim() })
-        });
-        if (r.ok) { await load(); toast('已重命名'); }
-      };
+      renBtn.textContent = '标题与标签';
+      renBtn.onclick = () => showEdit(item);
       actions.appendChild(renBtn);
+
+      const reveal = document.createElement('button');
+      reveal.type = 'button';
+      reveal.className = 'btn btn-sm btn-ghost';
+      reveal.textContent = '定位';
+      reveal.onclick = () => request(outputRoute(item.id) + '/reveal', 'POST').catch(error => toast(error.message));
+      actions.appendChild(reveal);
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -193,22 +286,23 @@
       delBtn.textContent = '删除';
       delBtn.onclick = async () => {
         if (!confirm('删除成品「' + item.title + '」？（磁盘音频与字幕文件将一并删除）')) return;
-        const r = await fetch('/local/outputs/' + encodeURIComponent(item.id), { method: 'DELETE' });
-        if (r.ok) {
+        try {
+          await request(outputRoute(item.id), 'DELETE');
+          selected.delete(item.id);
           if (playingId === item.id) {
             playingId = '';
-            const p = $('out-player');
-            if (p) p.pause();
+            player.clear();
           }
           await load();
           toast('已删除成品');
-        }
+        } catch (error) { toast(error.message); }
       };
       actions.appendChild(delBtn);
 
-      row.append(playBtn, main, actions);
+      row.append(checkbox, playBtn, main, actions);
       listEl.appendChild(row);
     }
+    syncPlayback();
   }
 
   async function load() {
@@ -216,11 +310,41 @@
       const res = await fetch('/local/outputs');
       if (!res.ok) return;
       cached = await res.json();
+      const active = new Set(cached.items.map(item => item.id));
+      for (const id of selected) if (!active.has(id)) selected.delete(id);
+      const filter = $('out-filter');
+      const current = filter.value;
+      const sources = [...new Set(cached.items.map(item => item.source))].sort();
+      filter.replaceChildren(new Option('全部来源', ''), ...sources.map(source => new Option(source, source)));
+      if (sources.includes(current)) filter.value = current;
+      syncSelection();
       render();
     } catch { /* Non-fatal. */ }
   }
 
   function bind() {
+    const audio = $('out-player');
+    player = VoiceTrackOutputPlayer.bind({
+      box: $('out-player-box'), audio, canvas: $('out-wave'), subtitles: $('out-subtitles'),
+      status: $('out-wave-status'), rate: $('out-rate')
+    });
+    for (const event of ['play', 'pause', 'ended']) audio.addEventListener(event, syncPlayback);
+    $('out-favorites').onchange = render;
+    $('out-zip').onclick = downloadSelection;
+    $('out-edit-cancel').onclick = () => $('out-edit').close();
+    $('out-edit-form').onsubmit = async event => {
+      event.preventDefault();
+      const submit = event.submitter;
+      if (submit) submit.disabled = true;
+      try {
+        await update(editingItem, { title: $('out-edit-title').value, tags: $('out-edit-tags').value.split(/[,，\n]/) });
+        $('out-edit').close();
+      } catch (error) {
+        $('out-edit-status').textContent = error.message;
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    };
     const search = $('out-search');
     const filter = $('out-filter');
     const refreshBtn = $('out-refresh');

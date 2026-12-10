@@ -8,7 +8,7 @@ const { Worker } = require('node:worker_threads');
 const { alignSrt } = require('./audio-export');
 const { createAgentApi } = require('./agent-api');
 const { createPluginManager } = require('./plugins');
-const { createOutputsStore } = require('./outputs');
+const { createOutputsStore, waveform } = require('./outputs');
 const { createLexicon, applyLexicon, MAX_TEXT } = require('./lexicon');
 const updater = require('./updater');
 
@@ -182,6 +182,7 @@ function start(opts) {
   let foreground = 0;
   let changingModel = false;
   let mastering = false;
+  let bundlingOutputs = false;
   const agentApi = createAgentApi({
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
@@ -484,12 +485,49 @@ function start(opts) {
           return json(res, { ok: false, error: (e && e.message) || '保存成品失败' }, e.status || 400);
         }
       }
+      if (p === '/local/outputs/zip' && req.method === 'POST') {
+        const os = getOutputs();
+        if (!os) return json(res, { error: '成品库未就绪' }, 503);
+        if (bundlingOutputs) return json(res, { error: '正在打包成品，请稍候。' }, 409);
+        bundlingOutputs = true;
+        try {
+          const { ids } = JSON.parse(await readBody(req, 4096));
+          const { buildZip } = require(path.resolve(uiDir, 'audio.js'));
+          const archive = await os.batchZip(ids, buildZip);
+          if (res.destroyed) return;
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.size,
+            'Content-Disposition': 'attachment; filename="voicetrack-outputs.zip"', 'Cache-Control': 'no-store' });
+          for await (const chunk of archive.stream()) {
+            if (res.destroyed) break;
+            await new Promise((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
+          }
+          return res.end();
+        } catch (error) {
+          if (res.headersSent || res.destroyed) return res.destroy();
+          return json(res, { error: error.message }, error.status || 400);
+        } finally {
+          bundlingOutputs = false;
+        }
+      }
       if (p.startsWith('/local/outputs/')) {
         const os = getOutputs();
         if (!os) return json(res, { error: '成品库未就绪' }, 503);
-        const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt))?$/.exec(p);
+        const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt|waveform|reveal))?$/.exec(p);
         if (!m) return json(res, { error: '无效的成品路径' }, 404);
         const [, outId, sub] = m;
+        if (sub === 'reveal' && req.method === 'POST') {
+          const found = os.resolveAudio(outId);
+          if (!found) return json(res, { error: '找不到该成品。' }, 404);
+          if (!hooks?.revealOutput) return json(res, { error: '文件定位仅在桌面端可用。' }, 501);
+          hooks.revealOutput(found.filePath);
+          return json(res, { ok: true });
+        }
+        if (sub === 'waveform' && req.method === 'GET') {
+          const found = os.resolveAudio(outId);
+          if (!found) return json(res, { error: '找不到该成品。' }, 404);
+          const samples = await waveform(found.filePath);
+          return samples ? json(res, samples) : json(res, { error: '请在播放器中解码波形。' }, 415);
+        }
         if (sub === 'audio' && req.method === 'GET') {
           const found = os.resolveAudio(outId);
           if (!found) { res.writeHead(404); res.end('not found'); return; }
@@ -505,18 +543,25 @@ function start(opts) {
           const range = req.headers.range;
           if (range) {
             const rm = /^bytes=(\d*)-(\d*)$/.exec(range);
-            if (rm) {
-              const start = rm[1] ? Number(rm[1]) : 0;
+            if (rm && (rm[1] || rm[2])) {
+              const start = rm[1] ? Number(rm[1]) : Math.max(0, stat.size - Number(rm[2]));
               const end = rm[2] ? Math.min(stat.size - 1, Number(rm[2])) : stat.size - 1;
-              if (start <= end && start < stat.size) {
-                res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + stat.size, 'Content-Length': end - start + 1 });
-                fs.createReadStream(found.filePath, { start, end }).pipe(res);
+              const last = rm[1] ? end : stat.size - 1;
+              if (Number.isSafeInteger(start) && start <= last && start < stat.size) {
+                res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + last + '/' + stat.size, 'Content-Length': last - start + 1 });
+                const stream = fs.createReadStream(found.filePath, { start, end: last });
+                res.once('close', () => stream.destroy());
+                stream.on('error', () => res.destroy()).pipe(res);
                 return;
               }
             }
+            res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + stat.size });
+            return res.end();
           }
           res.writeHead(200, { ...headers, 'Content-Length': stat.size });
-          fs.createReadStream(found.filePath).pipe(res);
+          const stream = fs.createReadStream(found.filePath);
+          res.once('close', () => stream.destroy());
+          stream.on('error', () => res.destroy()).pipe(res);
           return;
         }
         if (sub === 'srt' && req.method === 'GET') {
@@ -536,15 +581,15 @@ function start(opts) {
             const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
             return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
           } catch (e) {
-            return json(res, { ok: false, error: e.message }, 400);
+            return json(res, { ok: false, error: e.message }, e.status || 400);
           }
         }
         if (!sub && req.method === 'PATCH') {
           try {
             const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-            return json(res, { ok: true, item: os.rename(outId, body.title) });
+            return json(res, { ok: true, item: os.update(outId, body) });
           } catch (e) {
-            return json(res, { ok: false, error: e.message }, 400);
+            return json(res, { ok: false, error: e.message }, e.status || 400);
           }
         }
         if (!sub && req.method === 'DELETE') {

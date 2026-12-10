@@ -264,6 +264,7 @@ async function boot() {
       openVoices: () => shell.openPath(paths.voicesDir),
       openLogs: () => shell.openPath(paths.logsDir),
       openOutputs: dir => shell.openPath(dir || path.join(root, 'outputs')),
+      revealOutput: file => shell.showItemInFolder(file),
       openExternal: url => shell.openExternal(url),
       pickModel: pickModel
     }
@@ -435,6 +436,32 @@ async function selftest() {
           mark?.textContent === '雨声' && mark.title === '林夏';
       })()`);
       check('桌面无 Agent 令牌时保存草稿并从历史打开', storedChapter === true, String(storedChapter));
+      const outputPlayback = await w.webContents.executeJavaScript(`(async () => {
+        const item = await VoiceTrackOutputs.save({
+          title: '离线精听自测', source: '自测', durationSec: 4,
+          audioBlob: BreezeAudio.encodeWav(Float32Array.from({length: 96000}, (_, i) => 0.1 * Math.sin(i / 6))),
+          srtText: '1\\n00:00:00,000 --> 00:00:01,000\\n第一句\\n\\n2\\n00:00:02,250 --> 00:00:04,000\\n<原始字幕>'
+        });
+        if (!item) return '归档未成功';
+        document.querySelector('[data-tab="outputs"]').click();
+        await VoiceTrackOutputs.load();
+        document.querySelector('.out-play-btn').click();
+        const player = document.getElementById('out-player');
+        const status = document.getElementById('out-wave-status');
+        const subtitles = document.getElementById('out-subtitles');
+        for (let i = 0; i < 30 && (!Number.isFinite(player.duration) || subtitles.children.length !== 2 || status.textContent); i++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const cue = subtitles.children[1];
+        if (!cue || player.duration !== 4 || status.textContent) {
+          return JSON.stringify({ duration: player.duration, status: status.textContent, mediaError: player.error?.message });
+        }
+        cue.click();
+        player.pause();
+        return cue.textContent === '<原始字幕>' && player.currentTime >= 2.25 && player.currentTime < 2.5 &&
+          cue.getAttribute('aria-current') === 'true';
+      })()`);
+      check('成品库解码波形与点击字幕精准跳转', outputPlayback === true, String(outputPlayback));
       if (process.env.VOICETRACK_SELFTEST_SCREENSHOT) {
         w.showInactive();
         await w.webContents.executeJavaScript(`(async () => {

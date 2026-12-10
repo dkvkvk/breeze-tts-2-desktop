@@ -6,6 +6,89 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { start } = require('../server');
+const { wavFromPcm } = require('../audio-export');
+const { createOutputsStore } = require('../outputs');
+const { parseSrt, cueAt } = require('../../src/ui/outputs-player');
+const { zipEntries, readEntry } = require('../../src/ui/audio');
+
+test('SRT cues preserve user text and synchronize at sub-second boundaries', () => {
+  const cues = parseSrt('\uFEFF1\r\n00:00:00,125 --> 00:00:01,100\r\n<原始台词>\r\n第 2 行\r\n\r\n' +
+    '2\n00:00:01.250 --> 00:00:02.375\n终');
+  assert.equal(cues[0].text, '<原始台词>\n第 2 行');
+  assert.equal(cueAt(cues, 0.125), 0);
+  assert.equal(cueAt(cues, 1.1), -1);
+  assert.equal(cueAt(cues, 2.37), 1);
+  assert.equal(cueAt(cues, 2.375), -1);
+});
+
+test('legacy output metadata loads and corrupt filenames cannot escape the library', t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-paths-'));
+  t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+  const output = createOutputsStore({ dataRoot });
+  const item = output.save({ title: '旧成品', audioBuffer: Buffer.from('archive') });
+  delete item.tags;
+  delete item.favorite;
+  fs.writeFileSync(path.join(dataRoot, 'outside.wav'), 'private');
+  const malicious = { id: 'bogus-entry', audioFile: '../outside.wav', format: 'wav', srtFile: '../outside.wav' };
+  fs.writeFileSync(path.join(output.dir, 'index.json'), JSON.stringify([item, malicious]));
+  assert.deepEqual(output.list().items.map(entry => [entry.id, entry.favorite, entry.tags]), [[item.id, false, []]]);
+  assert.equal(output.resolveAudio(malicious.id), null);
+  assert.throws(() => output.remove(malicious.id));
+  assert.equal(fs.readFileSync(path.join(dataRoot, 'outside.wav'), 'utf8'), 'private');
+});
+
+test('outputs metadata, ZIP, reveal and waveform validate IDs and authorize filesystem access', async t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-batch-'));
+  const store = createOutputsStore({ dataRoot });
+  const pcm = Buffer.alloc(2400 * 2);
+  pcm.writeInt16LE(-16000, 0);
+  pcm.writeInt16LE(24000, 2);
+  const wav = wavFromPcm(pcm);
+  const first = store.save({ title: '同名称', audioBuffer: wav, srtText: '字幕原样' });
+  const second = store.save({ title: '同名称', audioBuffer: wav });
+  const reveals = [];
+  const token = 'test-library-authorization';
+  const { server, port } = await start({
+    port: 32295, desktopToken: token, uiDir: path.resolve(__dirname, '../../src/ui'),
+    backend: { getPaths: () => ({ dataRoot }) }, hooks: { revealOutput: file => reveals.push(file) }
+  });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  });
+  const base = 'http://127.0.0.1:' + port + '/local/outputs';
+  const headers = { 'X-VoiceTrack-Desktop': token, 'Content-Type': 'application/json' };
+  const call = (route, method = 'GET', body) =>
+    fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const revealPath = '/' + first.id + '/reveal';
+  assert.equal((await fetch(base + revealPath, { method: 'POST' })).status, 403);
+  assert.equal((await call('/bogus-id/reveal', 'POST')).status, 404);
+  assert.equal((await call('/%2e%2e%2foutside/reveal', 'POST')).status, 404);
+  assert.equal((await call(revealPath, 'POST')).status, 200);
+  assert.deepEqual(reveals, [path.join(store.dir, first.audioFile)]);
+
+  const patch = await call('/' + first.id, 'PATCH', { favorite: true, tags: [' 小说 ', '交付', '小说'] });
+  assert.equal(patch.status, 200);
+  const stored = createOutputsStore({ dataRoot }).list().items.find(item => item.id === first.id);
+  assert.equal(stored.favorite, true);
+  assert.deepEqual(stored.tags, ['小说', '交付']);
+  assert.equal((await call('/' + first.id, 'PATCH', { favorite: 'true' })).status, 400);
+
+  const peaks = await (await call('/' + first.id + '/waveform')).json();
+  assert.equal(peaks.duration, 0.1);
+  assert.deepEqual(peaks.peaks[0], [-16000, 24000]);
+  assert.equal((await fetch(base + '/zip', { method: 'POST' })).status, 403);
+  assert.equal((await call('/zip', 'POST', { ids: ['../outside'] })).status, 400);
+  const download = await call('/zip', 'POST', { ids: [first.id, second.id] });
+  assert.equal(download.status, 200);
+  const archive = await download.arrayBuffer();
+  const entries = await zipEntries(archive);
+  assert.deepEqual(entries.map(entry => entry.name), ['01-同名称.wav', '01-同名称.srt', '02-同名称.wav']);
+  assert.equal(Buffer.from(await readEntry(archive, entries[1])).toString('utf8'), '字幕原样');
+  const suffix = await fetch(base + '/' + first.id + '/audio', { headers: { ...headers, Range: 'bytes=-4' } });
+  assert.equal(suffix.headers.get('content-range'), 'bytes ' + (wav.length - 4) + '-' + (wav.length - 1) + '/' + wav.length);
+});
 
 test('outputs library archives WAV + SRT, supports Range playback, rename, delete, and desktopToken auth', { timeout: 10000 }, async t => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-test-'));

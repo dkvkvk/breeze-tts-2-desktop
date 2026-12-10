@@ -6,6 +6,12 @@ const { randomUUID } = require('node:crypto');
 
 const ID_RE = /^[a-z0-9-]{8,48}$/;
 const MAX_ITEMS = 500;
+const MAX_BATCH = 30;
+const MAX_BATCH_BYTES = 120 * 1024 * 1024;
+
+function problem(message, status = 400) {
+  return Object.assign(new Error(message), { status });
+}
 
 function atomicWrite(file, content) {
   const tmp = file + '.' + randomUUID() + '.tmp';
@@ -27,18 +33,41 @@ function cleanFileName(name, ext) {
 }
 
 function createOutputsStore({ dataRoot }) {
-  const dir = path.join(dataRoot, 'outputs');
+  const dir = path.resolve(dataRoot, 'outputs');
   const indexFile = path.join(dir, 'index.json');
   fs.mkdirSync(dir, { recursive: true });
 
+  function asset(name) {
+    if (typeof name !== 'string' || !/^[a-z0-9-]{8,48}\.(?:wav|mp3|srt)$/.test(name)) return null;
+    const file = path.resolve(dir, name);
+    const relative = path.relative(dir, file);
+    if (!relative || path.isAbsolute(relative) || relative.startsWith('..')) return null;
+    try {
+      if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(file).isFile()) return null;
+      return file;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   function readIndex() {
     try {
+      if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(indexFile).isFile()) {
+        throw new Error('成品库索引路径无效。');
+      }
       const list = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-      if (!Array.isArray(list)) return [];
+      if (!Array.isArray(list)) throw new Error('成品库索引格式无效。');
       return list.filter(item => item && typeof item.id === 'string' && ID_RE.test(item.id) &&
-        typeof item.audioFile === 'string' && fs.existsSync(path.join(dir, item.audioFile)));
-    } catch {
-      return [];
+        item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav') && asset(item.audioFile)).map(item => ({
+        ...item,
+        srtFile: item.srtFile === item.id + '.srt' && asset(item.srtFile) ? item.srtFile : '',
+        favorite: item.favorite === true,
+        tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
+      }));
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
     }
   }
 
@@ -57,16 +86,11 @@ function createOutputsStore({ dataRoot }) {
       throw new Error('音频数据不能为空');
     }
     const ext = format === 'mp3' ? '.mp3' : '.wav';
+    const items = readIndex();
     const id = randomUUID().toLowerCase();
     const audioFile = id + ext;
     const audioPath = path.join(dir, audioFile);
-    atomicWrite(audioPath, audioBuffer);
-
-    let srtFile = '';
-    if (typeof srtText === 'string' && srtText.trim()) {
-      srtFile = id + '.srt';
-      atomicWrite(path.join(dir, srtFile), srtText);
-    }
+    const srtFile = typeof srtText === 'string' && srtText.trim() ? id + '.srt' : '';
 
     const cleanText = String(text || '').trim().slice(0, 400);
     const fallbackTitle = cleanText
@@ -84,20 +108,23 @@ function createOutputsStore({ dataRoot }) {
       bytes: audioBuffer.length,
       audioFile,
       srtFile,
+      favorite: false,
+      tags: [],
       createdAt: Date.now()
     };
 
-    const items = readIndex();
     items.unshift(item);
-    // Keep at most MAX_ITEMS newest outputs to avoid unbounded growth
-    while (items.length > MAX_ITEMS) {
-      const removed = items.pop();
-      if (removed) {
-        fs.rmSync(path.join(dir, removed.audioFile), { force: true });
-        if (removed.srtFile) fs.rmSync(path.join(dir, removed.srtFile), { force: true });
-      }
+    const evicted = items.splice(MAX_ITEMS);
+    try {
+      atomicWrite(audioPath, audioBuffer);
+      if (srtFile) atomicWrite(path.join(dir, srtFile), srtText);
+      writeIndex(items);
+    } catch (error) {
+      fs.rmSync(audioPath, { force: true });
+      if (srtFile) fs.rmSync(path.join(dir, srtFile), { force: true });
+      throw error;
     }
-    writeIndex(items);
+    for (const old of evicted) deleteAssets(old);
     return item;
   }
 
@@ -113,16 +140,37 @@ function createOutputsStore({ dataRoot }) {
     return item;
   }
 
-  function rename(id, title) {
+  function update(id, patch) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
-    const clean = String(title || '').trim().slice(0, 80);
-    if (!clean) throw new Error('标题不能为空');
+    if (!patch || typeof patch !== 'object') throw problem('成品更新格式无效。');
     const items = readIndex();
     const item = items.find(x => x.id === id);
-    if (!item) throw new Error('找不到该成品记录');
-    item.title = clean;
+    if (!item) throw problem('找不到该成品记录', 404);
+    if (Object.hasOwn(patch, 'title')) {
+      const title = typeof patch.title === 'string' ? patch.title.trim().slice(0, 80) : '';
+      if (!title) throw problem('标题不能为空');
+      item.title = title;
+    }
+    if (Object.hasOwn(patch, 'favorite')) {
+      if (typeof patch.favorite !== 'boolean') throw problem('星标状态无效。');
+      item.favorite = patch.favorite;
+    }
+    if (Object.hasOwn(patch, 'tags')) {
+      if (!Array.isArray(patch.tags) || patch.tags.length > 12 ||
+          patch.tags.some(tag => typeof tag !== 'string' || tag.trim().length > 24)) {
+        throw problem('最多保存 12 个标签，每个标签限 24 字。');
+      }
+      item.tags = [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))];
+    }
     writeIndex(items);
     return item;
+  }
+
+  function deleteAssets(item) {
+    for (const name of [item.audioFile, item.srtFile]) {
+      const file = asset(name);
+      if (file) fs.rmSync(file, { force: true });
+    }
   }
 
   function remove(id) {
@@ -131,9 +179,8 @@ function createOutputsStore({ dataRoot }) {
     const idx = items.findIndex(x => x.id === id);
     if (idx < 0) throw new Error('找不到该成品记录');
     const [item] = items.splice(idx, 1);
-    fs.rmSync(path.join(dir, item.audioFile), { force: true });
-    if (item.srtFile) fs.rmSync(path.join(dir, item.srtFile), { force: true });
     writeIndex(items);
+    deleteAssets(item);
     return { ok: true, id };
   }
 
@@ -141,8 +188,8 @@ function createOutputsStore({ dataRoot }) {
     if (!ID_RE.test(id)) return null;
     const item = readIndex().find(x => x.id === id);
     if (!item) return null;
-    const full = path.join(dir, item.audioFile);
-    if (!fs.existsSync(full)) return null;
+    const full = asset(item.audioFile);
+    if (!full) return null;
     return {
       item,
       filePath: full,
@@ -155,8 +202,8 @@ function createOutputsStore({ dataRoot }) {
     if (!ID_RE.test(id)) return null;
     const item = readIndex().find(x => x.id === id);
     if (!item || !item.srtFile) return null;
-    const full = path.join(dir, item.srtFile);
-    if (!fs.existsSync(full)) return null;
+    const full = asset(item.srtFile);
+    if (!full) return null;
     return {
       item,
       filePath: full,
@@ -164,7 +211,78 @@ function createOutputsStore({ dataRoot }) {
     };
   }
 
-  return { dir, list, save, attachSrt, rename, remove, resolveAudio, resolveSrt };
+  async function batchZip(ids, buildZip) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH ||
+        ids.some(id => typeof id !== 'string' || !ID_RE.test(id))) {
+      throw problem('请选择 1–30 条成品。');
+    }
+    const items = new Map(readIndex().map(item => [item.id, item]));
+    const files = [];
+    let bytes = 0;
+    for (const [index, id] of [...new Set(ids)].entries()) {
+      const item = items.get(id);
+      if (!item) throw problem('选中的成品已不存在。', 404);
+      const base = String(index + 1).padStart(2, '0') + '-' + cleanFileName(item.title, '');
+      for (const name of [item.audioFile, item.srtFile]) {
+        const file = asset(name);
+        if (!file) continue;
+        bytes += fs.statSync(file).size;
+        if (bytes > MAX_BATCH_BYTES) throw problem('批量导出上限为 120 MiB，请分批下载。', 413);
+        files.push({ name: base + path.extname(file), file });
+      }
+    }
+    const entries = [];
+    for (const { name, file } of files) entries.push({ name, data: await fs.promises.readFile(file) });
+    return buildZip(entries);
+  }
+
+  return { dir, list, save, attachSrt, rename: (id, title) => update(id, { title }), update, remove, resolveAudio, resolveSrt, batchZip };
 }
 
-module.exports = { createOutputsStore };
+async function waveform(file, buckets = 720) {
+  const descriptor = await fs.promises.open(file, 'r');
+  try {
+    const { size } = await descriptor.stat();
+    const header = Buffer.alloc(24);
+    await descriptor.read(header, 0, 12, 0);
+    if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') return null;
+    let sampleRate = 0;
+    for (let offset = 12; offset + 8 <= size && offset < 256 * 1024;) {
+      const read = await descriptor.read(header, 0, Math.min(24, size - offset), offset);
+      if (read.bytesRead < 8) return null;
+      const tag = header.toString('ascii', 0, 4);
+      const length = header.readUInt32LE(4);
+      const start = offset + 8;
+      if (start + length > size) return null;
+      if (tag === 'fmt ' && length >= 16 && header.readUInt16LE(8) === 1 &&
+          header.readUInt16LE(10) === 1 && header.readUInt16LE(22) === 16) {
+        sampleRate = header.readUInt32LE(12);
+      }
+      if (tag === 'data' && sampleRate && length > 0 && length % 2 === 0) {
+        const samples = length / 2;
+        const width = Math.min(samples, buckets);
+        const peaks = Array.from({ length: width }, () => [0, 0]);
+        const block = Buffer.allocUnsafe(128 * 1024);
+        let position = 0;
+        while (position < length) {
+          const { bytesRead } = await descriptor.read(block, 0, Math.min(block.length, length - position), start + position);
+          if (!bytesRead || bytesRead % 2) return null;
+          for (let i = 0; i < bytesRead; i += 2) {
+            const bin = peaks[Math.floor((position + i) * width / length)];
+            const sample = block.readInt16LE(i);
+            if (sample < bin[0]) bin[0] = sample;
+            if (sample > bin[1]) bin[1] = sample;
+          }
+          position += bytesRead;
+        }
+        return { duration: samples / sampleRate, peaks };
+      }
+      offset = start + length + length % 2;
+    }
+    return null;
+  } finally {
+    await descriptor.close();
+  }
+}
+
+module.exports = { createOutputsStore, waveform };

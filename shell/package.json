@@ -47,6 +47,7 @@
       "ui/**/*",
       "ui/lexicon-ui.js",
       "ui/master-ui.js",
+      "ui/outputs-player.js",
       "assets/**/*"
     ],
     "extraResources": [

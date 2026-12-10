@@ -348,7 +348,7 @@
     </section>
     <section class="tab" data-panel="outputs" hidden>
       <div class="out-bar">
-        <input id="out-search" type="text" placeholder="搜索成品标题、台词或来源…">
+        <input id="out-search" type="text" placeholder="搜索成品标题、台词或标签…">
         <select id="out-filter" aria-label="按来源筛选">
           <option value="">全部来源</option>
           <option value="音色设计">音色设计</option>
@@ -359,6 +359,8 @@
           <option value="英语听力">英语听力</option>
           <option value="声音实验室">声音实验室</option>
         </select>
+        <label><input id="out-favorites" type="checkbox"> 只看星标</label>
+        <button class="btn btn-sm" id="out-zip" type="button" disabled>下载所选 ZIP</button>
         <button class="btn btn-sm btn-ghost" id="out-open-dir" type="button">打开文件夹</button>
         <button class="btn btn-sm btn-ghost" id="out-refresh" type="button">刷新</button>
       </div>
@@ -366,6 +368,10 @@
       <div class="out-player-box" id="out-player-box" hidden>
         <div class="out-playing-title" id="out-playing-title">正在播放</div>
         <audio id="out-player" controls></audio>
+        <canvas id="out-wave" role="slider" tabindex="0" aria-label="波形与播放位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+        <p id="out-wave-status" role="status"></p>
+        <label>倍速 <select id="out-rate"><option value="0.75">0.75x</option><option value="1" selected>1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2.0x</option></select></label>
+        <div id="out-subtitles" aria-label="同步字幕" hidden></div>
       </div>
       <div class="out-list" id="out-list"></div>
     </section>
@@ -755,6 +761,15 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
+<dialog id="out-edit" class="panel" aria-label="编辑成品标题与标签">
+  <form id="out-edit-form">
+    <label>标题 <input id="out-edit-title" maxlength="80" required></label>
+    <label>标签 <input id="out-edit-tags" maxlength="300" placeholder="多个标签用逗号分隔"></label>
+    <button class="btn btn-sm btn-primary" type="submit">保存</button>
+    <button class="btn btn-sm" type="button" id="out-edit-cancel">取消</button>
+    <p id="out-edit-status" role="status"></p>
+  </form>
+</dialog>
 <dialog id="lexicon-dialog" class="panel lexicon-dialog" aria-labelledby="lexicon-title">
   <header class="out-head">
     <h2 id="lexicon-title">发音词典</h2>
@@ -791,6 +806,7 @@
 <script src="chapter.js"></script>
 <script src="longform-ui.js"></script>
 <script src="chapter-ui.js"></script>
+<script src="outputs-player.js"></script>
 <script src="outputs-ui.js"></script>
 <script src="plugins-ui.js"></script>
 <script src="tour.js"></script>
