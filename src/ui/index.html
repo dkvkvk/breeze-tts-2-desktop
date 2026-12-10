@@ -63,6 +63,7 @@
         <p id="pageDesc" class="page-desc">为旁白和角色分配音色，再按原文顺序生成配音。</p>
       </div>
       <div class="top-actions">
+        <button class="btn btn-sm" id="lexicon-open" type="button">发音词典</button>
         <button class="btn btn-sm" id="plugins-open" type="button" title="按需下载和启停功能插件">插件</button>
         <button class="btn btn-sm" id="help-open" type="button" title="新手教程与使用帮助 (F1)">帮助</button>
         <button class="btn btn-sm" id="model-open" title="切换或下载模型">模型</button>
@@ -752,7 +753,37 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
+<dialog id="lexicon-dialog" class="panel lexicon-dialog" aria-labelledby="lexicon-title">
+  <header class="out-head">
+    <h2 id="lexicon-title">发音词典</h2>
+    <button class="btn btn-sm" type="button" id="lexicon-close">关闭</button>
+  </header>
+  <p>词条应用于朗读。页面和字幕保留原文。</p>
+  <form id="lexicon-form">
+    <label>原词 <input name="pattern" required maxlength="96"></label>
+    <label>读作 <input name="replacement" required maxlength="160"></label>
+    <label>范围 <select name="scope"><option value="global">全部</option><option value="zh">中文</option><option value="en">英文</option></select></label>
+    <label><input name="enabled" type="checkbox" checked> 启用</label>
+    <label><input name="wholeWord" type="checkbox"> 完整词</label>
+    <label><input name="isRegex" type="checkbox"> 正则</label>
+    <label>备注 <input name="note" maxlength="240"></label>
+    <button class="btn btn-sm btn-primary" type="submit">保存词条</button>
+    <button class="btn btn-sm" id="lexicon-new" type="button">清空编辑</button>
+  </form>
+  <div class="out-head">
+    <button class="btn btn-sm" id="lexicon-templates" type="button">导入常用模板</button>
+    <button class="btn btn-sm" id="lexicon-import" type="button">导入 JSON</button>
+    <button class="btn btn-sm" id="lexicon-export" type="button">导出 JSON</button>
+    <input id="lexicon-file" type="file" accept=".json,application/json" hidden>
+  </div>
+  <ul id="lexicon-list" aria-label="词条"></ul>
+  <label for="lexicon-preview">输入句子预览原文</label>
+  <textarea id="lexicon-preview" rows="2" maxlength="65536" placeholder="例：主角与行长重逢。"></textarea>
+  <p>朗读文本 <output id="lexicon-spoken" aria-live="polite"></output></p>
+  <p id="lexicon-status" role="status"></p>
+</dialog>
 <script src="audio.js"></script>
+<script src="lexicon-ui.js"></script>
 <script src="longform.js"></script>
 <script src="chapter.js"></script>
 <script src="longform-ui.js"></script>

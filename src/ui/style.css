@@ -506,3 +506,10 @@ audio{width:100%;height:34px;filter:grayscale(1)}
 .out-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .out-actions a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
+.lexicon-dialog { width: min(720px, 92vw); max-height: 87vh; overflow: auto; }
+.lexicon-dialog::backdrop { background: #0008; }
+.lexicon-dialog form, .lexicon-dialog li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 8px; }
+.lexicon-dialog ul { max-height: 28vh; overflow: auto; padding: 0; }
+.lexicon-dialog li span { flex: 1; overflow-wrap: anywhere; }
+.lexicon-dialog textarea { display: block; width: 100%; }
+.lexicon-dialog output { white-space: pre-wrap; overflow-wrap: anywhere; }

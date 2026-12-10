@@ -40,10 +40,12 @@
       "chapter-ai.js",
       "chapter-jobs.js",
       "outputs.js",
+      "lexicon.js",
       "plugins.js",
       "updater.js",
       "sync-ui.js",
       "ui/**/*",
+      "ui/lexicon-ui.js",
       "assets/**/*"
     ],
     "extraResources": [

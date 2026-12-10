@@ -32,7 +32,7 @@ async function jsonBody(req) {
   catch (error) { throw new JobError(400, 'invalid_json', '请求 JSON 无效。'); }
 }
 
-function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, foregroundBusy, secureStorage }) {
+function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, foregroundBusy, secureStorage, speak = text => text }) {
   const enabled = typeof token === 'string' && token.length >= 24;
   const tokenBytes = Buffer.from(enabled ? token : '');
   const desktopBytes = Buffer.from(desktopToken || '');
@@ -52,7 +52,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       modelPath: () => backend.getPaths().modelPath || '',
       request: async (piece, signal) => {
         const form = new FormData();
-        form.append('text', piece.text);
+        form.append('text', speak(piece.text));
         if (piece.voiceId) form.append('voice_id', piece.voiceId);
         if (piece.instruction) form.append('instruction', piece.instruction);
         if (piece.cfgScale && piece.cfgScale !== 1) form.append('cfg_scale', String(piece.cfgScale));

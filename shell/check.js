@@ -65,6 +65,12 @@ for (const rel of ['main.js', 'server.js']) {
 
 // 4. Verify UI element IDs referenced in src/ui/*.js exist in src/ui/index.html
 const html = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
+for (const match of html.matchAll(/<script src="([^"]+\.js)"/g)) {
+  if (!fs.existsSync(path.join(uiDir, match[1])) ||
+      !(packagedFiles.has('ui/' + match[1]) || packagedFiles.has('ui/**/*'))) {
+    fail('UI 脚本缺失或未打包: ' + match[1]);
+  }
+}
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 const dynamicIds = new Set(['side-restart']);
 for (const file of fs.readdirSync(uiDir).filter(f => /\.js$/.test(f))) {

@@ -7,6 +7,7 @@ const { randomUUID, timingSafeEqual } = require('crypto');
 const { createAgentApi } = require('./agent-api');
 const { createPluginManager } = require('./plugins');
 const { createOutputsStore } = require('./outputs');
+const { createLexicon, applyLexicon, MAX_TEXT } = require('./lexicon');
 const updater = require('./updater');
 
 const MAX_LOCAL_BODY = 1024 * 1024;
@@ -111,7 +112,7 @@ function upstreamPath(p) {
   return p.replace('/api/', '/v1/');
 }
 
-function proxy(req, res, url, srvPort) {
+function proxy(req, res, url, srvPort, rewritten) {
   const up = upstreamPath(url.pathname);
   const opts = {
     host: '127.0.0.1', port: srvPort, path: up + (url.search || ''), method: req.method,
@@ -119,6 +120,12 @@ function proxy(req, res, url, srvPort) {
   };
   delete opts.headers['accept-encoding'];
   delete opts.headers['connection'];
+  delete opts.headers['x-voicetrack-desktop'];
+  if (rewritten) {
+    opts.headers['content-type'] = rewritten.type;
+    opts.headers['content-length'] = rewritten.body.length;
+    delete opts.headers['transfer-encoding'];
+  }
 
   const upReq = http.request(opts, upRes => {
     const headers = { ...upRes.headers, 'Cache-Control': 'no-store' };
@@ -137,7 +144,8 @@ function proxy(req, res, url, srvPort) {
     if (res.headersSent) { res.destroy(); return; }
     json(res, { error: '后端未就绪: ' + e.message }, 502);
   });
-  req.pipe(upReq);
+  if (rewritten) upReq.end(rewritten.body);
+  else req.pipe(upReq);
 }
 
 function serveStatic(res, uiDir, pathname) {
@@ -164,12 +172,17 @@ function start(opts) {
   const { uiDir, srvPort, backend, hooks } = opts;
   const activeSrvPort = () => (backend?.getPaths?.()?.srvPort) || srvPort;
   const desktopBytes = Buffer.from(typeof opts.desktopToken === 'string' ? opts.desktopToken : '');
+  const lexicon = () => {
+    const root = backend?.getPaths?.()?.dataRoot;
+    return root ? createLexicon(root) : null;
+  };
+  const speak = (text, entries = lexicon()?.list()) => applyLexicon(text, entries);
   let foreground = 0;
   let changingModel = false;
   const agentApi = createAgentApi({
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
-    foregroundBusy: () => foreground > 0 || changingModel
+    foregroundBusy: () => foreground > 0 || changingModel, speak
   });
   let pluginManager = opts.pluginManager || null;
   function getPlugins() {
@@ -216,7 +229,52 @@ function start(opts) {
         foreground++;
         res.once('close', () => { foreground--; });
       }
+      if ((p === '/api/speech' || p === '/api/audio/speech') && req.method === 'POST' &&
+          /^multipart\/form-data;/i.test(req.headers['content-type'] || '')) {
+        const entries = lexicon()?.list();
+        if (entries?.some(entry => entry.enabled)) {
+          const raw = await readBody(req, 16 * 1024 * 1024);
+          let form;
+          try {
+            form = await new Response(raw, { headers: { 'content-type': req.headers['content-type'] } }).formData();
+          } catch {
+            return json(res, { error: '配音表单格式无效。' }, 400);
+          }
+          const original = form.get('text');
+          const spoken = speak(original, entries);
+          if (typeof spoken === 'string' && spoken !== original) form.set('text', spoken);
+          const encoded = new Response(form);
+          const body = Buffer.from(await encoded.arrayBuffer());
+          if (res.destroyed) return;
+          return proxy(req, res, url, activeSrvPort(), { body, type: encoded.headers.get('content-type') });
+        }
+      }
       if (p.startsWith('/api/')) return proxy(req, res, url, activeSrvPort());
+      const lexRoute = /^\/local\/lexicon(?:\/([a-zA-Z0-9_-]{1,48}))?$/.exec(p);
+      if (lexRoute) {
+        const dict = lexicon();
+        const id = lexRoute[1];
+        if (!dict) return json(res, { error: '发音词典未就绪。' }, 503);
+        if (req.method === 'GET' && !id) return json(res, dict.list());
+        if (req.method === 'DELETE' && id) return json(res, dict.remove(id));
+        if (req.method === 'POST' || req.method === 'PATCH' || req.method === 'PUT') {
+          let body;
+          const raw = await readBody(req);
+          try { body = JSON.parse(raw); }
+          catch { return json(res, { error: '请输入有效的 JSON。' }, 400); }
+          if (req.method === 'POST' && !id) return json(res, dict.add(body), 201);
+          if (req.method === 'PUT' && !id) return json(res, dict.replace(body));
+          if (req.method === 'PATCH' && id) return json(res, dict.update(id, body));
+          if (req.method === 'POST' && id === 'templates') return json(res, dict.addTemplates());
+          if (req.method === 'POST' && id === 'preview') {
+            if (typeof body?.text !== 'string' || body.text.length > MAX_TEXT) {
+              return json(res, { error: '预览最多支持 65536 个字符。' }, 400);
+            }
+            return json(res, { original: body.text, spoken: speak(body.text) });
+          }
+        }
+        return json(res, { error: '不支持的请求方法。' }, 405);
+      }
       if (p === '/local/status') return json(res, backend.status());
       if (p === '/local/restart' && req.method === 'POST') {
         if (agentApi.isBusy() || foreground || changingModel) return json(res, { ok: false, error: '请先停止合成。' }, 409);
