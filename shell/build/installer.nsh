@@ -90,6 +90,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackStage "plugins"
     ; Includes plugin-data\ai-director\projects and all saved Takes.
     !insertmacro VoiceTrackStage "plugin-data"
+    ; The library directory includes waveform peak caches beside audio files.
     !insertmacro VoiceTrackStage "outputs"
     Goto protect_done
 

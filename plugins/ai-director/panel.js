@@ -135,9 +135,9 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     const blob = knownBlob || await takeBlob(shot, take.id);
     const pcm = new Uint8Array(await blob.arrayBuffer(), 44);
     if (storyboard?.shots[index]?.id !== shot.id) return;
-    if (shotClips[index]?.blobUrl) URL.revokeObjectURL(shotClips[index].blobUrl);
+    if (shotClips[index]?.blobUrl) core.blobRegistry.revoke(shotClips[index].blobUrl);
     const clip = { chunks: [pcm], samples: pcm.byteLength / 2 };
-    shotClips[index] = { shotId: shot.id, take, clip, blob, blobUrl: URL.createObjectURL(blob), durSec: take.duration, error: '' };
+    shotClips[index] = { shotId: shot.id, take, clip, blob, blobUrl: core.blobRegistry.create(blob, root), durSec: take.duration, error: '' };
     if (usable(index) && autoLockEl.checked && !take.voiceId && take.duration >= 1.5 && !sessionLockedVoices.has(take.speaker)) {
       sessionLockedVoices.set(take.speaker, { blob, text: take.spokenText || take.text });
     }
@@ -148,7 +148,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     playerEl.pause();
     playerEl.removeAttribute('src');
     playerEl.load();
-    if (finalUrl) URL.revokeObjectURL(finalUrl);
+    if (finalUrl) core.blobRegistry.revoke(finalUrl);
     finalUrl = finalWav = null;
     finalSrt = '';
     finalTracks = [];
@@ -273,7 +273,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
 
   function stopPreview() {
     if (previewAudio) { try { previewAudio.pause(); } catch {} previewAudio = null; }
-    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    if (previewObjectUrl) core.blobRegistry.revoke(previewObjectUrl);
     previewObjectUrl = '';
     playingIdx = -1;
   }
@@ -281,7 +281,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   function clearShotUrls() {
     stopPreview();
     for (const item of shotClips) {
-      if (item && item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+      if (item && item.blobUrl) core.blobRegistry.revoke(item.blobUrl);
     }
     shotClips = [];
     expandedSet.clear();
@@ -417,7 +417,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       const blob = await takeBlob(shot, take.id);
       if (storyboard?.shots[index]?.id !== shot.id) return;
       stopPreview();
-      previewObjectUrl = URL.createObjectURL(blob);
+      previewObjectUrl = core.blobRegistry.create(blob, root);
       previewAudio = new Audio(previewObjectUrl);
       playingIdx = index;
       previewAudio.onended = stopPreview;
@@ -516,8 +516,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     finalSrt = api.longform.srt(processed, { maxLineChars: 22 });
     finalTracks = processed;
     finalSamples = cursor;
-    if (finalUrl) URL.revokeObjectURL(finalUrl);
-    finalUrl = URL.createObjectURL(finalWav);
+    if (finalUrl) core.blobRegistry.revoke(finalUrl);
+    finalUrl = core.blobRegistry.create(finalWav, root);
     playerEl.src = finalUrl;
     resultEl.hidden = false;
   }
@@ -701,12 +701,15 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     setBoard: board => { storyboard = board; }, setPrevious: board => { previousReview = board; },
     articleEl, q, api, projectAction, projectRequest, changed, flush, loadBoard, setStatus, reviewBox, undoReview
   });
+  const unsubscribe = core.bus.on('page:changed', page => { if (page !== 'plugin:ai-director') { stopPreview(); playerEl.pause(); } });
   setBusy(true);
   Promise.all([provider.loadConfig(), history()]).catch(error => setStatus(error.message, true)).finally(() => setBusy(false));
   return {
     flush,
     dispose() {
       dead = true;
+      unsubscribe();
+      core.blobRegistry.clear(root);
       clearTimeout(saveTimer);
       abortCtrl?.abort();
       clearShotUrls();

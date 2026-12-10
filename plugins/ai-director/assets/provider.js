@@ -131,7 +131,7 @@ export function bindProvider(root, q, api, setStatus) {
     } catch (e) { setStatus(e.message, true); api.toast(e.message); }
     finally { scanBtn.disabled = false; scanBtn.textContent = '扫描可用模型'; }
   };
-  modelFilter.oninput = renderScannedModels;
+  modelFilter.oninput = api.core.debounce(renderScannedModels);
   modelFreeChk.onchange = renderScannedModels;
   q('#aid-model-close').onclick = () => { modelDrawer.hidden = true; };
 

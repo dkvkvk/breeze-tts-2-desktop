@@ -201,7 +201,7 @@ function boot() {
     $('app').hidden = false;
     setStatus('ok', '就绪');
     loadVoices().then(function () { if (restoreLastLongform) restoreLastLongform(); });
-    if (window.VoiceTrackPlugins) window.VoiceTrackPlugins.bootPlugins();
+    requestAnimationFrame(() => requestIdleCallback(() => window.VoiceTrackPlugins?.bootPlugins(), { timeout: 1000 }));
     startBackendWatch();
     modalsUI.maybeShowOnboard();
     modalsUI.scheduleAutoUpdateCheck();

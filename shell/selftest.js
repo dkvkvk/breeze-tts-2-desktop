@@ -11,6 +11,7 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
   try {
     fs.mkdirSync(dataRoot(), { recursive: true });
     const srvPort = await backend.findFreePortPair(18099);
+    const startup = performance.now();
     const paths = backend.init({ runtime: runtimeDir(), dataRoot: dataRoot(), srvPort });
     installDefaultVoices(paths);
     check('路径解析', !!paths.modelPath, paths.modelPath);
@@ -78,6 +79,8 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
         await new Promise(r => setTimeout(r, 200));
       }
       check('首启显示下载和选择本地模型入口', firstRunReady);
+      const bootMs = Math.round(performance.now() - startup);
+      check('首屏可操作耗时', firstRunReady && bootMs < 5000, bootMs + ' ms');
       check('窗口标题显示产品名称', w.webContents.getTitle() === PRODUCT_NAME);
       const groupedNavigation = await w.webContents.executeJavaScript(`(() => {
         const groups = Array.from(document.querySelectorAll('.nav-group'));

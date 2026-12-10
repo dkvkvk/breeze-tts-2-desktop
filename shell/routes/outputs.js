@@ -1,10 +1,10 @@
 'use strict';
 
-const path = require('node:path');
-const { waveform } = require('../outputs');
+const { pipeline } = require('node:stream/promises');
+const { storedZip } = require('../zip-stream');
 const { json, readBody, streamFile, attachment } = require('./http-utils');
 
-module.exports = function createRoutes({ getOutputs, hooks, uiDir }) {
+module.exports = function createRoutes({ getOutputs, hooks }) {
   let bundlingOutputs = false;
   return async (req, res, url) => {
     const p = url.pathname;
@@ -38,16 +38,13 @@ module.exports = function createRoutes({ getOutputs, hooks, uiDir }) {
       bundlingOutputs = true;
       try {
         const { ids } = JSON.parse(await readBody(req, 4096));
-        const { buildZip } = require(path.resolve(uiDir, 'audio.js'));
-        const archive = await os.batchZip(ids, buildZip);
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        const archive = storedZip(os.batchFiles(ids), controller.signal);
         if (res.destroyed) return;
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.size,
           'Content-Disposition': 'attachment; filename="voicetrack-outputs.zip"', 'Cache-Control': 'no-store' });
-        for await (const chunk of archive.stream()) {
-          if (res.destroyed) break;
-          await new Promise((resolve, reject) => res.write(chunk, error => error ? reject(error) : resolve()));
-        }
-        return res.end();
+        return await pipeline(archive.stream(), res, { signal: controller.signal });
       } catch (error) {
         if (res.headersSent || res.destroyed) return res.destroy();
         return json(res, { error: error.message }, error.status || 400);
@@ -69,9 +66,8 @@ module.exports = function createRoutes({ getOutputs, hooks, uiDir }) {
         return json(res, { ok: true });
       }
       if (sub === 'waveform' && req.method === 'GET') {
-        const found = os.resolveAudio(outId);
-        if (!found) return json(res, { error: '找不到该成品。' }, 404);
-        const samples = await waveform(found.filePath);
+        const samples = await os.peaks(outId);
+        if (!samples && !os.resolveAudio(outId)) return json(res, { error: '找不到该成品。' }, 404);
         return samples ? json(res, samples) : json(res, { error: '请在播放器中解码波形。' }, 415);
       }
       if ((sub === 'audio' || sub === 'srt') && ['GET', 'HEAD'].includes(req.method)) {

@@ -39,6 +39,16 @@ window.VoiceTrackMaster = (() => {
     clear.textContent = '移除音乐';
     clear.onclick = () => { file.value = ''; decoded = null; };
     fields.append(clear);
+    const progress = document.createElement('span');
+    progress.setAttribute('role', 'status');
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn btn-sm';
+    cancel.textContent = '取消导出';
+    cancel.hidden = true;
+    fields.append(progress, cancel);
+    let controller;
+    cancel.onclick = () => controller?.abort();
     const musicDb = number('背景音量 dB', -42, 0, 1, -18);
     const duckDb = number('闪避幅度 dB', -36, 0, 1, -12);
     const attackMs = number('起效毫秒', 5, 1000, 5, 35);
@@ -53,6 +63,9 @@ window.VoiceTrackMaster = (() => {
     async function exportAudio(format, inputs) {
       if (exporting) throw new Error('正在导出音频，请稍候。');
       exporting = true;
+      controller = new AbortController();
+      cancel.hidden = false;
+      progress.textContent = '正在准备音频…';
       details.setAttribute('aria-busy', 'true');
       try {
         const selected = file.files[0];
@@ -75,10 +88,17 @@ window.VoiceTrackMaster = (() => {
           form.set('music', decoded.wav, 'music.wav');
         }
         if (format === 'zip' && inputs.stems) form.set('stems', await inputs.stems(), 'stems.zip');
-        const res = await fetch('/local/audio-export', { method: 'POST', body: form });
-        if (!res.ok) throw new Error((await res.json()).error || '音频导出失败。');
-        return res.blob();
+        controller.signal.throwIfAborted();
+        progress.textContent = '正在渲染母带…';
+        const res = await VoiceTrackCore.api('/local/master', { method: 'POST', body: form, signal: controller.signal });
+        return await res.blob();
+      } catch (error) {
+        if (error.name === 'AbortError') throw new Error('已取消音频导出。');
+        throw error;
       } finally {
+        progress.textContent = '';
+        cancel.hidden = true;
+        controller = null;
         exporting = false;
         details.removeAttribute('aria-busy');
       }

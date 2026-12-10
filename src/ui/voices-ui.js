@@ -22,7 +22,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   function stopLibPreview() {
     if (libPreviewAbort) { try { libPreviewAbort.abort(); } catch (e) {} libPreviewAbort = null; }
     if (libPreviewAudio) { try { libPreviewAudio.pause(); } catch (e) {} libPreviewAudio = null; }
-    if (libPreviewUrl) { URL.revokeObjectURL(libPreviewUrl); libPreviewUrl = null; }
+    if (libPreviewUrl) { VoiceTrackCore.blobRegistry.revoke(libPreviewUrl); libPreviewUrl = null; }
   }
 
   function previewLibraryVoice(v, btn) {
@@ -42,7 +42,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       return BreezeLongform.readPcm(res, BreezeLongform.sampleRate * 15, ac.signal);
     }).then(function (clip) {
       var blob = BreezeLongform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
-      libPreviewUrl = URL.createObjectURL(blob);
+      libPreviewUrl = VoiceTrackCore.blobRegistry.create(blob, "voice-preview");
       libPreviewAudio = new Audio(libPreviewUrl);
       libPreviewAudio.onended = function () { stopLibPreview(); };
       return libPreviewAudio.play();

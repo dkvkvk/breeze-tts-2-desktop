@@ -5,7 +5,7 @@ const { Worker } = require('node:worker_threads');
 const { alignSrt } = require('../audio-export');
 const { json, readBody } = require('./http-utils');
 
-module.exports = function createRoutes({ uiDir }) {
+module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
   let mastering = false;
   return async (req, res) => {
     if (req.method === 'POST') {
@@ -13,6 +13,12 @@ module.exports = function createRoutes({ uiDir }) {
       const type = req.headers['content-type'] || '';
       if (!/^multipart\/form-data;/i.test(type)) return json(res, { error: '需要音频导出表单。' }, 415);
       mastering = true;
+      let worker;
+      let terminated;
+      const abort = () => {
+        if (worker && !res.writableEnded) terminated ||= worker.terminate();
+      };
+      res.once('close', abort);
       try {
         const raw = await readBody(req, 160 * 1024 * 1024);
         const form = await new Response(raw, { headers: { 'Content-Type': type } }).formData();
@@ -43,28 +49,25 @@ module.exports = function createRoutes({ uiDir }) {
         const [voiceWav, musicWav, stems] = await Promise.all([voice.arrayBuffer(), music?.arrayBuffer(), tracks?.arrayBuffer()]);
         if (res.destroyed) return;
         const transferList = [voiceWav, musicWav, stems].filter(Boolean);
-        const worker = new Worker(require.resolve('../audio-export'), {
+        worker = new WorkerType(require.resolve('../audio-export'), {
           workerData: { audioExport: { voiceWav, musicWav, stems, srt, options, format, zipPath: path.resolve(uiDir, 'audio.js') } },
           transferList
         });
-        const abort = () => { if (!res.writableEnded) worker.terminate(); };
-        res.once('close', abort);
-        try {
-          const result = await new Promise((resolve, reject) => {
+        const result = await new Promise((resolve, reject) => {
             worker.once('message', resolve);
             worker.once('error', reject);
             worker.once('exit', code => reject(new Error('母带处理已中止（' + code + '）。')));
-          });
-          if (result.error) return json(res, { error: result.error }, 400);
-          const contentType = { wav: 'audio/wav', mp3: 'audio/mpeg', zip: 'application/zip' }[format];
-          res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store' });
-          return res.end(result.bytes);
-        } finally {
-          res.removeListener('close', abort);
-        }
+        });
+        if (res.destroyed) return;
+        if (result.error) return json(res, { error: result.error }, 400);
+        const contentType = { wav: 'audio/wav', mp3: 'audio/mpeg', zip: 'application/zip' }[format];
+        res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store' });
+        return res.end(result.bytes);
       } catch (error) {
         if (!res.destroyed) return json(res, { error: error.message }, error.status || 400);
       } finally {
+        res.removeListener('close', abort);
+        await terminated;
         mastering = false;
       }
       return;

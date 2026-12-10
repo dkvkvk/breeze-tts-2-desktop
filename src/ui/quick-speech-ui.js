@@ -157,7 +157,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     card.appendChild(saveForm);
 
     if (ui.out._blobUrl) {
-      URL.revokeObjectURL(ui.out._blobUrl);
+      VoiceTrackCore.blobRegistry.revoke(ui.out._blobUrl);
       ui.out._blobUrl = null;
     }
     ui.out.innerHTML = '';
@@ -250,7 +250,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         }
         if (total > 0) {
           finalBlob = wavBlob(parts, total);
-          blobUrl = URL.createObjectURL(finalBlob);
+          blobUrl = VoiceTrackCore.blobRegistry.create(finalBlob, ui.out);
           ui.out._blobUrl = blobUrl;
           player.src = blobUrl;
           player.hidden = false;

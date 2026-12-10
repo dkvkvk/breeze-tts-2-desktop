@@ -1,8 +1,14 @@
 'use strict';
 
+const rendered = new WeakMap();
+
 export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, shotsEl, boardTitle, boardMeta, resumeBtn, toggleAllBtn, usable, fmtSec, playShotInline, synthesizeOne, changed, renderShots, rebuildFinalMix, clearFinal, takes, takeControls }) {
-  shotsEl.replaceChildren();
-  if (!storyboard) return;
+  if (!storyboard) { rendered.delete(shotsEl); shotsEl.replaceChildren(); return; }
+  const prior = rendered.get(shotsEl) || new Map();
+  const next = new Map();
+  const currentIds = new Set(storyboard.shots.map(shot => shot.id));
+  for (const [id, item] of prior) if (!currentIds.has(id)) item.node.remove();
+  let previous = null;
   const total = storyboard.shots.length;
   const doneCount = storyboard.shots.filter((_, i) => usable(i)).length;
   const failedCount = storyboard.shots.filter((_, i) => shotClips[i] && shotClips[i].error).length;
@@ -20,6 +26,15 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     const info = shotClips[idx];
     const ready = usable(idx);
     const isExpanded = expandedSet.has(idx);
+    const fingerprint = JSON.stringify([idx, ready, info?.error, info?.durSec, isExpanded, idx === playingIdx, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), storyboard.cast.map(role => role.name)]);
+    const cached = prior.get(shot.id);
+    const expected = previous ? previous.nextSibling : shotsEl.firstChild;
+    if (cached?.fingerprint === fingerprint && cached.shot === shot) {
+      if (cached.node !== expected) shotsEl.insertBefore(cached.node, expected);
+      next.set(shot.id, cached);
+      previous = cached.node;
+      return;
+    }
     const card = document.createElement('div');
     card.className = 'aid-shot' + (info && info.error ? ' is-error' : '');
     card.dataset.shotIdx = String(idx);
@@ -135,7 +150,7 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       delBtn.type = 'button'; delBtn.className = 'btn btn-sm btn-ghost';
       delBtn.textContent = '删除';
       delBtn.onclick = () => {
-        if (shotClips[idx]?.blobUrl) URL.revokeObjectURL(shotClips[idx].blobUrl);
+        if (shotClips[idx]?.blobUrl) window.VoiceTrackCore.blobRegistry.revoke(shotClips[idx].blobUrl);
         storyboard.shots.splice(idx, 1);
         shotClips.splice(idx, 1);
         delete takes[shot.id];
@@ -156,6 +171,10 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     }
 
     card.appendChild(detail);
-    shotsEl.appendChild(card);
+    if (cached?.node === expected && expected) expected.replaceWith(card);
+    else { shotsEl.insertBefore(card, expected); cached?.node.remove(); }
+    next.set(shot.id, { node: card, fingerprint, shot });
+    previous = card;
   });
+  rendered.set(shotsEl, next);
 }

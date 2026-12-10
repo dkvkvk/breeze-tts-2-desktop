@@ -42,6 +42,7 @@
       "chapter-ai.js",
       "chapter-jobs.js",
       "outputs.js",
+      "zip-stream.js",
       "lexicon.js",
       "plugins.js",
       "updater.js",

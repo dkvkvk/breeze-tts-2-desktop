@@ -2,6 +2,7 @@
 /* AI 导演 v2.0 后端：持久化配置 + 通用文档提取 + 模型扫描 + 长文分块 Agent 自动分镜 */
 const fs = require('node:fs');
 const path = require('node:path');
+const { pipeline } = require('node:stream/promises');
 const { randomUUID } = require('node:crypto');
 const { extractDocument } = require('./extractor');
 const { createProjects, projectBoard, maximumTakeBytes } = require('./projects');
@@ -103,9 +104,10 @@ module.exports = function createAiDirectorHandler(ctx = {}) {
       if (!(wav instanceof File) || typeof settings !== 'string' || settings.length > 11000) throw new Error('Take 参数无效。');
       return reply(projects.addTake(id, shotId, Buffer.from(await wav.arrayBuffer()), JSON.parse(settings)), 201);
     } else if (action === 'takes' && takeId && req.method === 'GET') {
-      const wave = fs.readFileSync(projects.takeFile(id, shotId, takeId));
-      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wave.length, 'Cache-Control': 'no-store' });
-      return res.end(wave);
+      const file = projects.takeFile(id, shotId, takeId);
+      const info = await fs.promises.stat(file);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
+      return pipeline(fs.createReadStream(file), res);
     } else if (action === 'lock' && !takeId && req.method === 'PUT') {
       const body = await readJsonBody(req, ctx, 4096);
       return reply(projects.lockTake(id, shotId, body.takeId));

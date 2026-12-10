@@ -7,12 +7,12 @@ function generatedAudio(player) {
     player.removeAttribute('src');
     player.load();
     player.hidden = true;
-    if (url) URL.revokeObjectURL(url);
+    if (url) VoiceTrackCore.blobRegistry.revoke(url);
     url = '';
   }
   function listen(blob) {
     clear();
-    url = URL.createObjectURL(blob);
+    url = VoiceTrackCore.blobRegistry.create(blob, "audio");
     player.src = url;
     player.hidden = false;
     player.play().catch(() => {});
@@ -22,11 +22,11 @@ function generatedAudio(player) {
 
 function downloadBlob(blob, filename) {
   const anchor = document.createElement('a');
-  const url = URL.createObjectURL(blob);
+  const url = VoiceTrackCore.blobRegistry.create(blob, "audio");
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => VoiceTrackCore.blobRegistry.revoke(url), 1000);
 }
 
 function bindLongform() {

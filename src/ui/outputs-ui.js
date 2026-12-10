@@ -2,6 +2,8 @@
 /* 成品库界面与自动归档助手：永久保存各页面与插件生成的音频与字幕，支持筛选、内联试听、下载、重命名与删除 */
 (function (global) {
   let cached = { items: [], totalBytes: 0, dir: '' };
+  const rowsById = new Map();
+  let emptyRow;
   let playingId = '';
   let player;
   let editingItem;
@@ -38,6 +40,7 @@
       if (!res.ok) return null;
       const data = await res.json();
       const item = data && data.item;
+      if (item) VoiceTrackCore.bus.emit('outputs:saved', item);
       if (item && srtText && String(srtText).trim()) {
         await fetch('/local/outputs/' + encodeURIComponent(item.id) + '/srt', {
           method: 'POST',
@@ -176,18 +179,31 @@
       statsEl.textContent = '共 ' + cached.items.length + ' 条成品 · ' + fmtSize(cached.totalBytes);
     }
 
-    listEl.replaceChildren();
+    const active = new Set(cached.items.map(item => item.id));
+    for (const [id, row] of rowsById) if (!active.has(id)) { row.node.remove(); rowsById.delete(id); }
     if (!items.length) {
-      const empty = document.createElement('div');
+      const empty = emptyRow ||= document.createElement('div');
       empty.className = 'lib-empty';
       empty.textContent = cached.items.length
         ? '没有符合筛选条件的成品。'
         : '还没有成品记录。你在「音色设计」「表演指挥」「AI 导演」「英语听力」等页面生成的音频都会自动归档到这里。';
-      listEl.appendChild(empty);
+      listEl.replaceChildren(empty);
       return;
     }
 
+    emptyRow?.remove();
+    const nodes = new Set(items.map(item => item.id));
+    for (const row of [...listEl.children]) if (!nodes.has(row.dataset.id)) row.remove();
+    let previous = null;
     for (const item of items) {
+      const key = JSON.stringify(item);
+      const cached = rowsById.get(item.id);
+      const expected = previous ? previous.nextSibling : listEl.firstChild;
+      if (cached?.key === key) {
+        if (cached.node !== expected) listEl.insertBefore(cached.node, expected);
+        previous = cached.node;
+        continue;
+      }
       const row = document.createElement('div');
       row.className = 'out-row' + (playingId === item.id ? ' is-playing' : '');
       row.dataset.id = item.id;
@@ -300,7 +316,10 @@
       actions.appendChild(delBtn);
 
       row.append(checkbox, playBtn, main, actions);
-      listEl.appendChild(row);
+      if (cached?.node === expected && expected) expected.replaceWith(row);
+      else { listEl.insertBefore(row, expected); cached?.node.remove(); }
+      rowsById.set(item.id, { key, node: row });
+      previous = row;
     }
     syncPlayback();
   }
@@ -324,6 +343,7 @@
 
   function bind() {
     const audio = $('out-player');
+    VoiceTrackCore.bus.on('page:changed', page => { if (page !== 'outputs') audio.pause(); });
     player = VoiceTrackOutputPlayer.bind({
       box: $('out-player-box'), audio, canvas: $('out-wave'), subtitles: $('out-subtitles'),
       status: $('out-wave-status'), rate: $('out-rate')
@@ -349,7 +369,7 @@
     const filter = $('out-filter');
     const refreshBtn = $('out-refresh');
     const openDirBtn = $('out-open-dir');
-    if (search) search.oninput = render;
+    if (search) search.oninput = VoiceTrackCore.debounce(render);
     if (filter) filter.onchange = render;
     if (refreshBtn) refreshBtn.onclick = () => load().then(() => toast('成品库已刷新'));
     if (openDirBtn) openDirBtn.onclick = () => fetch('/local/outputs-dir', { method: 'POST' }).catch(() => {});

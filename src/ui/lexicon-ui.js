@@ -63,7 +63,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function render() {
-    const rows = entries.map(entry => {
+    const term = $('lexicon-search').value.trim().toLowerCase();
+    const rows = entries.filter(entry => [entry.pattern, entry.replacement, entry.note].some(value => String(value || '').toLowerCase().includes(term))).map(entry => {
       const row = document.createElement('li');
       const text = document.createElement('span');
       text.textContent = entry.pattern + ' → ' + entry.replacement + (entry.enabled ? '' : '（已停用）');
@@ -71,14 +72,16 @@ document.addEventListener('DOMContentLoaded', () => {
       return row;
     });
     $('lexicon-list').replaceChildren(...rows);
-    preview();
   }
+  $('lexicon-search').oninput = VoiceTrackCore.debounce(render);
 
   async function update(route, method, payload) {
     try {
       entries = await request(route, method, payload);
       edit();
       render();
+      preview();
+      if (method && method !== 'GET') VoiceTrackCore.bus.emit('lexicon:changed', entries);
       status.textContent = method === 'GET' ? '' : '已保存词典。';
     } catch (error) {
       status.textContent = error.message;

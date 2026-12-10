@@ -36,6 +36,7 @@ function createOutputsStore({ dataRoot }) {
   const dir = path.resolve(dataRoot, 'outputs');
   const indexFile = path.join(dir, 'index.json');
   fs.mkdirSync(dir, { recursive: true });
+  const scanning = new Map();
 
   function asset(name) {
     if (typeof name !== 'string' || !/^[a-z0-9-]{8,48}\.(?:wav|mp3|srt)$/.test(name)) return null;
@@ -171,6 +172,7 @@ function createOutputsStore({ dataRoot }) {
       const file = asset(name);
       if (file) fs.rmSync(file, { force: true });
     }
+    fs.rmSync(path.join(dir, item.id + '.peaks.json'), { force: true });
   }
 
   function remove(id) {
@@ -211,7 +213,32 @@ function createOutputsStore({ dataRoot }) {
     };
   }
 
-  async function batchZip(ids, buildZip) {
+  async function peaks(id) {
+    const file = asset(id + '.wav');
+    if (!file || !ID_RE.test(id)) return null;
+    const signature = stat => [stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+    const key = signature(await fs.promises.stat(file));
+    const cache = path.join(dir, id + '.peaks.json');
+    try {
+      const saved = JSON.parse(await fs.promises.readFile(cache, 'utf8'));
+      if (saved.version === 1 && saved.key === key && saved.result?.peaks.length <= 360) {
+        return { ...saved.result, cache: 'hit' };
+      }
+    } catch { /* A missing or malformed cache can be regenerated. */ }
+    const scanKey = file + ':' + key;
+    if (scanning.has(scanKey)) return scanning.get(scanKey);
+    const work = (async () => {
+      const result = await waveform(file, 360);
+      if (result && signature(await fs.promises.stat(file)) === key) {
+        try { atomicWrite(cache, JSON.stringify({ version: 1, key, result })); } catch { /* A cache write is optional. */ }
+      }
+      return result && { ...result, cache: 'miss' };
+    })();
+    scanning.set(scanKey, work);
+    try { return await work; } finally { scanning.delete(scanKey); }
+  }
+
+  function batchFiles(ids) {
     if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH ||
         ids.some(id => typeof id !== 'string' || !ID_RE.test(id))) {
       throw problem('请选择 1–30 条成品。');
@@ -226,17 +253,16 @@ function createOutputsStore({ dataRoot }) {
       for (const name of [item.audioFile, item.srtFile]) {
         const file = asset(name);
         if (!file) continue;
-        bytes += fs.statSync(file).size;
+        const size = fs.statSync(file).size;
+        bytes += size;
         if (bytes > MAX_BATCH_BYTES) throw problem('批量导出上限为 120 MiB，请分批下载。', 413);
-        files.push({ name: base + path.extname(file), file });
+        files.push({ name: base + path.extname(file), file, size });
       }
     }
-    const entries = [];
-    for (const { name, file } of files) entries.push({ name, data: await fs.promises.readFile(file) });
-    return buildZip(entries);
+    return files;
   }
 
-  return { dir, list, save, attachSrt, rename: (id, title) => update(id, { title }), update, remove, resolveAudio, resolveSrt, batchZip };
+  return { dir, list, save, attachSrt, rename: (id, title) => update(id, { title }), update, remove, resolveAudio, resolveSrt, peaks, batchFiles };
 }
 
 async function waveform(file, buckets = 720) {

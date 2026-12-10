@@ -67,7 +67,7 @@ function start(opts) {
     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
     [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
-    [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks, uiDir })],
+    [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
     [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update$|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]
   ];
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
