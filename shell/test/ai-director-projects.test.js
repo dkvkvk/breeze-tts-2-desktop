@@ -10,6 +10,7 @@ const { start } = require('../server');
 const { wavFromPcm } = require('../audio-export');
 const { createProjects } = require('../../plugins/ai-director/projects');
 const { reviewStoryboard } = require('../../plugins/ai-director/critic');
+const { heuristicStoryboard } = require('../../plugins/ai-director/llm');
 
 function board(shots) {
   return { title: '书店', cast: [{ name: '林默', voiceId: 'saved-voice', voiceDesign: '沉稳' }],
@@ -18,6 +19,31 @@ function board(shots) {
       cfgScale: 1.7, pauseMs: 550, ...shot
     })) };
 }
+
+test('local storyboard extracts names before quoted speech and keeps every sentence in the same role', () => {
+  const result = heuristicStoryboard(
+    '雨停了。林夏问：“今天还营业吗？”店主答道：“留了门。你找的那本书，我放在窗边。”两人走进书店。',
+    'audiobook', [{ id: 'saved-narrator' }, { id: 'saved-linxia' }]
+  );
+  assert.deepEqual(result.cast.map(role => [role.name, role.voiceId]), [
+    ['旁白', 'saved-narrator'], ['林夏', 'saved-linxia'], ['店主', '']
+  ]);
+  assert.deepEqual(result.shots.map(({ speaker, text }) => [speaker, text]), [
+    ['旁白', '雨停了。'], ['林夏', '今天还营业吗？'], ['店主', '留了门。'],
+    ['店主', '你找的那本书，我放在窗边。'], ['旁白', '两人走进书店。']
+  ]);
+  assert.match(result.shots[1].instruction, /疑问/u);
+});
+
+test('local storyboard handles spoken cues around quote variants and retains explicit script labels', () => {
+  const result = heuristicStoryboard(
+    '林夏低声问道，「到了吗？」\n店主回答『快了！再等半分钟。』\n主持A："欢迎回来。"\n纪问：我来介绍。', 'podcast'
+  );
+  assert.deepEqual(result.shots.map(({ speaker, text }) => [speaker, text]), [
+    ['林夏', '到了吗？'], ['店主', '快了！'], ['店主', '再等半分钟。'],
+    ['主持A', '欢迎回来。'], ['纪问', '我来介绍。']
+  ]);
+});
 
 test('projects preserve source, cast, Takes and undo audio after a restart', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'director-projects-'));
@@ -103,6 +129,11 @@ test('AI Director routes persist PCM, reject missing auth and optionally accept 
     body: value === undefined || value instanceof FormData ? value : JSON.stringify(value)
   });
   assert.equal((await fetch(api + '/projects')).status, 403);
+  const storyboard = await call('/storyboard', 'POST', {
+    article: '林夏问：“开门吗？”\n店主答道：“开了。”', mode: 'local'
+  });
+  assert.equal(storyboard.status, 200);
+  assert.deepEqual((await storyboard.json()).storyboard.shots.map(shot => shot.speaker), ['林夏', '店主']);
   const layout = board([{}]);
   const res = await call('/projects', 'POST', { title: '项目', article: '门开了。', board: layout });
   assert.equal(res.status, 201);

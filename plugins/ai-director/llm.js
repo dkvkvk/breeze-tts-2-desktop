@@ -133,6 +133,29 @@ function splitArticleChunks(article, maxChars = 1600) {
   return chunks.length ? chunks : [clean];
 }
 
+const roleLabel = /^([^：:，。！？；,\s“"「『]{1,10})[：:]\s*(.+)$/u;
+const dialogueLead = /(^|[。！？!?；;，,]\s*)([^：:，,。！？!?；;“”"「」『』]{1,32}?)\s*([：:，,])?\s*$/u;
+const dialogueCue = /^([\p{Script=Han}·]{2,10}?)\s*(?:轻声|低声|小声|大声|平静地|笑着|慢慢地)?(?:追问道|反问道|补充道|回答道|问道|说道|答道|喊道|叫道|笑道|叹道|冷笑|追问|反问|回答|回应|问|说|道|喊|笑|叹|答)$/u;
+
+function* localDialogueParts(line) {
+  let cursor = 0;
+  for (const quote of line.matchAll(/“([^”]*)”|「([^」]*)」|『([^』]*)』|"([^"]*)"/gu)) {
+    const before = line.slice(cursor, quote.index);
+    const lead = dialogueLead.exec(before);
+    if (!lead) continue;
+    const quoted = (quote[1] ?? quote[2] ?? quote[3] ?? quote[4]).trim();
+    const name = lead[2].trim();
+    const cue = dialogueCue.exec(name);
+    const label = /^[：:]$/u.test(lead[3]) && /^\S{1,10}$/u.test(name) ? name : '';
+    const speaker = cue?.[1] || label;
+    if (!speaker || !quoted) continue;
+    yield { text: before.slice(0, lead.index + lead[1].length) };
+    yield { text: quoted, speaker };
+    cursor = quote.index + quote[0].length;
+  }
+  yield { text: line.slice(cursor) };
+}
+
 function heuristicStoryboard(article, style, voices = []) {
   const lines = String(article || '').split(/\r?\n+/).map(l => l.trim()).filter(Boolean);
   const shots = [];
@@ -141,22 +164,22 @@ function heuristicStoryboard(article, style, voices = []) {
   const secondVoice = voices[1]?.id || '';
   cast.set('旁白', { name: '旁白', voiceId: firstVoice, voiceDesign: '沉稳清澈的纪录片旁白声线，节奏从容' });
 
-  for (const line of lines) {
-    const parts = line.match(/[^。！？!?]+[。！？!?][”"」』]?|[^。！？!?]+/g) || [line];
+  for (const chunk of lines.flatMap(line => [...localDialogueParts(line)])) {
+    const parts = chunk.text.match(/[^。！？!?]+[。！？!?][”"」』]?|[^。！？!?]+/g) || [];
     for (const rawPart of parts) {
       const part = rawPart.trim();
       if (!part || /^[”"」』….,，。！？!?\s]+$/.test(part)) continue;
-      let speaker = '旁白';
+      let speaker = chunk.speaker || '旁白';
       let text = part;
       let instruction = '语调平稳自然，娓娓道来';
       let cfgScale = 1.5;
       let pauseMs = 550;
 
-      const spkMatch = /^([^：:，。！？；,\s“"「]{1,10})[：:]\s*(.+)$/.exec(part);
-      const quoteMatch = /^([^“"「，。]{1,8}?)(?:问|说|道|喊|笑|叹|低声道|冷笑|追问|回答)[^“"「]{0,6}[“"「](.+?)[”"」]/.exec(part);
-      if (spkMatch) { speaker = spkMatch[1].trim(); text = spkMatch[2].trim(); }
-      else if (quoteMatch) { speaker = quoteMatch[1].trim(); text = quoteMatch[2].trim(); }
-      else if (style === 'podcast') { speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B'; }
+      if (!chunk.speaker) {
+        const label = roleLabel.exec(part);
+        if (label) { speaker = label[1]; text = label[2].trim(); }
+        else if (style === 'podcast') { speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B'; }
+      }
 
       if (!cast.has(speaker)) {
         cast.set(speaker, {
