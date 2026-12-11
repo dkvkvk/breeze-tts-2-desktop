@@ -196,7 +196,7 @@
 
 .aid-board-top { display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line, var(--line)); }
 .aid-prog-bar { height: 4px; background: var(--line, var(--line)); border-radius: 2px; overflow: hidden; }
-.aid-prog-bar > i { display: block; height: 100%; width: 0; background: var(--fg, var(--accent)); transition: width .25s; }
+.aid-prog-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
 .aid-result { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line, var(--line)); border-radius: 5px; background: var(--soft, var(--surface-subtle)); }
 .aid-result audio { width: 100%; height: 34px; }
 

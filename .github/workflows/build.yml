@@ -111,7 +111,7 @@ jobs:
             $env:VOICETRACK_SELFTEST_SCREENSHOT = Join-Path $env:GITHUB_WORKSPACE 'out-electron/chapter-workbench.png'
           }
           $smoke = Start-Process -FilePath $app -ArgumentList '--selftest-offline' -RedirectStandardOutput $report -WindowStyle Hidden -PassThru
-          if (-not $smoke.WaitForExit(30000)) {
+          if (-not $smoke.WaitForExit(90000)) {
             Stop-Process -InputObject $smoke -Force
             throw 'first-run self-test timed out'
           }

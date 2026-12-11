@@ -1,6 +1,6 @@
 # 声轨工坊开发文档
 
-[返回产品首页](../README.md) · [使用手册](guide.md)
+[返回产品首页](../README.md) · [使用手册](guide.md) · [模块架构](architecture.md)
 
 AI Agent 和脚本可参阅[本机 Agent 接入](agent-api.md)，包括角色音色、章节队列和产物下载。
 
@@ -31,7 +31,7 @@ $env:BREEZE_RUNTIME = (Resolve-Path .\runtime).Path
 npm start
 ```
 
-`npm test` 包含脚本分段、失败续跑、取消、草稿导入、WAV 和 SRT 时间轴，以及停止请求时的代理连接清理。已有本地模型和运行时时可运行 `npm run selftest`，验证推理服务与应用界面。
+`npm test` 检查语法、DOM ID、打包资源和插件校验和，并运行词典、母带、成品库、Agent、插件、鉴权、导出中止与日志脱敏测试。已有本地模型和运行时时可运行 `npm run selftest`，验证推理服务与应用界面。
 
 检查无模型首次启动时，运行时目录应没有模型，并使用以下命令指定独立数据目录。
 
@@ -40,6 +40,10 @@ Remove-Item Env:BREEZE_MODEL -ErrorAction SilentlyContinue
 $env:BREEZE_DATA = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 npm run selftest:offline
 ```
+
+离线自检打开 Electron 窗口，覆盖 1024×700、1440×860、1920×1080 的五个核心页面和 AI 导演，验证深浅主题、横向溢出、命令面板、Esc、焦点恢复和波形重绘，并记录首屏、1000 句章节和 200 条成品的耗时。测试结束后可删除该次创建的独立数据目录。
+
+更新文档截图时，可在同一次离线自检前将 `VOICETRACK_DOC_SCREENSHOTS` 设为已有的 `docs/screenshots` 绝对路径，运行时会用测试文稿刷新三张 1440×860 PNG。
 
 ## Windows 安装包
 
@@ -51,14 +55,17 @@ npm run selftest:offline
 
 | 路径 | 内容 |
 | --- | --- |
-| [`shell/main.js`](../shell/main.js) | Electron 窗口、托盘、生命周期和首启自检 |
+| [`shell/main.js`](../shell/main.js) | Electron 窗口、托盘、生命周期和桌面鉴权桥接 |
 | [`shell/backend.js`](../shell/backend.js) | 推理进程、模型选择和下载 |
-| [`shell/server.js`](../shell/server.js) | 静态界面、API 反向代理和本地控制接口 |
+| [`shell/server.js`](../shell/server.js) · [`routes/`](../shell/routes/) | HTTP 装配、反向代理与各领域接口 |
+| [`shell/selftest.js`](../shell/selftest.js) | Electron 离线场景、窗口尺寸和模型自检 |
 | [`src/ui/`](../src/ui/) | 原生 HTML、CSS 和 JavaScript 界面 |
 | [`shell/test/`](../shell/test/) | 基础功能和代理自动测试 |
 | [`src/launcher/`](../src/launcher/) 与 [`src/setup/`](../src/setup/) | v1.x 的 C# 与 WebView2 版本，保留供参考 |
 
 前端源码位于 `src/ui/`。`npm start` 和 `npm run dist` 会在运行前同步到 `shell/ui/`。图标脚本位于 [`build/make-icon.py`](../build/make-icon.py)，依赖 Pillow。
+
+修改插件后更新对应版本并运行 `npm run build:plugins`。新增可执行模块需纳入 `build.files` 和静态检查。新增数据目录需同步更新 NSIS 迁移规则与 CI 覆盖升级保留清单。[插件开发说明](plugins.md)
 
 ## 早期性能记录
 

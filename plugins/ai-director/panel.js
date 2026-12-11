@@ -290,6 +290,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
 
   function clearShotUrls() {
     stopPreview();
+    progWrap.hidden = true;
+    progFill.style.width = '0%';
     shotClips = [];
     expandedSet.clear();
     sessionLockedVoices.clear();

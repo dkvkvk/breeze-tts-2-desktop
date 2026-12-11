@@ -6,6 +6,57 @@ const { randomUUID } = require('node:crypto');
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+async function captureStudioScreenshots(w, directory) {
+  w.setContentSize(1440, 860);
+  w.showInactive();
+  const style = await w.webContents.insertCSS('*, *::before, *::after { transition: none !important; animation: none !important; }');
+  const js = source => w.webContents.executeJavaScript(source);
+  const capture = async (name, prepare) => {
+    w.webContents.sendInputEvent({ type: 'mouseMove', x: 1400, y: 840 });
+    await js(`(async () => {
+      ${prepare}
+      setStatus('', '离线演示');
+      window.scrollTo(0, 0);
+      document.getElementById('toast').replaceChildren();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    await delay(220);
+    const image = await w.webContents.capturePage();
+    const { width, height } = image.getSize();
+    if (image.isEmpty() || width !== 1440 || height !== 860) throw new Error('截图尺寸无效：' + width + '×' + height);
+    fs.writeFileSync(path.join(directory, name + '.png'), image.toPNG());
+  };
+  await capture('voice-design', `
+    VoiceTrackTheme.set('paper');
+    document.querySelector('[data-tab="design"]').click();
+    document.getElementById('d-text').value = '欢迎搭乘今天的末班车。车窗外，雨后的灯火正慢慢亮起来。';
+    document.getElementById('d-inst').value = '温和自然的女声，带一点亲切的笑意。语速放慢，句尾清晰。';
+  `);
+  await capture('plugins-center', `
+    document.getElementById('plugins-open').click();
+    for (let retry = 0; retry < 40 && !document.getElementById('pl-catalog').children.length; retry++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!document.getElementById('pl-catalog').children.length) throw new Error('插件目录未加载');
+  `);
+  await capture('ai-director-workbench', `
+    VoiceTrackCore.modal.close(document.getElementById('plugin-modal'));
+    VoiceTrackTheme.set('dark');
+    document.querySelector('[data-tab="plugin:ai-director"]').click();
+    const el = name => document.getElementById('aid-' + name);
+    await el('project-new').onclick();
+    el('project-title').value = '雨后的旧书店';
+    el('project-title').dispatchEvent(new Event('input'));
+    el('cfg-box').open = false;
+    el('article').value = '雨停后，林夏沿着石板路走到巷子尽头。旧书店亮着一盏暖黄的灯。\\n\\n林夏问：“今天还营业吗？”\\n\\n店主答道：“留了门。你找的那本书，我放在窗边。”';
+    el('article').dispatchEvent(new Event('input'));
+    await el('plan-local').onclick();
+    if (!el('shots').children.length || el('project-new').disabled) throw new Error('AI 导演示例分镜未加载');
+  `);
+  await w.webContents.removeInsertedCSS(style);
+  w.hide();
+}
+
 async function checkRenderer(w, check, dataRoot, hasDirector) {
   const js = source => w.webContents.executeJavaScript(source);
   await js(`(() => {
@@ -486,6 +537,10 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       check('1000 句正文单句换角色只更新目标节点，改语气不重绘正文',
         largeChapter.ok && largeChapter.parseMs < 300 && largeChapter.editMs < 125, JSON.stringify(largeChapter));
       if (!process.env.VOICETRACK_SELFTEST_SCREENSHOT) await checkRenderer(w, check, paths.dataRoot, localDirector);
+      if (process.env.VOICETRACK_DOC_SCREENSHOTS) {
+        await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
+        check('实机截图尺寸 1440×860', true, '3 张');
+      }
       check('Electron 控制台无 Error', rendererErrors.length === 0, rendererErrors.join(' | '));
     } else if (backend.modelPresent()) {
       backend.start();

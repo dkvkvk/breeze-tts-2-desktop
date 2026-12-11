@@ -13,6 +13,7 @@ const desktopToken = randomBytes(32).toString('hex');
 const OFFLINE_SELFTEST = process.argv.includes('--selftest-offline');
 const SELFTEST = OFFLINE_SELFTEST || process.argv.includes('--selftest');
 const DEV = !app.isPackaged;
+if (OFFLINE_SELFTEST && process.env.VOICETRACK_DOC_SCREENSHOTS) app.commandLine.appendSwitch('force-device-scale-factor', '1');
 
 let win = null;
 let tray = null;

@@ -23,7 +23,7 @@
 
 1. 点击应用右上角的 **「插件」** 按钮打开插件中心。
 2. 在扩展插件列表中找到所需插件，点击「下载安装」。安装包自带 AI 导演的离线副本，插件中心会在本地副本和在线版本之间选择可用的较新版本。
-3. 安装完成后无需重启，左侧边栏会自动出现新的「扩展插件」分组，点击即可打开使用。
+3. 安装完成后，「扩展插件」会出现在左侧边栏，也可按 `Ctrl+K` 搜索插件名称。插件样式随工作台的浅色和深色主题切换。
 4. 不再需要时，可随时点击 **「停用」**（保留文件，侧边栏隐藏并卸载后端路由）或 **「卸载」**。
 
 ### AI 导演 3.0
@@ -87,10 +87,15 @@ VoiceTrackPlugins.register('my-plugin', function (root, api) {
   // - api.longform         -> BreezeLongform（readPcm / processTimeline / wav / srt / splitScript）
   // - api.audio            -> BreezeAudio
   // - api.master           -> 可选的母带与背景音乐导出控件
+  // - api.core             -> 请求、事件、DOM、对话框和 Blob URL 注册表
   // - api.sendToLongform(text)
   // - api.sendToChapter(text, title)
 });
 ```
+
+渲染时用 `api.core.el()` 或 `textContent` 放置用户输入。用 `api.core.bus.on('page:changed', listener)` 监听导航，并在返回的 `dispose()` 中取消订阅、中止请求、清理播放资源。可返回 `flush()` 保存待写入的工程数据。
+
+插件前端可从入口按需加载同目录脚本。AI 导演用 `assets/` 分离配置、分镜、项目、合成、质检和导出，后端由 `llm.js` 处理模型调用。[架构文档](architecture.md)
 
 ### 3. 可选本地后端（`server.js`）
 

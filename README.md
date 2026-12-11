@@ -2,7 +2,7 @@
 <h1 align="center">声轨工坊 · VoiceTrack Studio</h1>
 <p align="center"><strong>轻量模块化 Windows 本地 AI 配音、有声书制作与自动化分镜工作台。</strong></p>
 <p align="center">
-  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 108 MB）</strong></a>
+  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 108 MiB）</strong></a>
   · <a href="docs/quickstart.md"><strong>新手教程</strong></a>
   · <a href="docs/plugins.md"><strong>插件中心与开发</strong></a>
   · <a href="docs/guide.md">使用手册</a>
@@ -46,6 +46,8 @@
 
 右上角「发音词典」可预览多音字、专有名词和缩写的读法。词条在合成时应用于朗读，编辑区和 SRT 采用原始文稿。支持常用模板和 JSON 导入导出。[使用手册](docs/guide.md)
 
+侧栏底部可切换浅色纸感、深色工作室或跟随系统。按 `Ctrl+K` 可用中文、英文或拼音搜索页面、插件与常用操作。「帮助 → 诊断日志」可复制脱敏报告。推理服务异常退出时，可在恢复卡片上启动后端或切换至仅 CPU 模式。
+
 > 💡 **交互式新手引导与自动更新**：首次启动可一键开启全界面「聚光灯 + 方向箭头」引导（按 `F1` 随时重开）；应用启动后会在后台静默检查软件新版本（支持 GitHub Releases / jsDelivr 多源防 403 回退）与已装插件新版本（右上角自动亮起更新提示角标）。
 
 ---
@@ -87,7 +89,7 @@ npm run selftest:offline # Electron 离线桌面自检
 npm run dist             # 打包 Windows NSIS 安装包
 ```
 
-更多架构细节、目录说明和打包流程见 [开发文档](docs/development.md)。
+模块职责、路由与数据流见 [架构文档](docs/architecture.md)。本地测试与构建流程见 [开发文档](docs/development.md)。
 
 ---
 
