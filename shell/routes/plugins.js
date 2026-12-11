@@ -75,6 +75,7 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
       const pm = getPlugins();
       const body = await readJson(req);
       const result = await pm.install(body.id);
+      if (result.ok) backend?.recordDiagnostic?.('plugin-install', { pluginId: result.plugin?.id, version: result.plugin?.version });
       return json(res, result, 201);
     }
     if (p === '/local/plugins/toggle' && req.method === 'POST') {
@@ -91,7 +92,9 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
     if (p.startsWith('/local/plugins/') && req.method === 'DELETE') {
       const pm = getPlugins();
       const id = p.slice('/local/plugins/'.length);
-      return json(res, pm.uninstall(id));
+      const result = pm.uninstall(id);
+      if (result.ok) backend?.recordDiagnostic?.('plugin-uninstall', { pluginId: result.id });
+      return json(res, result);
     }
     return json(res, { error: '接口或请求方法不受支持。' }, 404);
   };

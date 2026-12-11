@@ -251,6 +251,17 @@ function createModalsUI({ $, toast, switchTab }) {
     };
     $('help-close').onclick = function () { VoiceTrackCore.modal.close(modal); };
 
+    const diagnostics = $('diagnostics-modal');
+    const report = $('diagnostics-report');
+    const copy = $('diagnostics-copy');
+    $('diagnostics-open').onclick = openDiagnostics;
+    $('diagnostics-close').onclick = () => VoiceTrackCore.modal.close(diagnostics);
+    copy.onclick = () => copyText(report.textContent)
+      .then(() => toast('已复制诊断报告'))
+      .catch(() => toast('复制失败，可选中报告手动复制。'));
+    $('diagnostics-folder').onclick = () => VoiceTrackCore.api('/local/logs-dir', { method: 'POST' })
+      .catch(error => toast(error.message));
+
     $('help-tour-quick').onclick = startQuickTour;
     $('help-tour-chapter').onclick = startChapterTour;
 
@@ -288,5 +299,21 @@ function createModalsUI({ $, toast, switchTab }) {
 
   }
 
-  return { bindApi, bindHelpAndUpdates, maybeShowOnboard, scheduleAutoUpdateCheck };
+  async function openDiagnostics() {
+    VoiceTrackCore.modal.open($('diagnostics-modal'));
+    const copy = $('diagnostics-copy');
+    const report = $('diagnostics-report');
+    copy.disabled = true;
+    report.textContent = '正在读取诊断报告…';
+    try {
+      const { logs, ...summary } = await VoiceTrackCore.api.json('/local/diagnostics');
+      report.textContent = JSON.stringify(summary, null, 2) + '\n\n' +
+        (logs.length ? logs.map(entry => JSON.stringify(entry)).join('\n') : '暂无诊断事件');
+      copy.disabled = false;
+    } catch (error) {
+      report.textContent = '读取诊断报告失败。' + error.message;
+    }
+  }
+
+  return { bindApi, bindHelpAndUpdates, maybeShowOnboard, scheduleAutoUpdateCheck, openDiagnostics };
 }

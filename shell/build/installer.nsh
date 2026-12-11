@@ -92,6 +92,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackStage "plugin-data"
     ; The library directory includes waveform peak caches beside audio files.
     !insertmacro VoiceTrackStage "outputs"
+    !insertmacro VoiceTrackStage "logs"
     Goto protect_done
 
     protect_failed:
@@ -117,6 +118,7 @@ Var UpgradeBackup
     ; Restore plugin data as a unit including the AI Director project folders.
     !insertmacro VoiceTrackRestore "plugin-data" "$INSTDIR"
     !insertmacro VoiceTrackRestore "outputs" "$INSTDIR"
+    !insertmacro VoiceTrackRestore "logs" "$INSTDIR"
     Delete "$UpgradeBackup\.voicetrack-upgrade"
     RMDir "$UpgradeBackup"
   ${EndIf}

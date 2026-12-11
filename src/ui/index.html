@@ -74,6 +74,7 @@
       </div>
     </header>
 
+    <section id="backend-recovery" class="backend-recovery" aria-label="推理服务恢复" hidden></section>
     <div id="subtabs" class="subtabs" role="tablist" aria-label="工作模式切换" hidden></div>
 
     <div id="onboard-bar" class="onboard-bar" hidden>
@@ -680,12 +681,29 @@
         <div class="help-update-row">
           <span id="help-version">当前版本：—</span>
           <button class="btn btn-sm" id="help-update-check" type="button">立即检查更新</button>
+          <button class="btn btn-sm" id="diagnostics-open" type="button">诊断日志</button>
           <button class="btn btn-sm btn-primary" id="help-update-open" type="button" hidden>前往下载新版</button>
         </div>
         <div class="api-hint" id="help-update-status">每次启动会自动在后台检查新版本。</div>
         <pre class="api-code help-update-notes" id="help-update-notes" hidden></pre>
       </div>
     </div>
+  </div>
+</dialog>
+
+<dialog id="diagnostics-modal" class="modal" aria-labelledby="diagnostics-title" hidden>
+  <div class="modal-box help-box">
+    <header class="modal-head">
+      <h2 class="modal-title" id="diagnostics-title">诊断日志</h2>
+      <button class="btn btn-sm" id="diagnostics-close" type="button">关闭</button>
+    </header>
+    <div class="modal-body">
+      <pre class="api-code diagnostics-report" id="diagnostics-report" tabindex="0"></pre>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn btn-sm" id="diagnostics-folder" type="button">打开日志目录</button>
+      <button class="btn btn-sm btn-primary" id="diagnostics-copy" type="button" disabled>复制诊断报告</button>
+    </footer>
   </div>
 </dialog>
 

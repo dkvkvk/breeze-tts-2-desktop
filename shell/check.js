@@ -61,7 +61,6 @@ const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 for (const file of plugins.filter(name => name.endsWith('.html'))) {
   for (const match of fs.readFileSync(file, 'utf8').matchAll(/\bid="([^"]+)"/g)) ids.add(match[1]);
 }
-const dynamicIds = new Set(['side-restart']);
 for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
   if (!fs.existsSync(path.join(uiDir, match[1]))) fail('UI 脚本缺失: ' + match[1]);
 }
@@ -75,7 +74,7 @@ for (const file of uiFiles) {
   if (!isScript(file)) continue;
   const source = fs.readFileSync(file, 'utf8');
   for (const m of source.matchAll(/\$\(['"]([a-z0-9-]+)['"]\)/g)) {
-    if (!ids.has(m[1]) && !dynamicIds.has(m[1])) fail('DOM ID 缺失: ' + rel + ' → #' + m[1]);
+    if (!ids.has(m[1])) fail('DOM ID 缺失: ' + rel + ' → #' + m[1]);
   }
   if (rel.startsWith('chapter-')) {
     for (const m of source.matchAll(/\bview\(['"]([a-z0-9-]+)['"]\)/g)) {

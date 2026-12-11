@@ -43,7 +43,7 @@ function installDefaultVoices(targetPaths = paths) {
     try {
       fs.copyFileSync(path.join(source, file), path.join(targetPaths.voicesDir, file), fs.constants.COPYFILE_EXCL);
     } catch (error) {
-      if (error.code !== 'EEXIST') backend.log('无法安装默认音色 ' + id + '：' + error.message);
+      if (error.code !== 'EEXIST') backend.recordDiagnostic('storage-error', { reason: 'storage' });
     }
   }
 }
@@ -72,7 +72,6 @@ function migrateLegacy(root) {
       if (empty && files.length) {
         fs.mkdirSync(dst, { recursive: true });
         for (const f of files) fs.copyFileSync(path.join(src, f), path.join(dst, f));
-        backend.log('已迁移 ' + files.length + ' 个音色到 ' + dst);
       }
     }
     const oldMarker = path.join(legacy, 'model-path.txt');
@@ -81,10 +80,9 @@ function migrateLegacy(root) {
       const target = fs.readFileSync(oldMarker, 'utf8').split(/\r?\n/)[0].trim();
       if (target && fs.existsSync(target)) {
         fs.writeFileSync(newMarker, target + '\r\n', 'utf8');
-        backend.log('已接管旧模型路径 ' + target);
       }
     }
-  } catch (e) { backend.log('迁移旧数据失败: ' + e.message); }
+  } catch { backend.recordDiagnostic('storage-error', { reason: 'storage' }); }
 }
 
 /* 让用户直接选本地 gguf，不必把 2.4 GB 挪来挪去 */
@@ -272,6 +270,9 @@ function createWindow(show) {
   win.webContents.on('will-navigate', (e, url) => {
     if (new URL(url).origin !== origin) { e.preventDefault(); shell.openExternal(url); }
   });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    backend.recordDiagnostic('renderer-exit', { reason: details.reason, exitCode: details.exitCode });
+  });
   win.loadURL(origin + '/');
   return win;
 }
@@ -283,7 +284,6 @@ async function boot() {
   paths = backend.init({ runtime: runtimeDir(), dataRoot: root, srvPort });
   migrateLegacy(root);
   installDefaultVoices();
-  backend.log(PRODUCT_NAME + ' ' + backend.VERSION + ' starting, data=' + root + ', runtime=' + paths.runtime);
   const bound = await uiServer.start({
     uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage,
     repoPluginsDir: repoPluginsDir(),
@@ -299,7 +299,6 @@ async function boot() {
   });
   uiPort = bound.port;
   uiIsBusy = bound.isBusy;
-  backend.log('UI listening on ' + uiPort);
   backend.start();
 }
 
@@ -311,13 +310,20 @@ if (SELFTEST) {
     openWindow: port => { uiPort = port; return createWindow(false); }
   }));
 } else if (gotLock) {
+  const started = performance.now();
+  process.on('uncaughtExceptionMonitor', () => backend.recordDiagnostic('app-error', { reason: 'uncaught' }));
   app.whenReady().then(async () => {
     try {
       await boot();
       Menu.setApplicationMenu(buildMenu());
       buildTray();
-      createWindow(true);
+      const window = createWindow(true);
+      window.webContents.once('did-finish-load', () => backend.recordDiagnostic('app-ready', {
+        version: backend.VERSION, durationMs: Math.round(performance.now() - started),
+        uiPort, serverPort: paths.srvPort
+      }));
     } catch (e) {
+      backend.recordDiagnostic('app-error', { reason: 'startup' });
       dialog.showErrorBox(PRODUCT_NAME + ' 启动失败', (e && e.message) || String(e));
       app.quit();
     }

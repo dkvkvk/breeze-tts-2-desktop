@@ -98,35 +98,42 @@ function updateSideMeta(s) {
     (s.backend || '') + (s.serverPort ? ('　端口 ' + s.serverPort) : ''));
 }
 
-function ensureRestartButton() {
-  var btn = $('side-restart');
-  if (btn) return btn;
-  btn = document.createElement('button');
-  btn.id = 'side-restart';
-  btn.type = 'button';
-  btn.className = 'btn btn-sm side-restart';
-  btn.textContent = '重启推理服务';
-  btn.onclick = function () {
-    btn.disabled = true;
-    btn.textContent = '正在重启…';
-    setStatus('busy', '正在重启');
-    fetch('/local/restart', { method: 'POST' })
-      .then(function (r) { return r.json(); })
-      .then(function (res) {
-        if (res && res.ok === false) {
-          toast(res.error || '无法重启服务');
-          btn.disabled = false;
-          btn.textContent = '重启推理服务';
-        }
-      })
-      .catch(function (e) {
-        toast('重启失败：' + e.message);
-        btn.disabled = false;
-        btn.textContent = '重启推理服务';
+function showBackendRecovery(container, status, onRestart) {
+  const { el, api } = VoiceTrackCore;
+  const reason = {
+    memory: '推理引擎可用内存不足，可以试用仅 CPU 模式。',
+    vulkan: 'Vulkan 设备或驱动出现异常，可以切换到仅 CPU 模式。',
+    'missing-runtime': '找不到推理组件。可打开诊断日志查看状态。',
+    'health-timeout': '推理引擎未及时响应。',
+    spawn: '系统未能启动推理进程。'
+  }[status.exitReason] || '推理进程意外退出。';
+  const text = reason + (Number.isInteger(status.exitCode) ? ' 退出码 ' + status.exitCode + '。' : '');
+  container.hidden = false;
+  if (container.dataset.recovery === text && container.querySelector('.backend-recovery-actions')) return;
+  container.dataset.recovery = text;
+  const message = el('p', { role: 'status' }, text);
+  const action = async cpu => {
+    retry.disabled = cpuOnly.disabled = true;
+    message.textContent = '正在重新启动推理服务…';
+    try {
+      await api.json(cpu ? '/local/runtime' : '/local/restart', {
+        method: 'POST', ...(cpu ? { json: { device: 'cpu', restart: true } } : {})
       });
+      container.replaceChildren(message);
+      onRestart();
+    } catch (error) {
+      message.textContent = error.message;
+      retry.disabled = cpuOnly.disabled = false;
+    }
   };
-  document.querySelector('.side-foot').appendChild(btn);
-  return btn;
+  const retry = el('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => action(false) }, '重启后端');
+  const cpuOnly = el('button', { class: 'btn btn-sm', type: 'button', onclick: () => action(true) }, '切换仅 CPU 模式并重启');
+  const diagnostics = el('button', {
+    class: 'btn btn-sm btn-ghost', type: 'button',
+    onclick: modalsUI.openDiagnostics
+  }, '诊断日志');
+  container.replaceChildren(el('strong', {}, '推理服务需要恢复'), message,
+    el('div', { class: 'backend-recovery-actions' }, retry, cpuOnly, diagnostics));
 }
 
 function startBackendWatch() {
@@ -134,18 +141,15 @@ function startBackendWatch() {
   backendWatchTimer = setInterval(function () {
     fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
       updateSideMeta(s);
-      var btn = $('side-restart');
+      const recovery = $('backend-recovery');
       if (s.crashed && !s.serverReady && !s.starting) {
         setStatus('err', '推理服务已退出');
-        var restartBtn = ensureRestartButton();
-        restartBtn.hidden = false;
-        restartBtn.disabled = false;
-        restartBtn.textContent = '重启推理服务';
+        showBackendRecovery(recovery, s, () => setStatus('busy', '正在重启'));
       } else if (s.starting) {
-        if (btn) btn.hidden = true;
+        recovery.hidden = true;
         if (!QuickSpeech.busy()) setStatus('busy', '正在加载模型');
       } else if (s.serverReady) {
-        if (btn) btn.hidden = true;
+        recovery.hidden = true;
         if (!QuickSpeech.busy() && ($('status').classList.contains('err') ||
             $('statusText').textContent === '正在加载模型' ||
             $('statusText').textContent === '正在重启')) {
@@ -174,20 +178,7 @@ function boot() {
       if (s.crashed && !s.starting) {
         $('bootText').textContent = '推理服务未能启动';
         $('bootBar').style.width = '0%';
-        var hint = $('bootHint');
-        hint.innerHTML = '';
-        var msg = document.createElement('div');
-        msg.className = 'boot-msg';
-        msg.textContent = s.message || ('推理进程意外退出' + (s.exitCode !== null && s.exitCode !== undefined ? ('（退出码 ' + s.exitCode + '）') : ''));
-        var retry = document.createElement('button');
-        retry.className = 'btn btn-primary btn-sm';
-        retry.textContent = '重试启动';
-        retry.onclick = function () {
-          retry.disabled = true;
-          fetch('/local/restart', { method: 'POST' }).then(function () { boot(); });
-        };
-        hint.appendChild(msg);
-        hint.appendChild(retry);
+        showBackendRecovery($('bootHint'), s, boot);
         return;
       }
       $('bootText').textContent = s.starting ? '正在加载模型' : '正在启动推理服务';

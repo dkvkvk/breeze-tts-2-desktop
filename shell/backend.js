@@ -4,6 +4,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
+const { createLogger } = require('./logger');
 
 const VERSION = require('./package.json').version;
 const DEFAULT_FILE = 'breeze-tts-2-q4_k.gguf';
@@ -36,7 +37,7 @@ const DL_CONFIG = {
 };
 
 const state = {
-  serverReady: false, starting: false, crashed: false, exitCode: null,
+  serverReady: false, starting: false, crashed: false, exitCode: null, exitReason: '',
   device: 'auto',
   backend: '', lastLine: '',
   dlFile: '', dlMirror: '', dlBytes: 0, dlTotal: 0, dlSpeed: 0,
@@ -45,6 +46,7 @@ const state = {
 };
 
 let paths = null;
+let diagnostics = null;
 let child = null;
 let pollTimer = null;
 let startGen = 0;
@@ -67,8 +69,9 @@ function init(opts) {
     srvPort: opts.srvPort || 18099
   };
   for (const d of [paths.modelsDir, paths.voicesDir, paths.logsDir]) {
-    try { fs.mkdirSync(d, { recursive: true }); } catch (e) { log('mkdir ' + d + ' failed: ' + e.message); }
+    try { fs.mkdirSync(d, { recursive: true }); } catch { recordDiagnostic('storage-error', { reason: 'storage' }); }
   }
+  diagnostics = createLogger(paths.logsDir);
   state.device = readRuntimeSettings().device;
   paths.modelPath = findModel() || path.join(paths.modelsDir, DEFAULT_FILE);
   return paths;
@@ -101,15 +104,14 @@ function setRuntimeSettings(next) {
       fs.writeFileSync(tmp, JSON.stringify({ device }, null, 2) + '\n', 'utf8');
       fs.renameSync(tmp, paths.settingsFile);
     } catch (e) {
-      log('写 runtime-settings.json 失败: ' + e.message);
+      recordDiagnostic('storage-error', { reason: 'storage' });
       try { fs.rmSync(tmp, { force: true }); } catch (_) { }
     }
   }
-  if (changed && modelPresent()) {
-    log('runtime device switched to ' + device);
-    restart();
-  }
-  return { ok: true, device, restarted: changed && modelPresent() };
+  if (changed) recordDiagnostic('device-change', { device });
+  const restarted = (changed || next.restart === true) && modelPresent();
+  if (restarted) restart();
+  return { ok: true, device, restarted };
 }
 
 /* 模型查找顺序：环境变量 -> model-path.txt -> 各 models 目录（先认标准文件名，再认任意 .gguf） */
@@ -129,13 +131,7 @@ function findModel() {
   return cands.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } });
 }
 
-function log(text) {
-  const line = new Date().toISOString().slice(0, 19) + '  ' + text + '\n';
-  for (const p of [paths && path.join(paths.logsDir, 'launcher.log'), paths && path.join(paths.runtime, 'launcher.log')]) {
-    if (!p) continue;
-    try { fs.appendFileSync(p, line, 'utf8'); return; } catch (e) { }
-  }
-}
+function recordDiagnostic(event, fields) { diagnostics?.record(event, fields); }
 
 function getPaths() { return paths; }
 function modelPresent() { try { return fs.existsSync(paths.modelPath); } catch (e) { return false; } }
@@ -183,10 +179,10 @@ function useModel(fileOrPath) {
 
   stop();
   paths.modelPath = full;
-  try { fs.writeFileSync(paths.markerFile, full + '\r\n', 'utf8'); } catch (e) { log('写 model-path.txt 失败: ' + e.message); }
+  try { fs.writeFileSync(paths.markerFile, full + '\r\n', 'utf8'); } catch { recordDiagnostic('storage-error', { reason: 'storage' }); }
   state.backend = '';
   state.lastLine = '';
-  log('model switched to ' + full);
+  recordDiagnostic('model-change');
   start();
   return { ok: true, model: full };
 }
@@ -226,6 +222,7 @@ function status() {
     starting: state.starting,
     crashed: state.crashed,
     exitCode: state.exitCode,
+    exitReason: state.exitReason,
     device: state.device,
     backend: state.backend,
     message: state.lastLine,
@@ -256,6 +253,8 @@ function note(line) {
   if (state.serverLog.length > 300) state.serverLog.shift();
   if (!state.backend && /vulkan/i.test(line)) state.backend = 'Vulkan';
   if (/CPU backend|using CPU|CPU mode/i.test(line)) state.backend = 'CPU';
+  if (/out of (?:device )?memory|VK_ERROR_OUT_OF_(?:HOST|DEVICE)_MEMORY/i.test(line)) state.exitReason = 'memory';
+  if (!state.exitReason && /VK_ERROR_DEVICE_LOST|Vulkan.+(?:error|failed)/i.test(line)) state.exitReason = 'vulkan';
 }
 
 function serverExe() { return path.join(paths.runtime, 'breeze-server.exe'); }
@@ -266,12 +265,16 @@ function start() {
   if (!fs.existsSync(serverExe())) {
     note('找不到 breeze-server.exe: ' + serverExe());
     state.crashed = true;
+    state.exitReason = 'missing-runtime';
+    recordDiagnostic('engine-error', { reason: state.exitReason });
     return;
   }
   stop(true);
   state.starting = true;
   state.crashed = false;
   state.exitCode = null;
+  state.exitReason = '';
+  const started = performance.now();
   const gen = ++startGen;
 
   (async () => {
@@ -287,20 +290,24 @@ function start() {
         args.push('--cpu');
         state.backend = 'CPU';
       }
-      log('spawn ' + serverExe() + ' ' + args.join(' '));
       const proc = spawn(serverExe(), args, { cwd: paths.runtime, windowsHide: true });
+      recordDiagnostic('engine-start', { serverPort: paths.srvPort, device: state.device });
       child = proc;
       proc.stdout.setEncoding('utf8');
       proc.stderr.setEncoding('utf8');
       proc.stdout.on('data', d => { if (child === proc) String(d).split(/\r?\n/).forEach(note); });
       proc.stderr.on('data', d => { if (child === proc) String(d).split(/\r?\n/).forEach(note); });
       proc.on('error', e => {
-        log('spawn error: ' + e.message);
         if (child === proc) {
           child = null;
           state.serverReady = false;
           state.starting = false;
-          if (gen === startGen) { state.crashed = true; note('推理服务启动失败: ' + e.message); }
+          if (gen === startGen) {
+            state.crashed = true;
+            state.exitReason = 'spawn';
+            note('推理服务启动失败: ' + e.message);
+            recordDiagnostic('engine-error', { reason: state.exitReason });
+          }
         }
       });
       proc.on('exit', (code, signal) => {
@@ -311,23 +318,25 @@ function start() {
           if (gen === startGen) {
             state.crashed = true;
             state.exitCode = code;
+            state.exitReason ||= 'process-exit';
           }
         }
-        log('server exited code=' + code + (signal ? ' signal=' + signal : ''));
+        recordDiagnostic('engine-exit', { exitCode: code, signal, reason: gen === startGen ? state.exitReason : 'stopped' });
       });
-      pollHealth(gen, proc);
+      pollHealth(gen, proc, started);
     } catch (e) {
-      log('spawn failed: ' + e.message);
       if (gen === startGen) {
         note('推理服务启动失败: ' + e.message);
         state.starting = false;
         state.crashed = true;
+        state.exitReason = 'port-or-spawn';
+        recordDiagnostic('engine-error', { reason: state.exitReason });
       }
     }
   })();
 }
 
-function pollHealth(gen, proc) {
+function pollHealth(gen, proc, started) {
   if (pollTimer) clearTimeout(pollTimer);
   let tries = 0;
   const tick = async () => {
@@ -342,7 +351,10 @@ function pollHealth(gen, proc) {
         state.serverReady = true;
         state.starting = false;
         state.crashed = false;
-        log('backend ready on ' + paths.srvPort);
+        recordDiagnostic('engine-ready', {
+          serverPort: paths.srvPort, device: state.device, backend: state.backend,
+          durationMs: Math.round(performance.now() - started)
+        });
         return;
       }
     } catch (e) { }
@@ -353,7 +365,8 @@ function pollHealth(gen, proc) {
     if (tries > 900) {
       state.starting = false;
       state.crashed = true;
-      log('backend health timeout');
+      state.exitReason ||= 'health-timeout';
+      recordDiagnostic('engine-error', { reason: state.exitReason });
       return;
     }
     pollTimer = setTimeout(tick, 500);
@@ -388,7 +401,7 @@ function stop(quiet) {
       });
     }
     try { proc.kill(); } catch (e) { }
-    if (!quiet) log('backend stopped');
+    if (!quiet) recordDiagnostic('engine-stop');
   }
   state.serverReady = false;
   state.starting = false;
@@ -398,6 +411,7 @@ function restart() {
   stop();
   state.crashed = false;
   state.exitCode = null;
+  state.exitReason = '';
   state.backend = '';
   state.lastLine = '';
   start();
@@ -424,6 +438,7 @@ function startDownload(fileOrId, canActivate = () => true) {
   downloadWorker(item, canActivate).then(() => { state.downloading = false; state.dlSpeed = 0; })
     .catch(e => {
       state.dlError = (e && e.message) || String(e);
+      if (!dlStopFlag) recordDiagnostic('download-error', { reason: 'transfer', fallbacks: state.dlFallbacks });
       state.downloading = false;
       state.dlSpeed = 0;
     });
@@ -454,7 +469,7 @@ async function downloadWorker(item, canActivate) {
       await fetchTo(mirror.base + item.file, part, item.size);
       try { if (fs.existsSync(dest)) fs.unlinkSync(dest); } catch (e) { }
       fs.renameSync(part, dest);
-      log('model downloaded: ' + dest);
+      recordDiagnostic('download-complete', { mirror: mirror.name, fallbacks: state.dlFallbacks });
       state.dlBytes = sizeOf(dest);
       state.dlSpeed = 0;
       /* 下完就切过去，省得用户再点一次 */
@@ -464,7 +479,7 @@ async function downloadWorker(item, canActivate) {
       if (dlStopFlag) throw new Error('已取消');
       lastErr = e;
       state.dlFallbacks++;
-      log('download 换源 (' + mirror.name + '): ' + e.message);
+      recordDiagnostic('download-fallback', { mirror: mirror.name, fallbacks: state.dlFallbacks });
       mirrorIdx++;
       if (attempt + 1 < maxAttempts) {
         await new Promise(r => setTimeout(r, DL_CONFIG.retryDelayMs));
@@ -569,6 +584,6 @@ async function fetchTo(url, part, expectSize) {
 module.exports = {
   init, getPaths, status, start, stop, restart, findFreePortPair, listModels, useModel,
   getRuntimeSettings, setRuntimeSettings,
-  startDownload, stopDownload, modelPresent, log,
+  startDownload, stopDownload, modelPresent, recordDiagnostic,
   VERSION, CATALOG, MIRRORS, DEFAULT_FILE, DL_CONFIG, state
 };

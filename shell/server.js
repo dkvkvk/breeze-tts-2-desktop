@@ -14,6 +14,7 @@ const createMasterRoutes = require('./routes/master');
 const createLexiconRoutes = require('./routes/lexicon');
 const createOutputRoutes = require('./routes/outputs');
 const createPluginRoutes = require('./routes/plugins');
+const createDiagnosticsRoutes = require('./routes/diagnostics');
 
 function start(opts) {
   const { uiDir, srvPort, backend, hooks } = opts;
@@ -61,6 +62,7 @@ function start(opts) {
   }
   const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
   const routes = [
+    [/^\/local\/diagnostics$/, createDiagnosticsRoutes({ backend, getPlugins })],
     [/^\/local\/(?:models|status|restart|runtime(?:-settings)?|model-use|download(?:-stop)?|quit|pick-model|voices-dir|logs-dir|voices\/[^/]+)$/, createModelRoutes({
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
     })],
