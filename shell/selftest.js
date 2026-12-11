@@ -268,7 +268,7 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
     check('audio.js 可达', js.ok);
 
     if (OFFLINE_SELFTEST) {
-      const { wavFromPcm, pcm24kWav } = require('./audio-export');
+      const { encodeMp3FromTimeline, wavFromPcm, pcm24kWav } = require('./audio-export');
       const source = wavFromPcm(Buffer.alloc(48000, 2));
       const exportForm = new FormData();
       exportForm.set('format', 'wav');
@@ -296,6 +296,33 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       const bootMs = Math.round(performance.now() - startup);
       check('首屏可操作耗时', firstRunReady && bootMs < 5000, bootMs + ' ms');
       check('窗口标题显示产品名称', w.webContents.getTitle() === PRODUCT_NAME);
+      const probeSamples = 23681;
+      const probe = Buffer.alloc(probeSamples * 2);
+      for (let i = 768; i < probeSamples - 512; i++) {
+        const t = i / 24000;
+        const signal = (0.7 + 0.3 * Math.sin(2 * Math.PI * 4 * t)) *
+          (0.2 * Math.sin(2 * Math.PI * (237 + 160 * t) * t) + 0.1 * Math.sin(2 * Math.PI * 870 * t));
+        probe.writeInt16LE(Math.round(signal * 32768), i * 2);
+      }
+      const mp3 = await encodeMp3FromTimeline([{ chunks: [probe], samples: probeSamples }], 0);
+      const gapless = await w.webContents.executeJavaScript(`(async () => {
+        const bytes = Uint8Array.from(atob('${mp3.toString('base64')}'), char => char.charCodeAt(0));
+        const decoded = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes.buffer);
+        const pcm = Uint8Array.from(atob('${probe.toString('base64')}'), char => char.charCodeAt(0));
+        const input = new DataView(pcm.buffer);
+        const output = decoded.getChannelData(0);
+        let dot = 0, refPower = 0, decodedPower = 0;
+        for (let i = 0; i < Math.min(output.length, ${probeSamples}); i++) {
+          const a = input.getInt16(i * 2, true) / 32768;
+          const b = output[i];
+          dot += a * b;
+          refPower += a * a;
+          decodedPower += b * b;
+        }
+        return { samples: output.length, correlation: dot / Math.sqrt(refPower * decodedPower) };
+      })()`);
+      check('Electron 解码 MP3 与 PCM 样本数相同且无起始偏移',
+        gapless.samples === probeSamples && gapless.correlation > 0.995, JSON.stringify(gapless));
       const groupedNavigation = await w.webContents.executeJavaScript(`(() => {
         const groups = Array.from(document.querySelectorAll('.nav-group'));
         if (groups.length !== 3 || document.querySelector('.nav-idx')) return false;

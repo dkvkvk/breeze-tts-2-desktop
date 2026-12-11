@@ -58,25 +58,33 @@ function measureLoudness(samples) {
   return -0.691 + 10 * Math.log10(mean(absolute.filter(power => power >= relative)));
 }
 
-// Polyphase windowed sinc interpolation, including the original sample (4x).
-const phases = [0.25, 0.5, 0.75].map(phase => {
-  const taps = Array.from({ length: 12 }, (_, tap) => {
-    const x = phase - (tap - 5);
-    return Math.sin(Math.PI * x) / (Math.PI * x) *
-      (0.42 + 0.5 * Math.cos(Math.PI * x / 6) + 0.08 * Math.cos(2 * Math.PI * x / 6));
+function interpolationPhases(factor, radius) {
+  return Array.from({ length: factor - 1 }, (_, index) => {
+    const taps = Float64Array.from({ length: 2 * radius }, (_, tap) => {
+      const x = (index + 1) / factor - (tap - radius + 1);
+      return Math.sin(Math.PI * x) / (Math.PI * x) * (0.5 + 0.5 * Math.cos(Math.PI * x / radius));
+    });
+    const sum = taps.reduce((total, tap) => total + tap, 0);
+    return taps.map(tap => tap / sum);
   });
-  const gain = taps.reduce((sum, tap) => sum + tap, 0);
-  return taps.map(tap => tap / gain);
-});
+}
 
-function peakAt(samples, i) {
+const limiterPhases = interpolationPhases(4, 6);
+const verificationRadius = 32;
+const verificationPhases = interpolationPhases(8, verificationRadius);
+const verificationGainBound = Math.max(...verificationPhases.map(
+  phase => phase.reduce((sum, tap) => sum + Math.abs(tap), 0)));
+
+function peakAt(samples, i, phases, left) {
   let peak = Math.abs(samples[i]);
+  const start = i - left;
+  const interior = start >= 0 && start + phases[0].length <= samples.length;
   for (const phase of phases) {
     let value = 0;
-    if (i >= 5 && i + 6 < samples.length) {
-      for (let j = 0; j < 12; j++) value += samples[i + j - 5] * phase[j];
+    if (interior) {
+      for (let j = 0; j < phase.length; j++) value += samples[start + j] * phase[j];
     } else {
-      for (let j = 0; j < 12; j++) value += (samples[i + j - 5] || 0) * phase[j];
+      for (let j = 0; j < phase.length; j++) value += (samples[start + j] || 0) * phase[j];
     }
     peak = Math.max(peak, Math.abs(value));
   }
@@ -85,12 +93,22 @@ function peakAt(samples, i) {
 
 function truePeak(samples) {
   let peak = 0;
-  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, peakAt(samples, i));
+  for (let start = 0; start < samples.length; start += 128) {
+    const end = Math.min(start + 128, samples.length);
+    let local = 0;
+    for (let i = Math.max(0, start - verificationRadius + 1); i < Math.min(end + verificationRadius, samples.length); i++) {
+      local = Math.max(local, Math.abs(samples[i]));
+    }
+    // The sum of absolute taps bounds every interpolated value in this block.
+    if (local * verificationGainBound <= peak) continue;
+    for (let i = start; i < end; i++) peak = Math.max(peak, peakAt(samples, i, verificationPhases, verificationRadius - 1));
+  }
   return db(peak);
 }
 
 function limit(samples, musicTrack) {
-  const ceiling = -1.15;
+  // Leave room for maxima between interpolation phases and PCM rounding.
+  const ceiling = -1.25;
   const knee = 2;
   const lookahead = Math.round(SAMPLE_RATE * 0.005);
   const recovery = Math.exp(-1 / (SAMPLE_RATE * 0.08));
@@ -104,7 +122,7 @@ function limit(samples, musicTrack) {
   for (let i = 0; i < samples.length; i++) {
     if (head !== tail && indexes[head % ring] < i) head++;
     for (; scanned < Math.min(samples.length, i + lookahead + 1); scanned++) {
-      const peak = peakAt(samples, scanned);
+      const peak = peakAt(samples, scanned, limiterPhases, 5);
       while (tail > head && levels[(tail - 1) % ring] <= peak) tail--;
       indexes[tail % ring] = scanned;
       levels[tail % ring] = peak;
@@ -314,11 +332,70 @@ function chunksToInt16(chunks, samples) {
   return new Int16Array(raw.buffer, raw.byteOffset, samples);
 }
 
+const mp3CrcTable = Uint16Array.from({ length: 256 }, (_, value) => {
+  for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xa001 : 0);
+  return value;
+});
+
+function mp3Crc(bytes) {
+  let crc = 0;
+  for (const byte of bytes) crc = (crc >>> 8) ^ mp3CrcTable[(crc ^ byte) & 255];
+  return crc;
+}
+
+function tagMp3(audio, samples, inputRate) {
+  if (audio.length < 4) return audio;
+  const version = (audio[1] >>> 3) & 3;
+  const rateIndex = (audio[2] >>> 2) & 3;
+  const bitrateIndex = audio[2] >>> 4;
+  const mpeg1 = version === 3;
+  const rate = [44100, 48000, 32000][rateIndex] / (mpeg1 ? 1 : version === 2 ? 2 : 4);
+  const rates = mpeg1
+    ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+  if (audio[0] !== 0xff || (audio[1] & 0xe7) !== 0xe3 || version === 1 ||
+      (audio[3] >>> 6) !== 3 || rate !== inputRate || !rates[bitrateIndex]) return audio;
+
+  const frameSamples = mpeg1 ? 1152 : 576;
+  const frameBytes = Math.floor(frameSamples * rates[bitrateIndex] * 125 / rate);
+  let frames = 0;
+  for (let offset = 0; offset < audio.length;) {
+    if (audio[offset] !== 0xff || audio[offset + 1] !== audio[1] ||
+        (audio[offset + 2] & 0xfc) !== (audio[2] & 0xfc)) return audio;
+    offset += frameBytes + ((audio[offset + 2] >>> 1) & 1);
+    if (offset > audio.length) return audio;
+    frames++;
+  }
+  // lamejs disables its native tag writer. Record its encoder delay and the
+  // padding derived from the actual frame count, excluding decoder delay.
+  const delay = 576;
+  const padding = frames * frameSamples - samples - delay;
+  const info = mpeg1 ? 21 : 13;
+  const lame = info + 16;
+  if (padding < 0 || padding > 4095 || frameBytes < lame + 36) return audio;
+  const tag = Buffer.alloc(frameBytes);
+  audio.copy(tag, 0, 0, 4);
+  tag[2] &= ~2;
+  tag.write('Info', info, 'ascii');
+  tag.writeUInt32BE(3, info + 4); // Frame and byte counts follow.
+  tag.writeUInt32BE(frames, info + 8);
+  tag.writeUInt32BE(tag.length + audio.length, info + 12);
+  tag.write('LAME3.98r', lame, 'ascii');
+  tag[lame + 9] = 1; // Constant bit rate.
+  tag[lame + 20] = rates[bitrateIndex];
+  tag.writeUIntBE((delay << 12) | padding, lame + 21, 3);
+  tag.writeUInt32BE(tag.length + audio.length, lame + 28);
+  tag.writeUInt16BE(mp3Crc(audio), lame + 32);
+  tag.writeUInt16BE(mp3Crc(tag.subarray(0, lame + 34)), lame + 34);
+  return Buffer.concat([tag, audio]);
+}
+
 async function encodeMp3FromTimeline(completed, gapSamples, sampleRate = 24000, kbps = 128) {
   const Mp3Encoder = await loadMp3Encoder();
   const encoder = new Mp3Encoder(1, sampleRate, kbps);
   const out = [];
   const gapCache = new Map();
+  let samples = 0;
 
   for (let i = 0; i < completed.length; i++) {
     const clip = completed[i];
@@ -331,13 +408,15 @@ async function encodeMp3FromTimeline(completed, gapSamples, sampleRate = 24000, 
           gapCache.set(g, silence);
         }
         encodeInt16Chunks(encoder, silence, out);
+        samples += g;
       }
     }
     encodeInt16Chunks(encoder, chunksToInt16(clip.chunks, clip.samples), out);
+    samples += clip.samples;
   }
   const tail = encoder.flush();
   if (tail.length > 0) out.push(Buffer.from(tail));
-  return Buffer.concat(out);
+  return tagMp3(Buffer.concat(out), samples, sampleRate);
 }
 
 function sanitizeTrackName(name, fallback) {

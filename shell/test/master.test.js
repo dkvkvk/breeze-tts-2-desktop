@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { test } = require('node:test');
 const { start } = require('../server');
-const { alignSrt, measureLoudness, mixMaster, pcm24kWav, truePeak, wavFromPcm } = require('../audio-export');
+const { alignSrt, encodeMp3FromTimeline, masterExport, measureLoudness, mixMaster, pcm24kWav, truePeak, wavFromPcm } = require('../audio-export');
 const zip = require('../../src/ui/audio');
 
 const sr = 24000;
@@ -38,6 +38,48 @@ test('look-ahead soft knee contains impulses and inter-sample peaks without late
   assert.equal(truePeak(mix) <= -1, true, truePeak(mix));
   assert.ok(Math.abs(mix[100]) > 0.1);
   assert.ok(mix.every(value => Number.isFinite(value) && Math.abs(value) < 1));
+});
+
+test('mastered PCM keeps a near-Nyquist transient below −1 dBTP with an independent 16x estimate', async () => {
+  const source = Float32Array.from({ length: 1600 }, (_, i) => {
+    const x = i - 180.4;
+    return 0.98 * Math.sin(2 * Math.PI * 10400 * x / sr + 1.16) * Math.exp(-((x / 5) ** 2));
+  });
+  const pcm = pcm24kWav(await masterExport({
+    voiceWav: wav(source), options: { preset: 'podcast' }, format: 'wav'
+  }));
+  let peak = 0;
+  for (let i = 140; i < 220; i++) {
+    for (let phase = 0; phase < 16; phase++) {
+      let sum = 0;
+      let weight = 0;
+      for (let offset = -31; offset <= 32; offset++) {
+        const x = phase / 16 - offset;
+        const tap = (x ? Math.sin(Math.PI * x) / (Math.PI * x) : 1) * (0.5 + 0.5 * Math.cos(Math.PI * x / 32));
+        sum += pcm.readInt16LE(2 * (i + offset)) * tap / 32768;
+        weight += tap;
+      }
+      peak = Math.max(peak, Math.abs(sum / weight));
+    }
+  }
+  assert.ok(20 * Math.log10(peak) <= -1, 'Estimated true peak: ' + 20 * Math.log10(peak));
+});
+
+test('MP3 gapless metadata describes the exact timeline including gaps and final encoder padding', async () => {
+  const sizes = [137, 703];
+  const gap = 205;
+  const clips = sizes.map(samples => ({ chunks: [Buffer.alloc(samples * 2)], samples }));
+  const mp3 = await encodeMp3FromTimeline(clips, gap);
+  const frameBytes = 384; // MPEG-2 Layer III, 24 kHz mono at 128 kb/s.
+  assert.equal(mp3.toString('ascii', 13, 17), 'Info');
+  assert.equal(mp3.readUInt32BE(17), 3);
+  const frames = mp3.readUInt32BE(21);
+  assert.equal(frames, mp3.length / frameBytes - 1);
+  assert.equal(mp3.readUInt32BE(25), mp3.length);
+  assert.equal(mp3.toString('ascii', 29, 33), 'LAME');
+  const gapless = mp3.readUIntBE(50, 3);
+  assert.equal(gapless >>> 12, 576);
+  assert.equal(frames * 576 - (gapless >>> 12) - (gapless & 4095), sizes[0] + sizes[1] + gap);
 });
 
 test('ducking attacks, recovers and fades while offsetting subtitles only for music intro', () => {
