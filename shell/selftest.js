@@ -168,26 +168,48 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   fs.writeFileSync(indexFile, JSON.stringify([...present, ...rows]));
   const outputMetrics = await js(`(async () => {
     const el = id => document.getElementById('out-' + id);
+    const list = el('list');
+    const search = el('search');
     const time = performance.now();
     await VoiceTrackOutputs.load();
     const mountMs = performance.now() - time;
-    const initial = el('list').children.length;
-    const kept = [...el('list').children].find(row => row.textContent.includes('录音 120'));
+    const initial = list.children.length;
+    const kept = [...list.children].find(row => row.textContent.includes('录音 120'));
     el('filter').value = '章节';
     el('favorites').checked = true;
-    el('filter').dispatchEvent(new Event('change'));
+    search.value = '交付 录音';
     const timeFilter = performance.now();
-    el('search').value = '交付 录音';
-    el('search').dispatchEvent(new Event('input'));
-    for (let i = 0; i < 60 && el('list').children.length !== 17; i++) {
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    return { initial, count: el('list').children.length, mountMs: Math.round(mountMs),
-      filterMs: Math.round(performance.now() - timeFilter), same: !!kept && el('list').contains(kept) };
+    el('filter').dispatchEvent(new Event('change'));
+    const height = list.offsetHeight;
+    const filterMs = Math.round(performance.now() - timeFilter);
+    const count = list.children.length;
+    const same = !!kept && list.contains(kept);
+
+    // A hidden Chromium window may coalesce timers. Measure filtering
+    // separately, and wait for the real debounced input to update the DOM.
+    const typedAt = performance.now();
+    const debounced = await new Promise(resolve => {
+      const observer = new MutationObserver(() => finish(list.children.length === 1 && list.firstElementChild === kept));
+      const timeout = setTimeout(() => finish(false), 5000);
+      function finish(ok) {
+        clearTimeout(timeout);
+        observer.disconnect();
+        resolve(ok);
+      }
+      observer.observe(list, { childList: true });
+      search.value = '不存在的关键词';
+      search.dispatchEvent(new Event('input'));
+      search.value = '交付 录音 120';
+      search.dispatchEvent(new Event('input'));
+      if (list.children.length !== count) finish(false);
+    });
+    return { initial, count, mountMs: Math.round(mountMs), filterMs,
+      same, height, debounced, inputMs: Math.round(performance.now() - typedAt) };
   })()`);
   check('200 条成品加载与组合筛选，保留命中节点',
     outputMetrics.initial === present.length + rows.length && outputMetrics.count === 17 && outputMetrics.same &&
-    outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500, JSON.stringify(outputMetrics));
+    outputMetrics.height > 0 && outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500 &&
+    outputMetrics.debounced, JSON.stringify(outputMetrics));
   const recovered = await js(`(async () => {
     const recovery = document.getElementById('backend-recovery');
     const original = fetch;
