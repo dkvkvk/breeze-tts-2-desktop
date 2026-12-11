@@ -7,13 +7,13 @@ const { json, readJson } = require('./http-utils');
 module.exports = function createRoutes({ backend, hooks, busy, setChangingModel, activeSrvPort }) {
   return async (req, res, url) => {
     const p = url.pathname;
-    if (p === '/local/status') return json(res, backend.status());
+    if (p === '/local/status' && req.method === 'GET') return json(res, backend.status());
     if (p === '/local/restart' && req.method === 'POST') {
       if (busy()) return json(res, { ok: false, error: '请先停止合成。' }, 409);
       const result = backend.restart ? backend.restart() : (backend.stop(), backend.start(), { ok: true });
       return json(res, { ...result, status: backend.status() });
     }
-    if (p === '/local/models') return json(res, {
+    if (p === '/local/models' && req.method === 'GET') return json(res, {
       models: backend.listModels(),
       catalog: backend.CATALOG,
       mirrors: backend.MIRRORS.map(m => m.name),

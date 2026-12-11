@@ -69,6 +69,11 @@ function securityHeaders(res) {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Content-Security-Policy', [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:", "media-src 'self' blob: data:",
+    "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"
+  ].join('; '));
 }
 
 function authorize(req, pathname, desktopBytes) {
@@ -87,7 +92,11 @@ function respondError(res, error) {
 
 async function readJson(req, maxBytes) {
   const raw = await readBody(req, maxBytes);
-  try { return JSON.parse(raw.toString('utf8') || '{}'); }
+  try {
+    const data = JSON.parse(raw.toString('utf8') || '{}');
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error();
+    return data;
+  }
   catch { throw Object.assign(new Error('请求 JSON 无效。'), { status: 400 }); }
 }
 

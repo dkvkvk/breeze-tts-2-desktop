@@ -165,14 +165,15 @@
     const searchEl = $('out-search');
     if (!listEl) return;
 
-    const kw = (searchEl ? searchEl.value : '').trim().toLowerCase();
+    const words = (searchEl ? searchEl.value : '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     const src = filterEl ? filterEl.value : '';
+    const favorites = $('out-favorites').checked;
     const items = (cached.items || []).filter(item => {
       if (src && item.source !== src) return false;
-      if ($('out-favorites').checked && !item.favorite) return false;
-      if (kw) {
+      if (favorites && !item.favorite) return false;
+      if (words.length) {
         const hay = [item.title, item.text, item.source, item.voice, ...item.tags].join(' ').toLowerCase();
-        if (!kw.split(/\s+/).every(word => hay.includes(word))) return false;
+        if (!words.every(word => hay.includes(word))) return false;
       }
       return true;
     });
@@ -203,13 +204,14 @@
     emptyRow?.remove();
     const nodes = new Set(items.map(item => item.id));
     for (const row of [...listEl.children]) if (!nodes.has(row.dataset.id)) row.remove();
+    const target = listEl.children.length ? listEl : document.createDocumentFragment();
     let previous = null;
     for (const item of items) {
       const key = JSON.stringify(item);
       const cached = rowsById.get(item.id);
-      const expected = previous ? previous.nextSibling : listEl.firstChild;
+      const expected = previous ? previous.nextSibling : target.firstChild;
       if (cached?.key === key) {
-        if (cached.node !== expected) listEl.insertBefore(cached.node, expected);
+        if (cached.node !== expected) target.insertBefore(cached.node, expected);
         previous = cached.node;
         continue;
       }
@@ -329,10 +331,11 @@
 
       row.append(checkbox, playBtn, main, actions);
       if (cached?.node === expected && expected) expected.replaceWith(row);
-      else { listEl.insertBefore(row, expected); cached?.node.remove(); }
+      else { target.insertBefore(row, expected); cached?.node.remove(); }
       rowsById.set(item.id, { key, node: row });
       previous = row;
     }
+    if (target !== listEl) listEl.append(target);
     syncPlayback();
   }
 

@@ -218,15 +218,19 @@ function createWindow(show) {
     show: false, backgroundColor: '#ffffff',
     title: PRODUCT_NAME,
     icon: iconPath(),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !SELFTEST }
   });
   win.once('ready-to-show', () => { if (show) win.show(); });
   let flushed = false;
   let flushing = false;
+  let confirming = false;
   win.on('close', (e) => {
     if (!quitting && !SELFTEST && uiIsBusy && uiIsBusy()) {
       e.preventDefault();
-      const choice = dialog.showMessageBoxSync(win, {
+      if (confirming) return;
+      confirming = true;
+      const current = win;
+      dialog.showMessageBox(current, {
         type: 'warning',
         buttons: ['继续运行', '强制退出'],
         defaultId: 0,
@@ -234,11 +238,11 @@ function createWindow(show) {
         title: PRODUCT_NAME,
         message: '当前有配音或下载任务正在进行',
         detail: '现在退出会中断当前任务（已完成的配音片段与已下载的模型分片会保留）。确定退出吗？'
-      });
-      if (choice === 1) {
+      }).then(({ response }) => {
+        if (response !== 1 || current.isDestroyed()) return;
         quitting = true;
-        win.close();
-      }
+        current.close();
+      }).finally(() => { confirming = false; });
       return;
     }
     if (SELFTEST || flushed) return;

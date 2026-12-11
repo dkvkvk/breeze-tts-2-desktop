@@ -14,10 +14,22 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
 
   let mode = 'design';
   let abortCtrl = null;
-  const blobUrls = [];
+  const { blobRegistry, bus } = api.core || window.VoiceTrackCore;
+  const samples = new Map();
 
   function clearUrls() {
-    while (blobUrls.length) URL.revokeObjectURL(blobUrls.pop());
+    for (const audio of samples.keys()) {
+      if (!audio.hasAttribute('src')) continue;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    blobRegistry.clear(root);
+  }
+
+  function attachSample(audio, blob) {
+    if (root.closest('[data-panel]')?.hidden || audio.hasAttribute('src')) return;
+    audio.src = blobRegistry.create(blob, root);
   }
 
   function refreshVoices() {
@@ -113,6 +125,7 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
     if (mode === 'voice' && !voiceId) { api.toast('请先选择一个已保存的音色'); return; }
 
     clearUrls();
+    samples.clear();
     resultsEl.replaceChildren();
     const variants = buildVariants();
     abortCtrl = new AbortController();
@@ -129,8 +142,6 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
         if (!res.ok) throw new Error('合成失败（HTTP ' + res.status + '）');
         const clip = await api.longform.readPcm(res, api.longform.sampleRate * 30, abortCtrl.signal);
         const blob = api.longform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
-        const url = URL.createObjectURL(blob);
-        blobUrls.push(url);
         const dur = (clip.samples / api.longform.sampleRate).toFixed(2);
         const cost = ((performance.now() - t0) / 1000).toFixed(2);
 
@@ -148,7 +159,8 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
 
         const audio = document.createElement('audio');
         audio.controls = true;
-        audio.src = url;
+        samples.set(audio, blob);
+        attachSample(audio, blob);
 
         const foot = document.createElement('div');
         foot.className = 'vdp-card-foot';
@@ -183,4 +195,10 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
   };
 
   refreshVoices();
+  const unsubscribe = bus.on('page:changed', page => {
+    if (page === 'plugin:voice-director-pro') {
+      for (const [audio, blob] of samples) attachSample(audio, blob);
+    } else clearUrls();
+  });
+  return { dispose() { abortCtrl?.abort(); unsubscribe(); clearUrls(); samples.clear(); } };
 });

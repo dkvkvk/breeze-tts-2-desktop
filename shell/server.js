@@ -73,7 +73,7 @@ function start(opts) {
     [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update$|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]
   ];
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
-  let port = opts.port || 18080;
+  let port = opts.port ?? 18080;
 
   const handler = async (req, res) => {
     securityHeaders(res);
@@ -137,7 +137,7 @@ function start(opts) {
       s.listen(port, '127.0.0.1', () => {
         resolve({
           server: s,
-          port,
+          port: s.address().port,
           isBusy: () => foreground > 0 || changingModel || agentApi.isBusy() || Boolean(backend?.status?.().downloading)
         });
       });

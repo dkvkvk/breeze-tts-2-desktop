@@ -8,6 +8,8 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
   const next = new Map();
   const currentIds = new Set(storyboard.shots.map(shot => shot.id));
   for (const [id, item] of prior) if (!currentIds.has(id)) item.node.remove();
+  const target = shotsEl.children.length ? shotsEl : document.createDocumentFragment();
+  const cast = storyboard.cast.map(role => role.name);
   let previous = null;
   const total = storyboard.shots.length;
   const doneCount = storyboard.shots.filter((_, i) => usable(i)).length;
@@ -26,11 +28,12 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     const info = shotClips[idx];
     const ready = usable(idx);
     const isExpanded = expandedSet.has(idx);
-    const fingerprint = JSON.stringify([idx, ready, info?.error, info?.durSec, isExpanded, idx === playingIdx, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), storyboard.cast.map(role => role.name)]);
+    const fingerprint = JSON.stringify([idx, ready, info?.error, info?.durSec, isExpanded, idx === playingIdx,
+      shot.speaker, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), cast]);
     const cached = prior.get(shot.id);
-    const expected = previous ? previous.nextSibling : shotsEl.firstChild;
+    const expected = previous ? previous.nextSibling : target.firstChild;
     if (cached?.fingerprint === fingerprint && cached.shot === shot) {
-      if (cached.node !== expected) shotsEl.insertBefore(cached.node, expected);
+      if (cached.node !== expected) target.insertBefore(cached.node, expected);
       next.set(shot.id, cached);
       previous = cached.node;
       return;
@@ -150,7 +153,6 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       delBtn.type = 'button'; delBtn.className = 'btn btn-sm btn-ghost';
       delBtn.textContent = '删除';
       delBtn.onclick = () => {
-        if (shotClips[idx]?.blobUrl) window.VoiceTrackCore.blobRegistry.revoke(shotClips[idx].blobUrl);
         storyboard.shots.splice(idx, 1);
         shotClips.splice(idx, 1);
         delete takes[shot.id];
@@ -172,9 +174,10 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
 
     card.appendChild(detail);
     if (cached?.node === expected && expected) expected.replaceWith(card);
-    else { shotsEl.insertBefore(card, expected); cached?.node.remove(); }
+    else { target.insertBefore(card, expected); cached?.node.remove(); }
     next.set(shot.id, { node: card, fingerprint, shot });
     previous = card;
   });
+  if (target !== shotsEl) shotsEl.append(target);
   rendered.set(shotsEl, next);
 }

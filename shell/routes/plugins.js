@@ -19,7 +19,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
     }
     if (p === '/local/open-release' && req.method === 'POST') {
       const body = await readJson(req);
-      const target = typeof body?.url === 'string' && body.url.startsWith('https://github.com/dkvkvk/breeze-tts-2-desktop')
+      const target = typeof body.url === 'string' &&
+        /^https:\/\/github\.com\/dkvkvk\/breeze-tts-2-desktop\/releases(?:[/?#]|$)/.test(body.url)
         ? body.url
         : updater.RELEASES_PAGE;
       hooks && hooks.openExternal && hooks.openExternal(target);
@@ -74,6 +75,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
     if (p === '/local/plugins/install' && req.method === 'POST') {
       const pm = getPlugins();
       const body = await readJson(req);
+      if (!pm) return json(res, { error: '插件服务未就绪' }, 503);
+      if (typeof body.id !== 'string' || !/^[a-z0-9][a-z0-9-]{1,31}$/.test(body.id)) return json(res, { error: '无效的插件 ID' }, 400);
       const result = await pm.install(body.id);
       if (result.ok) backend?.recordDiagnostic?.('plugin-install', { pluginId: result.plugin?.id, version: result.plugin?.version });
       return json(res, result, 201);
@@ -81,6 +84,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
     if (p === '/local/plugins/toggle' && req.method === 'POST') {
       const pm = getPlugins();
       const body = await readJson(req);
+      if (!pm) return json(res, { error: '插件服务未就绪' }, 503);
+      if (typeof body.id !== 'string' || typeof body.enabled !== 'boolean') return json(res, { error: '无效的插件设置' }, 400);
       if (body.kind === 'module') {
         return json(res, { ok: true, modules: pm.setModuleEnabled(body.id, Boolean(body.enabled)) });
       }
@@ -92,6 +97,9 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
     if (p.startsWith('/local/plugins/') && req.method === 'DELETE') {
       const pm = getPlugins();
       const id = p.slice('/local/plugins/'.length);
+      if (!pm) return json(res, { error: '插件服务未就绪' }, 503);
+      if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(id)) return json(res, { error: '无效的插件 ID' }, 400);
+      if (!pm.listInstalled().some(plugin => plugin.id === id)) return json(res, { error: '插件未安装' }, 404);
       const result = pm.uninstall(id);
       if (result.ok) backend?.recordDiagnostic?.('plugin-uninstall', { pluginId: result.id });
       return json(res, result);

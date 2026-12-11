@@ -67,7 +67,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
         if (!res.destroyed) return json(res, { error: error.message }, error.status || 400);
       } finally {
         res.removeListener('close', abort);
-        await terminated;
+        await terminated?.catch(() => {});
         mastering = false;
       }
       return;

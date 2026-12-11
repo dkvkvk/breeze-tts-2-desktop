@@ -143,7 +143,7 @@ function createOutputsStore({ dataRoot }) {
 
   function update(id, patch) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
-    if (!patch || typeof patch !== 'object') throw problem('成品更新格式无效。');
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw problem('成品更新格式无效。');
     const items = readIndex();
     const item = items.find(x => x.id === id);
     if (!item) throw problem('找不到该成品记录', 404);

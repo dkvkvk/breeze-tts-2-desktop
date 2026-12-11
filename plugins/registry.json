@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "3.1.3",
+      "version": "3.1.4",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -40,8 +40,8 @@
         },
         {
           "path": "assets/shots.js",
-          "bytes": 8195,
-          "sha256": "6beecdc433ef4c30a2b840a5b72c4b98712b19cdadcce5fe5247e0add649a68d"
+          "bytes": 8267,
+          "sha256": "a5b27c6299ed60f16a16496f55ba27d45870dd2cbd15d884e9cf605b7b3957c0"
         },
         {
           "path": "assets/synthesis.js",
@@ -75,13 +75,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 28824,
-          "sha256": "fbd070f5ddd018b717738881d221a45790428bf6286d75e416ab94d33c408f98"
+          "bytes": 28931,
+          "sha256": "5046c7f424a65af5d922dc845dba367b83564ff97e4adf03fa718b157b68ab84"
         },
         {
           "path": "plugin.json",
           "bytes": 572,
-          "sha256": "363e02e6ae5960bfdb20492d459249d5a9b7e6751716936bc94f6c38ad4f2461"
+          "sha256": "eecb49f04b46462e3d488eccb384b02d8c687a25ea2b0f89c3bedba05d8cde91"
         },
         {
           "path": "projects.js",
@@ -98,7 +98,7 @@
     {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "category": "英语学习",
       "author": "VoiceTrack Studio",
       "tabTitle": "英语听力",
@@ -122,13 +122,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 13984,
-          "sha256": "51fa0abe9fbc2ec52d8dbf5999db984e8c5109b06d789461a22eb4660c09d748"
+          "bytes": 14584,
+          "sha256": "f00c87b5de228da29bf2be56bb623aad96024a491d9bdb19fadca374c3460395"
         },
         {
           "path": "plugin.json",
           "bytes": 585,
-          "sha256": "fc9e60eff4154985417067f48452fa3d1b63fdc16e46c863828a7226c4e5af61"
+          "sha256": "7f45ab20d28c06950862e13f772ce202bba6f23414b70191665852312bc1b9ef"
         }
       ]
     },
@@ -178,7 +178,7 @@
     {
       "id": "voice-director-pro",
       "name": "声音实验室",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "category": "核心增强",
       "author": "VoiceTrack Studio",
       "tabTitle": "声音实验室",
@@ -202,13 +202,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 7435,
-          "sha256": "9c58ef1eb4e203c79d8eaae1fe152f34a24a204e7efb75eab4ce5b6b714e6b3a"
+          "bytes": 8108,
+          "sha256": "4360cb31c6dc1257f85963462a6c3269f7088ce8a414bd46b69d166b87992c33"
         },
         {
           "path": "plugin.json",
           "bytes": 549,
-          "sha256": "cd5f1a6b3defbe009f017642d517f09f2e712318ecd60f33cfcf4cd647062d98"
+          "sha256": "1e71889887c005c2f200eb662e9c5ae459794d6860c6984147c512893bf8929e"
         }
       ]
     }

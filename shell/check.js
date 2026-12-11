@@ -85,6 +85,11 @@ for (const file of uiFiles) {
 for (const file of plugins) {
   if (/\.(?:js|json|css|html)$/.test(file) && fs.readFileSync(file).includes(13)) fail('插件须使用 LF: ' + relative(repo, file));
 }
+for (const file of [...uiFiles, ...plugins].filter(isScript)) {
+  if (/(?:^|[^\w.$'"])(?:window\s*\.\s*)?(?:alert|confirm|prompt)\s*\(/m.test(fs.readFileSync(file, 'utf8'))) {
+    fail('渲染进程使用了阻塞式弹窗: ' + relative(repo, file));
+  }
+}
 
 if (errors.length) {
   console.error('静态检查失败：\n' + errors.map(e => ' - ' + e).join('\n'));

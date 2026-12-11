@@ -2,6 +2,163 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function checkRenderer(w, check, dataRoot, hasDirector) {
+  const js = source => w.webContents.executeJavaScript(source);
+  await js(`(() => {
+    document.getElementById('boot').hidden = true;
+    document.getElementById('app').hidden = false;
+    document.getElementById('onboard-bar').hidden = true;
+    window.studioPageErrors = [];
+    window.addEventListener('error', event => studioPageErrors.push(event.message));
+    window.addEventListener('unhandledrejection', event => studioPageErrors.push(String(event.reason)));
+  })()`);
+  for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
+    w.setContentSize(width, height);
+    await delay(150);
+    const result = await js(`(async () => {
+      const pages = ['chapter', 'design', 'library', 'outputs', 'convert'${hasDirector ? ", 'plugin:ai-director'" : ''}];
+      const issues = [];
+      let total = 0;
+      for (const theme of ['paper', 'dark']) {
+        VoiceTrackTheme.set(theme);
+        for (const page of pages) {
+          document.querySelector('[data-tab="' + page + '"]').click();
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const panel = document.querySelector('[data-panel="' + page + '"]');
+          const main = document.querySelector('.main');
+          if (!panel || panel.hidden || document.documentElement.dataset.theme !== theme ||
+              document.documentElement.scrollWidth > innerWidth + 1 || main.scrollWidth > main.clientWidth + 1) {
+            issues.push({ page, theme, width: document.documentElement.scrollWidth, main: [main.clientWidth, main.scrollWidth] });
+          }
+          total++;
+        }
+      }
+      return { width: innerWidth, height: innerHeight, total, issues };
+    })()`);
+    check(width + '×' + height + ' 双主题核心页与 AI 导演无横向溢出',
+      !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
+  }
+
+  await js(`VoiceTrackTheme.set('paper'); document.querySelector('[data-tab="chapter"]').click();`);
+  const shortcut = await js(`(async () => {
+    const dialog = document.getElementById('command-dialog');
+    const search = document.getElementById('command-search');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    if (!dialog.open || document.activeElement !== search) return false;
+    search.value = 'chengpinku';
+    search.dispatchEvent(new Event('input'));
+    const rows = [...document.querySelectorAll('#command-results button')];
+    if (rows.length !== 1 || rows[0].textContent !== '成品库') return false;
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    return !dialog.open && !document.querySelector('[data-panel="outputs"]').hidden;
+  })()`);
+  check('Ctrl+K 打开、拼音过滤、Enter 跳转', shortcut);
+  const wave = await js(`(() => {
+    const canvas = document.getElementById('out-wave');
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return (async () => {
+      if (!canvas.clientWidth || document.getElementById('out-player-box').hidden) return false;
+      const pixels = () => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      VoiceTrackTheme.set('paper');
+      await frame();
+      const light = pixels();
+      VoiceTrackTheme.set('dark');
+      await frame();
+      const dark = pixels();
+      VoiceTrackTheme.set('paper');
+      return light.length > 4 && light.some((value, i) => value !== dark[i]);
+    })();
+  })()`);
+  check('成品波形随主题重绘', wave);
+  const dialogs = [
+    ['lexicon-open', 'lexicon-dialog'], ['plugins-open', 'plugin-modal'], ['model-open', 'model-modal'],
+    ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['output edit', 'out-edit']
+  ];
+  for (const [trigger, dialog] of dialogs) {
+    const opened = await js(`(() => {
+      const button = ${trigger === 'output edit' ?
+        "[...document.querySelectorAll('.out-row button')].find(button => button.textContent === '标题与标签')" :
+        'document.getElementById(' + JSON.stringify(trigger) + ')'};
+      if (!button) return false;
+      if (button.getClientRects().length) button.focus();
+      else document.getElementById('help-open').focus();
+      window.studioPreviousFocus = document.activeElement;
+      button.click();
+      return document.getElementById('${dialog}').open;
+    })()`);
+    w.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    w.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    await delay(110);
+    const state = await js(`({
+      closed: !document.getElementById('${dialog}').open, focus: document.activeElement === studioPreviousFocus
+    })`);
+    check(dialog + ' 打开、Esc 关闭并恢复焦点', opened && state.closed && state.focus, JSON.stringify(state));
+    if (!state.closed) await js(`VoiceTrackCore.modal.close(document.getElementById('${dialog}'))`);
+  }
+
+  const outDir = path.join(dataRoot, 'outputs');
+  const indexFile = path.join(outDir, 'index.json');
+  const present = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+  const fixture = require('./audio-export').wavFromPcm(Buffer.alloc(480));
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const id = randomUUID();
+    const row = {
+      ...present[0], id, bytes: fixture.length, audioFile: id + '.wav', srtFile: '', title: '录音 ' + i,
+      favorite: i % 2 === 0, source: i % 3 ? '旁白' : '章节', tags: i < 99 ? ['样本'] : ['交付']
+    };
+    fs.writeFileSync(path.join(outDir, row.audioFile), fixture);
+    return row;
+  });
+  fs.writeFileSync(indexFile, JSON.stringify([...present, ...rows]));
+  const outputMetrics = await js(`(async () => {
+    const el = id => document.getElementById('out-' + id);
+    const time = performance.now();
+    await VoiceTrackOutputs.load();
+    const mountMs = performance.now() - time;
+    const initial = el('list').children.length;
+    const kept = [...el('list').children].find(row => row.textContent.includes('录音 120'));
+    el('filter').value = '章节';
+    el('favorites').checked = true;
+    el('filter').dispatchEvent(new Event('change'));
+    const timeFilter = performance.now();
+    el('search').value = '交付 录音';
+    el('search').dispatchEvent(new Event('input'));
+    for (let i = 0; i < 60 && el('list').children.length !== 17; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return { initial, count: el('list').children.length, mountMs: Math.round(mountMs),
+      filterMs: Math.round(performance.now() - timeFilter), same: !!kept && el('list').contains(kept) };
+  })()`);
+  check('200 条成品加载与组合筛选，保留命中节点',
+    outputMetrics.initial === present.length + rows.length && outputMetrics.count === 17 && outputMetrics.same &&
+    outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500, JSON.stringify(outputMetrics));
+  const recovered = await js(`(async () => {
+    const recovery = document.getElementById('backend-recovery');
+    const original = fetch;
+    let cpu = false;
+    try {
+      window.fetch = (url, options) => {
+        if (url !== '/local/runtime') return original(url, options);
+        const parsed = JSON.parse(options.body);
+        cpu = parsed.device === 'cpu' && parsed.restart === true;
+        return Promise.resolve(Response.json({ ok: true, restarted: true }));
+      };
+      showBackendRecovery(recovery, { exitCode: 9, exitReason: 'vulkan' }, () => {});
+      if (recovery.hidden || !recovery.textContent.includes('Vulkan') || !recovery.textContent.includes('退出码 9')) return false;
+      recovery.querySelectorAll('button')[1].click();
+      await new Promise(resolve => setTimeout(resolve, 35));
+      return cpu && recovery.querySelectorAll('button').length === 0;
+    } finally { window.fetch = original; recovery.hidden = true; }
+  })()`);
+  check('推理进程退出显示原因并可请求仅 CPU 重启', recovered);
+  const pageErrors = await js('window.studioPageErrors');
+  check('渲染器无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
+}
 
 /* ---------------- 自测：不需要显示器也能跑 ---------------- */
 async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, repoPluginsDir,
@@ -30,7 +187,8 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
     const localDirector = OFFLINE_SELFTEST && fs.existsSync(path.join(repoPluginsDir(), 'registry.json'));
     const bound = await uiServer.start({
       uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage, hooks: {},
-      repoPluginsDir: repoPluginsDir(), pluginRegistryBases: localDirector ? [] : undefined
+      repoPluginsDir: repoPluginsDir(), pluginRegistryBases: localDirector ? [] : undefined,
+      ...(OFFLINE_SELFTEST ? { checkForUpdates: async () => ({ ok: true, hasUpdate: false, currentVersion: backend.VERSION }) } : {})
     });
     const uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
@@ -71,6 +229,11 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       const validMaster = mastered.ok && pcm24kWav(Buffer.from(await mastered.arrayBuffer())).length === 48000;
       check('母带工作线程输出合法 WAV', validMaster, mastered.ok ? '' : await mastered.text());
       const w = openWindow(uiPort);
+      const rendererErrors = [];
+      w.webContents.on('console-message', event => {
+        if (event.level === 'error') rendererErrors.push(event.message);
+      });
+      w.webContents.on('render-process-gone', (_event, details) => rendererErrors.push(details.reason));
       let firstRunReady = false;
       for (let i = 0; i < 30; i++) {
         firstRunReady = await w.webContents.executeJavaScript(
@@ -320,7 +483,10 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
           lines: lines.length, parseMs: Math.round(parseMs), editMs: Math.round(editMs),
           roleChanges: roleChanges.length, instructionChanges: instructionChanges.length };
       })()`);
-      check('1000 句正文单句换角色只更新目标节点，改语气不重绘正文', largeChapter.ok, JSON.stringify(largeChapter));
+      check('1000 句正文单句换角色只更新目标节点，改语气不重绘正文',
+        largeChapter.ok && largeChapter.parseMs < 300 && largeChapter.editMs < 125, JSON.stringify(largeChapter));
+      if (!process.env.VOICETRACK_SELFTEST_SCREENSHOT) await checkRenderer(w, check, paths.dataRoot, localDirector);
+      check('Electron 控制台无 Error', rendererErrors.length === 0, rendererErrors.join(' | '));
     } else if (backend.modelPresent()) {
       backend.start();
       const t0 = Date.now();

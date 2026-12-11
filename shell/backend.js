@@ -68,10 +68,10 @@ function init(opts) {
     modelPath: null,
     srvPort: opts.srvPort || 18099
   };
-  for (const d of [paths.modelsDir, paths.voicesDir, paths.logsDir]) {
+  diagnostics = createLogger(paths.logsDir);
+  for (const d of [paths.logsDir, paths.modelsDir, paths.voicesDir]) {
     try { fs.mkdirSync(d, { recursive: true }); } catch { recordDiagnostic('storage-error', { reason: 'storage' }); }
   }
-  diagnostics = createLogger(paths.logsDir);
   state.device = readRuntimeSettings().device;
   paths.modelPath = findModel() || path.join(paths.modelsDir, DEFAULT_FILE);
   return paths;

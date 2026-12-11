@@ -15,6 +15,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
   const statusEl = q('#els-status');
   const playerBox = q('#els-player-box');
   const audioEl = q('#els-audio');
+  const { blobRegistry, bus } = api.core || window.VoiceTrackCore;
   const loopChk = q('#els-loop');
   const maskChk = q('#els-mask');
   const linesEl = q('#els-lines');
@@ -36,6 +37,19 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
 
   let abortCtrl = null;
   let currentUrl = null;
+  function detachAudio() {
+    if (!currentUrl) return;
+    audioEl.pause();
+    audioEl.removeAttribute('src');
+    audioEl.load();
+    blobRegistry.revoke(currentUrl);
+    currentUrl = null;
+  }
+  function attachAudio() {
+    if (!currentWav || currentUrl || root.closest('[data-panel]')?.hidden) return;
+    currentUrl = blobRegistry.create(currentWav, root);
+    audioEl.src = currentUrl;
+  }
   let currentWav = null;
   let currentSrt = '';
   let currentPkg = null;
@@ -268,9 +282,8 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
         questions: parsed.questions
       };
 
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-      currentUrl = URL.createObjectURL(wavBlob);
-      audioEl.src = currentUrl;
+      detachAudio();
+      attachAudio();
       renderTimeline(currentPkg);
       dlWav.disabled = dlSrt.disabled = dlJson.disabled = false;
       const totalSec = timelineSegments.length ? (timelineSegments[timelineSegments.length - 1].endMs / 1000).toFixed(1) : '0.0';
@@ -310,4 +323,9 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
 
   scriptEl.value = IELTS_SAMPLE;
   refreshVoices();
+  const unsubscribe = bus.on('page:changed', page => {
+    if (page === 'plugin:english-listening-studio') attachAudio();
+    else detachAudio();
+  });
+  return { dispose() { abortCtrl?.abort(); unsubscribe(); detachAudio(); } };
 });
