@@ -223,11 +223,14 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
     return true;
   }
 
-  async function fetchCatalog({ force = false } = {}) {
+  async function fetchCatalog({ force = false, preferLocal = false } = {}) {
     if (!force && catalogCache && Date.now() - catalogCache.fetchedAt < 5 * 60 * 1000) {
       return catalogCache;
     }
     const bundled = localCatalog();
+    if (preferLocal && bundled.length && !force) {
+      return { plugins: bundled, source: '本地内置索引', error: '' };
+    }
     try {
       const { buf, source } = await fetchFromSources('registry.json');
       const data = JSON.parse(buf.toString('utf8'));
@@ -251,7 +254,7 @@ function createPluginManager({ dataRoot, repoPluginsDir, registryBases = REGISTR
 
   async function install(id) {
     if (!PLUGIN_ID_RE.test(id)) throw new Error('无效的插件 ID');
-    const catalog = await fetchCatalog();
+    const catalog = await fetchCatalog({ preferLocal: localCatalog().some(plugin => plugin.id === id) });
     const item = catalog.plugins.find(p => p.id === id);
     if (!item || !Array.isArray(item.files) || !item.files.length || item.files.length > 100) {
       throw new Error('插件市场中找不到该插件：' + id);

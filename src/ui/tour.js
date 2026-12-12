@@ -4,6 +4,7 @@
   var activeTour = null;
   var activeIndex = 0;
   var rafId = 0;
+  var previousFocus;
 
   function els() {
     return {
@@ -177,6 +178,7 @@
     u.prev.hidden = activeIndex === 0;
     u.next.textContent = activeIndex === total - 1 ? '完成引导' : '下一步 →';
     u.layer.hidden = false;
+    u.next.focus({ preventScroll: true });
 
     schedulePosition();
     // Second pass after layout/tab paint settles
@@ -188,16 +190,17 @@
     var doneCb = activeTour.onDone;
     activeTour = null;
     els().layer.hidden = true;
+    $('app').inert = false;
+    previousFocus?.focus({ preventScroll: true });
     if (completed && typeof doneCb === 'function') doneCb();
   }
 
   function start(tour) {
     if (!tour || !tour.steps || !tour.steps.length) return;
     // Close any open modal before spotlighting the workspace
-    ['help-modal', 'plugin-modal', 'model-modal', 'api-modal', 'update-modal'].forEach(function (id) {
-      var m = $(id);
-      if (m) m.hidden = true;
-    });
+    for (const dialog of document.querySelectorAll('dialog.modal[open]')) VoiceTrackCore.modal.close(dialog);
+    previousFocus = document.activeElement;
+    $('app').inert = true;
     activeTour = tour;
     renderStep(0);
   }
@@ -214,7 +217,7 @@
           selector: '#model-open',
           side: 'bottom',
           title: '① 模型与加速开关',
-          desc: '首次启动会自动下载默认模型。点这里可随时切换高精度 Q6_K，或在 GPU / 仅 CPU 间切换。'
+          desc: '首次启动可以下载模型或选择已有的 GGUF 文件。点这里可切换模型，或在 GPU 与仅 CPU 之间切换。'
         },
         {
           selector: '#d-inst',
@@ -262,13 +265,13 @@
           selector: '[data-tab="outputs"]',
           side: 'right',
           title: '⑦ 成品库：自动归档不怕丢',
-          desc: '所有页面和插件生成的音频、字幕都会自动归档到这里，重启和升级均保留，随时回听下载。'
+          desc: '在这里回听或下载已归档的作品和字幕。声音实验室的试音需另点「存为音色」或「下载 WAV」。'
         },
         {
           selector: '#plugins-open',
           side: 'bottom',
           title: '⑧ 插件中心：按需装高阶玩法',
-          desc: '点这里可从 GitHub 一键下载「AI 导演」「英语听力」「声音实验室」等插件，有新版还会自动亮标提醒！'
+          desc: '在插件中心点「安装」或「启用」，从侧栏打开插件。每个插件都有使用指南，按 F1 也能查看。'
         }
       ]
     };
@@ -293,7 +296,7 @@
             if (helpers && helpers.fillDemoOnly) helpers.fillDemoOnly();
           },
           title: '① 粘贴正文或导入 TXT',
-          desc: '已为你填入一段三角色示例小说。平时可直接粘贴章节正文，或点上方「批量导入多章」排队挂机。'
+          desc: '空白稿件会填入示例。也可以粘贴章节正文，或点「批量导入多章」建立队列。'
         },
         {
           selector: '#chapter-parse',
@@ -342,7 +345,7 @@
     document.addEventListener('keydown', function (e) {
       if (!activeTour) return;
       if (e.key === 'Escape') { e.preventDefault(); stop(false); }
-      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      else if (e.key === 'ArrowRight' || (e.key === 'Enter' && e.target.tagName !== 'BUTTON')) {
         e.preventDefault();
         if (activeIndex >= activeTour.steps.length - 1) stop(true);
         else renderStep(activeIndex + 1);
@@ -355,6 +358,7 @@
 
   global.VoiceTrackTour = {
     bind: bindTourControls,
+    startPlugin: function (steps) { start({ steps }); },
     startQuick: function (helpers) { start(buildQuickTour(helpers)); },
     startChapter: function (helpers) { start(buildChapterTour(helpers)); },
     stop: stop,

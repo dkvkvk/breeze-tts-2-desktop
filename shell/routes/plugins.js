@@ -5,17 +5,37 @@ const updater = require('../updater');
 const { MIME, json, readBody, readJson, streamFile } = require('./http-utils');
 
 module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort }) {
+  const updates = opts.updateManager || updater;
+  const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));
+  const currentVersion = backend?.VERSION || backend?.status?.().version || '0.0.0';
+  let lastCheck;
   return async (req, res, url) => {
     const p = url.pathname;
     if (p === '/local/update' && req.method === 'GET') {
       const force = url.searchParams.get('force') === '1';
-      const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));
-      const currentVersion = (backend && backend.VERSION) || (backend?.status?.().version) || '0.0.0';
       try {
-        return json(res, await checker(currentVersion, { force }));
+        lastCheck = await checker(currentVersion, { force });
+        return json(res, lastCheck);
       } catch (e) {
+        lastCheck = null;
         return json(res, { ok: false, currentVersion, error: (e && e.message) || String(e) });
       }
+    }
+    if (p === '/local/update/status' && req.method === 'GET') return json(res, updates.getStatus());
+    if (p === '/local/update/download' && req.method === 'POST') {
+      // Never take a URL, checksum or executable path from the renderer.
+      const status = updates.getStatus();
+      if (status.state !== 'idle' && status.state !== 'error') return json(res, status);
+      const info = lastCheck || status.info || await checker(currentVersion, { force: false });
+      if (!info?.hasUpdate) return json(res, { error: info?.error || '当前没有可用更新' }, 409);
+      updates.startDownload(info);
+      return json(res, updates.getStatus(), 202);
+    }
+    if (p === '/local/update/cancel' && req.method === 'POST') {
+      return json(res, await updates.cancelDownload());
+    }
+    if (p === '/local/update/install' && req.method === 'POST') {
+      return json(res, await updates.installUpdate(hooks?.installUpdate));
     }
     if (p === '/local/open-release' && req.method === 'POST') {
       const body = await readJson(req);
@@ -63,7 +83,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
       if (!pm) return json(res, { installed: [], catalog: [], modules: [], source: '' });
       const force = url.searchParams.get('refresh') === '1';
       const includeCatalog = url.searchParams.get('catalog') !== '0';
-      const cat = includeCatalog ? await pm.fetchCatalog({ force }) : { plugins: [], source: '', error: '' };
+      const cat = includeCatalog ? await pm.fetchCatalog({ force, preferLocal: url.searchParams.get('catalog') === 'local' })
+        : { plugins: [], source: '', error: '' };
       return json(res, {
         installed: pm.listInstalled().map(({ dir, ...pub }) => pub),
         catalog: cat.plugins,

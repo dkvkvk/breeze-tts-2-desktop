@@ -70,7 +70,7 @@ function start(opts) {
     [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
-    [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update$|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]
+    [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]
   ];
   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
   let port = opts.port ?? 18080;

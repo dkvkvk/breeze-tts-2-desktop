@@ -1,5 +1,9 @@
 'use strict';
 VoiceTrackPlugins.register('ai-director', async function (root, api) {
+  if (!api.core?.api) {
+    root.textContent = '当前桌面端缺少工程管理组件。请先升级声轨工坊，再打开 AI 导演，已有工程无需删除。';
+    return;
+  }
   const load = name => import(api.apiBase.replace(/\/api$/, '/assets/') + name + '.js?v=' + encodeURIComponent(api.version || '3.1.0'));
   const [{ bindProvider }, { paintShots }, { bindExport }, { createSynthesis }, { projectRequests }, { bindReview }] =
     await Promise.all(['provider', 'shots', 'export', 'synthesis', 'projects', 'review'].map(load));
@@ -91,7 +95,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
           } else {
             const created = await projectRequest('/projects', 'POST', body);
             project = { id: created.id, revision: created.revision };
-            projectSelect.add(new Option(created.title, created.id), 0);
+            projectSelect.replaceChildren(new Option(created.title, created.id));
+            projectSelect.disabled = busy;
             projectSelect.value = created.id;
             q('#aid-project-delete').disabled = busy;
           }
@@ -197,7 +202,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   async function showProject(record) {
     project = record ? { id: record.id, revision: record.revision } : null;
     projectTitle.value = record?.title || '';
-    articleEl.value = record?.article ?? SAMPLE_ARTICLE;
+    articleEl.value = record?.article ?? '';
     styleEl.value = record?.style || 'audiobook';
     autoLockEl.checked = record?.autoLock !== false;
     previousReview = record?.previous || null;
@@ -205,7 +210,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     pendingEdit = false;
     review.dismiss();
     projectSelect.value = record?.id || '';
-    projectStatus.textContent = record ? '已保存' : '';
+    projectStatus.textContent = record ? '已保存' : '直接输入即可自动建立工程';
     updateCharCount();
     setStage(record?.board ? 'plan' : 'input', '');
     await loadBoard(record?.board || null);
@@ -213,7 +218,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
 
   async function history(selected) {
     const { projects } = await projectRequest('/projects');
-    projectSelect.replaceChildren(new Option('选择工程', ''), ...projects.map(item => new Option(item.title, item.id)));
+    projectSelect.replaceChildren(...projects.map(item => new Option(item.title, item.id)));
+    if (!projects.length) projectSelect.add(new Option('暂无历史工程', ''));
     const id = selected || projects[0]?.id;
     await showProject(id ? await projectRequest('/projects/' + id) : null);
   }
@@ -234,7 +240,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     else projectSelect.value = project?.id || '';
   });
   q('#aid-project-new').onclick = projectAction(async () => {
-    const record = await projectRequest('/projects', 'POST', { title: '新工程', article: '', board: null });
+    const record = await projectRequest('/projects', 'POST', { title: '新工程 ' + (projectSelect.value ? projectSelect.length + 1 : 1), article: '', board: null });
     await history(record.id);
   });
   q('#aid-project-delete').onclick = projectAction(async () => {
@@ -276,7 +282,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       if (el) el.disabled = busy;
     }
     q('#aid-project-delete').disabled = busy || !project;
-    projectSelect.disabled = projectTitle.disabled = articleEl.disabled = styleEl.disabled = autoLockEl.disabled = busy;
+    projectSelect.disabled = busy || !project;
+    projectTitle.disabled = articleEl.disabled = styleEl.disabled = autoLockEl.disabled = busy;
     boardEl.inert = busy;
     stopBtn.disabled = !abortCtrl;
   }
@@ -354,7 +361,11 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   };
 
   articleEl.oninput = () => { updateCharCount(); changed(); };
-  q('#aid-load-sample').onclick = () => { articleEl.value = SAMPLE_ARTICLE; updateCharCount(); changed(); };
+  q('#aid-load-sample').onclick = projectAction(async () => {
+    const record = await projectRequest('/projects', 'POST', { title: '示例 · 旧书店', article: SAMPLE_ARTICLE, board: null });
+    await history(record.id);
+    await runStoryboard('local');
+  });
   stopBtn.onclick = () => { if (abortCtrl) abortCtrl.abort(); };
 
   // ---------- 3. 紧凑剧组条 & 可展开分镜列表 ----------
@@ -628,14 +639,14 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       rebuildFinalMix();
       progFill.style.width = '100%';
       setStage('export', failed ? ('完成（' + failed + ' 镜失败可重试）') : '全篇已完成');
+      let saved = false;
       if (!failed && finalWav && typeof api.saveOutput === 'function') {
-        const totalSec = storyboard.shots.reduce((s, _, idx) => s + ((shotClips[idx] && shotClips[idx].durSec) || 0), 0);
-        api.saveOutput({
+        saved = await api.saveOutput({
           title: storyboard.title || 'AI 导演成品',
           source: 'AI 导演',
           voice: storyboard.cast.map(c => c.name).join(' / '),
           text: storyboard.shots.map(s => s.text).join(' ').slice(0, 200),
-          durationSec: totalSec,
+          durationSec: finalSamples / api.longform.sampleRate,
           format: 'wav',
           audioBlob: finalWav,
           srtText: finalSrt
@@ -643,7 +654,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       }
       setStatus(failed
         ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
-        : '全篇自动合成完成！已自动归档至「成品库」，上方播放器可直接试听并导出。', Boolean(failed));
+        : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请手动导出 WAV。', Boolean(failed || !saved));
       if (!failed) api.toast('全篇自动配音完成');
     } catch (e) {
       if (e && e.name === 'AbortError') {
@@ -721,7 +732,13 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     else { stopPreview(); if (finalUrl) detachFinalPlayer(); }
   });
   setBusy(true);
-  Promise.all([provider.loadConfig(), history()]).catch(error => setStatus(error.message, true)).finally(() => setBusy(false));
+  try {
+    await Promise.all([provider.loadConfig(), history()]);
+  } catch (error) {
+    projectStatus.textContent = '读取工程失败：' + error.message;
+    projectSelect.replaceChildren(new Option('读取失败，请重新加载', ''));
+    setStatus('请按 Ctrl+R 重新加载，或在插件中心检查更新。', true);
+  } finally { setBusy(false); }
   return {
     flush,
     dispose() {

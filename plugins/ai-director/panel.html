@@ -1,9 +1,9 @@
 <div class="aid-wrap">
   <div class="aid-actions aid-project-bar">
-    <label>历史工程 <select id="aid-projects" aria-label="历史工程"></select></label>
-    <input id="aid-project-title" type="text" maxlength="80" aria-label="工程名称" placeholder="工程名称">
-    <button type="button" class="btn btn-sm" id="aid-project-new">新建</button>
-    <button type="button" class="btn btn-sm btn-ghost" id="aid-project-delete" disabled>删除</button>
+    <label>历史工程 <select id="aid-projects" aria-label="历史工程" disabled><option>正在读取工程…</option></select></label>
+    <label>当前名称 <input id="aid-project-title" type="text" maxlength="80" aria-label="工程名称" placeholder="输入名称，自动保存"></label>
+    <button type="button" class="btn btn-sm" id="aid-project-new" disabled>新建空白工程</button>
+    <button type="button" class="btn btn-sm btn-ghost" id="aid-project-delete" disabled>删除当前工程</button>
     <span class="aid-hint" id="aid-project-status" role="status"></span>
   </div>
   <!-- Agent 4 阶段流水线进度条 -->
@@ -19,10 +19,10 @@
   <div class="aid-shell">
     <!-- 左栏：折叠模型配置 + 多格式导入 + 文稿与一键自动化 -->
     <div class="aid-col-left">
-      <details class="aid-card aid-cfg" id="aid-cfg-box" open>
+      <details class="aid-card aid-cfg" id="aid-cfg-box">
         <summary class="aid-cfg-head">
-          <span class="aid-card-title">模型接入</span>
-          <span class="aid-badge" id="aid-cfg-status">未配置 · 点击展开</span>
+          <span class="aid-card-title">AI 模型接入（可选）</span>
+          <span class="aid-badge" id="aid-cfg-status">本地分镜无需配置</span>
         </summary>
         <div class="aid-cfg-body">
           <div class="aid-presets" id="aid-presets">
@@ -75,7 +75,7 @@
           <div class="aid-toolbar-right">
             <button type="button" class="btn btn-sm" id="aid-import-btn">导入文档</button>
             <input id="aid-file-input" type="file" hidden accept=".txt,.md,.markdown,.docx,.epub,.html,.htm,.xml,.srt,.vtt,.ass,.ssa,.lrc,.json,.csv,.tsv,.rtf,.log,.yaml,.yml">
-            <button type="button" class="btn btn-sm btn-ghost" id="aid-load-sample">示例</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="aid-load-sample">新建示例工程</button>
           </div>
         </div>
         <div class="aid-drop-hint">支持拖拽或导入：TXT / MD / Word(.docx) / EPUB / SRT / VTT / ASS / HTML / JSON / CSV / RTF（自动识别 GBK/UTF-8）</div>
@@ -93,9 +93,9 @@
         </div>
 
         <div class="aid-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="aid-auto-all">一键全自动成片</button>
+          <button type="button" class="btn btn-sm btn-primary" id="aid-plan-local">本地分镜（免 Key）</button>
+          <button type="button" class="btn btn-sm" id="aid-auto-all">一键全自动成片</button>
           <button type="button" class="btn btn-sm" id="aid-plan-llm">仅 AI 分镜</button>
-          <button type="button" class="btn btn-sm btn-ghost" id="aid-plan-local" title="免 API Key，按本地规则快速体验">免 Key 试玩</button>
           <button type="button" class="btn btn-sm" id="aid-critic">AI 质检修复</button>
           <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" disabled>停止</button>
         </div>
@@ -114,8 +114,9 @@
     <!-- 右栏：置顶成品播放器 + 折叠剧组条 + 极简紧凑可展开分镜列表 -->
     <div class="aid-col-right">
       <div class="aid-card aid-empty" id="aid-empty">
-        <strong>AI 导演工作台就绪</strong>
-        <p>左侧拖入文档或粘贴文章，点 <b>「一键全自动成片」</b>，Agent 会自动完成：分镜拆解 → 角色音色绑定 → 逐镜自动配音与失败重试 → 混音导出。</p>
+        <strong>第一次用？先生成一份分镜</strong>
+        <p>点击「新建示例工程」就能看到角色和台词。也可以粘贴自己的文稿，点「本地分镜（免 Key）」。</p>
+        <p>检查每句由谁朗读，再点「合成全篇」。只有「仅 AI 分镜」和「一键全自动成片」需要先配置 AI 模型。</p>
       </div>
 
       <section class="aid-card aid-board" id="aid-board" hidden>

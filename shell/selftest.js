@@ -2,9 +2,63 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function offlineUpdate(root) {
+  const { checkForUpdates, createUpdateManager } = require('./updater');
+  const directory = path.join(root, 'update-test-' + randomUUID());
+  const file = 'VoiceTrackStudio-Setup-999.0.0.exe';
+  const bytes = Buffer.from('MZtest');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  let finish, installed;
+  const updateManager = createUpdateManager({
+    directory,
+    fetcher: async url => url.endsWith('SHA256SUMS.txt') ? new Response(hash + '  ' + file) :
+      new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 3));
+          finish = () => { controller.enqueue(bytes.subarray(3)); controller.close(); };
+        }
+      }), { headers: { 'content-length': String(bytes.length) } })
+  });
+  return {
+    options: {
+      updateManager,
+      checkForUpdates: ver => checkForUpdates(ver, async () => Response.json({ tag_name: 'v999.0.0' })),
+      hooks: { installUpdate: installer => { installed = installer; } }
+    },
+    async run(w, check) {
+      const js = source => w.webContents.executeJavaScript(source);
+      async function waitFor(condition) {
+        for (let i = 0; i < 80; i++) {
+          if (await js(condition)) return;
+          await delay(50);
+        }
+        throw new Error('更新界面超时 ' + condition + ' / ' + await js("$('upd-message').textContent"));
+      }
+      try {
+        await js("$('update-check-btn').click()");
+        await waitFor("$('update-modal').open && !$('upd-download').hidden && $('upd-download').textContent === '立即下载更新'");
+        await js("$('upd-download').click()");
+        await waitFor("$('upd-bar').value === 50 && $('upd-download').textContent === '后台下载'");
+        await js("$('upd-download').click()");
+        check('更新弹窗关闭后侧栏显示下载进度', await js("!$('update-modal').open && $('update-check-btn').textContent === '下载更新 50%'"));
+        finish();
+        await waitFor("$('update-check-btn').textContent === '重启更新 v999.0.0'");
+        await js("$('update-check-btn').click()");
+        check('重新打开更新弹窗显示安装入口', await js("$('update-modal').open && $('upd-download').textContent === '立即重启并安装'"));
+        await js("$('upd-download').click()");
+        await waitFor("$('upd-download').textContent === '正在安装…'");
+        check('安装仅调用离线模拟钩子', installed === path.join(directory, file));
+      } finally {
+        await updateManager.cancelDownload();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  };
+}
 
 async function captureStudioScreenshots(w, directory) {
   w.setContentSize(1440, 860);
@@ -233,6 +287,143 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   check('渲染器无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 }
 
+// Serialized into the Electron renderer by checkPluginWorkflows. Intercept only
+// file downloads and, for the model-free CI run, the inference response.
+async function exercisePlugins(offline) {
+  const results = [];
+  const verify = (name, passed, detail = '') => results.push([name, Boolean(passed), detail]);
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const original = window.fetch;
+  const click = HTMLAnchorElement.prototype.click;
+  const createUrl = URL.createObjectURL;
+  const blobs = new Map();
+  const downloads = {};
+  const open = id => document.querySelector('[data-tab="plugin:' + id + '"]').click();
+  const invoke = id => $(id).onclick();
+  const api = VoiceTrackCore.api.json;
+  const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro'];
+  try {
+    if (offline) window.fetch = (url, options) => url === '/api/speech'
+      ? Promise.resolve(new Response(new Uint8Array(96000), { headers: { 'Content-Type': 'audio/pcm' } }))
+      : original(url, options);
+    URL.createObjectURL = blob => {
+      const url = createUrl.call(URL, blob);
+      blobs.set(url, blob);
+      return url;
+    };
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return click.call(this);
+      downloads[this.download] = blobs.get(this.href);
+    };
+    VoiceTrackCore.modal.close($('model-modal'));
+    const { installed } = await api('/local/plugins?catalog=0');
+    for (const id of ids) {
+      if (!installed.some(item => item.id === id)) await api('/local/plugins/install', { method: 'POST', json: { id } });
+    }
+    await VoiceTrackPlugins.refreshPlugins(false);
+    for (const id of ids) {
+      $('help-open').click();
+      document.querySelector('[data-guide="' + id + '"]').click();
+      const count = $('guide-steps').children.length;
+      let ok = $('plugin-guide-modal').open && !$('guide-tour').hidden && count >= 4;
+      $('guide-tour').click();
+      for (let i = 0; i < count; i++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        ok &&= VoiceTrackTour.isActive() && parseFloat($('tour-ring').style.width) > 0;
+        $('tour-next').click();
+      }
+      verify(id + ' 安装、打开指南、逐步高亮并退出', ok && !VoiceTrackTour.isActive() &&
+        !$('app').inert && !document.querySelector('dialog[open]'));
+    }
+    open('ai-director');
+    await invoke('aid-load-sample');
+    const sampleId = $('aid-projects').value;
+    verify('示例另建工程并生成本地分镜', sampleId && $('aid-shots').children.length > 1);
+    await invoke('aid-project-new');
+    $('aid-project-title').value = '测试短片';
+    $('aid-article').value = '雨停了，街角亮起了一盏灯。';
+    $('aid-article').dispatchEvent(new Event('input'));
+    await invoke('aid-plan-local');
+    await invoke('aid-synth-all');
+    const id = $('aid-projects').value;
+    for (const type of ['wav', 'srt', 'mp3', 'stems']) await invoke('aid-dl-' + type);
+    const files = await Promise.all(['wav', 'srt', 'mp3', 'zip'].map(ext => downloads['ai-director.' + ext]));
+    verify('AI 导演合成并导出 WAV、字幕、MP3、分轨 ZIP', files.every(blob => blob?.size > 30), $('aid-status').textContent);
+    $('aid-projects').value = sampleId;
+    await $('aid-projects').onchange();
+    $('aid-projects').value = id;
+    await $('aid-projects').onchange();
+    verify('切换历史工程恢复原稿和音频', $('aid-project-title').value === '测试短片' && !$('aid-result').hidden);
+
+    open('voice-director-pro');
+    $('vdp-text').value = '今天的天气很适合去散步。';
+    await invoke('vdp-run');
+    const samples = document.querySelectorAll('#vdp-results audio');
+    verify('声音实验室生成三版试音', samples.length === 3 && [...samples].every(audio => audio.src), $('vdp-status').textContent);
+    if (!offline && samples.length) {
+      const save = document.querySelector('.vdp-card-foot button:last-child').onclick();
+      await sleep(50);
+      const dialog = document.querySelector('.core-dialog[open]');
+      dialog.querySelector('input').value = 'plugin-smoke';
+      dialog.querySelector('[value="confirm"]').click();
+      await save;
+      verify('试音存入音色库', state.voices.some(v => v.metadata?.display_name === 'plugin-smoke' && v.saved));
+    }
+    open('english-listening-studio');
+    if (!offline) {
+      const lab = state.voices.find(v => v.metadata?.display_name === 'plugin-smoke');
+      $('els-voice').value = lab?.id || '';
+      verify('跨插件选用刚保存的音色', lab && $('els-voice').value === lab.id);
+      await invoke('els-lock-anchor');
+      verify('生成并保存考官音色', $('els-voice').value.startsWith('exam-uk-'), $('els-status').textContent);
+    }
+    $('els-script').value = 'Ann: Room 304. || Room three oh four.\nBob: Thank you.';
+    $('els-pause').value = 700;
+    await invoke('els-go');
+    for (const type of ['wav', 'srt', 'json']) await invoke('els-dl-' + type);
+    const pkg = await downloads['listening-timeline.json'];
+    const segments = pkg && JSON.parse(await pkg.text()).segments;
+    const wav = await downloads['listening.wav'];
+    const srt = await downloads['listening.srt'];
+    verify('英语听力双轨字幕、700ms 停顿和 WAV 时长一致', segments?.length === 2 &&
+      segments[0].spoken === 'Room three oh four.' && (await srt.text()).includes('Room 304.') &&
+      segments[1].startMs - segments[0].endMs === 700 && Math.abs((wav.size - 44) / 48 - segments[1].endMs) < 1,
+      $('els-status').textContent);
+    $('els-mask').click();
+    verify('英语听力遮罩与逐句列表', document.querySelectorAll('.els-text.is-masked').length === 2);
+    open('voice-director-pro');
+    verify('返回试音页恢复音频', samples.length === 3 && [...samples].every(audio => audio.src));
+
+    open('text-normalizer');
+    for (const [mode, input] of [['zh', '增长 18.5%'], ['en', 'Room 304']]) {
+      $('tn-mode').value = mode;
+      $('tn-in').value = input;
+      await invoke('tn-run');
+      verify('读音规范化 ' + mode, $('tn-out').value && $('tn-out').value !== input && !/\d/.test($('tn-out').value), $('tn-out').value);
+    }
+    $('b-text').value = '';
+    $('tn-send-long').click();
+    verify('规范化结果转入长文', $('b-text').value === $('tn-out').value && !$('b-text').closest('.tab').hidden);
+    for (const enabled of [false, true]) {
+      for (const id of ids) await api('/local/plugins/toggle', { method: 'POST', json: { id, enabled } });
+      await VoiceTrackPlugins.refreshPlugins(false);
+      verify(enabled ? '重新启用四款插件' : '停用四款插件', document.querySelectorAll('.plugin-tab[data-ready]').length === (enabled ? 4 : 0));
+    }
+  } catch (error) {
+    verify('插件操作异常', false, error.stack || error.message);
+  } finally {
+    window.fetch = original;
+    URL.createObjectURL = createUrl;
+    HTMLAnchorElement.prototype.click = click;
+  }
+  return results;
+}
+
+async function checkPluginWorkflows(w, check, offline) {
+  const results = await w.webContents.executeJavaScript('(' + exercisePlugins.toString() + ')(' + offline + ')');
+  for (const row of results) check(...row);
+}
+
 /* ---------------- 自测：不需要显示器也能跑 ---------------- */
 async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, repoPluginsDir,
   desktopToken, safeStorage, installDefaultVoices, openWindow, PRODUCT_NAME, OFFLINE_SELFTEST }) {
@@ -258,10 +449,12 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       check('模型存在', backend.modelPresent(), fs.existsSync(paths.modelPath) ? (fs.statSync(paths.modelPath).size / 1e9).toFixed(2) + ' GB' : 'missing');
     }
     const localDirector = OFFLINE_SELFTEST && fs.existsSync(path.join(repoPluginsDir(), 'registry.json'));
+    const testPlugins = !OFFLINE_SELFTEST && process.env.VOICETRACK_PLUGIN_SMOKE === '1' && !!process.env.BREEZE_DATA;
+    const updateTest = OFFLINE_SELFTEST && offlineUpdate(paths.dataRoot);
     const bound = await uiServer.start({
       uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage, hooks: {},
-      repoPluginsDir: repoPluginsDir(), pluginRegistryBases: localDirector ? [] : undefined,
-      ...(OFFLINE_SELFTEST ? { checkForUpdates: async () => ({ ok: true, hasUpdate: false, currentVersion: backend.VERSION }) } : {})
+      repoPluginsDir: repoPluginsDir(), pluginRegistryBases: localDirector || testPlugins ? [] : undefined,
+      ...updateTest.options
     });
     const uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
@@ -590,6 +783,8 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
         await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
         check('实机截图尺寸 1440×860', true, '3 张');
       }
+      if (localDirector) await checkPluginWorkflows(w, check, true);
+      await updateTest.run(w, check);
       check('Electron 控制台无 Error', rendererErrors.length === 0, rendererErrors.join(' | '));
     } else if (backend.modelPresent()) {
       backend.start();
@@ -630,9 +825,11 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       const mo = JSON.parse(mjson);
       check('模型弹窗列出本地模型', mo.list > 0, 'rows=' + mo.list + ' active=' + mo.active);
       check('模型弹窗列出下载档位', mo.catalog === 7, 'catalog=' + mo.catalog);
-      backend.stop();
+      if (testPlugins && booted) await checkPluginWorkflows(w, check, false);
+      await backend.stop();
     }
   } catch (e) {
+    await backend.stop();
     check('自测异常', false, (e && e.message) || String(e));
   }
   console.log('\n=== SELFTEST ===\n' + out.join('\n'));

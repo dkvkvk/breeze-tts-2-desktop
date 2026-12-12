@@ -1,7 +1,7 @@
 {
   "name": "breeze-tts-2-desktop",
   "productName": "声轨工坊",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "声轨工坊是基于 Breeze TTS 2 模型的 Windows 本地配音应用",
   "main": "main.js",
   "author": "dkvkvk",
@@ -73,7 +73,10 @@
         "to": "bundled-plugins",
         "filter": [
           "registry.json",
-          "ai-director/**/*"
+          "ai-director/**/*",
+          "english-listening-studio/**/*",
+          "text-normalizer/**/*",
+          "voice-director-pro/**/*"
         ]
       },
       {
@@ -115,6 +118,7 @@
       "artifactName": "VoiceTrackStudio-Setup-${version}.exe"
     },
     "nsis": {
+      "differentialPackage": false,
       "oneClick": false,
       "perMachine": false,
       "allowElevation": true,

@@ -1,5 +1,9 @@
 'use strict';
 VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
+  if (!api.core && !window.VoiceTrackCore) {
+    root.textContent = '请先升级声轨工坊，以加载声音实验室需要的试音组件。';
+    return;
+  }
   const q = sel => root.querySelector(sel);
   const voiceSel = q('#vdp-voice');
   const modeBoxDesign = q('[data-vdp-box="design"]');
@@ -104,7 +108,8 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
       value: '实验音色_' + String(Date.now()).slice(-4), confirmText: '保存' });
     if (!name || !name.trim()) return;
     const f = new FormData();
-    f.append('voice_id', name.trim());
+    f.append('name', 'lab-' + crypto.randomUUID().slice(0, 12));
+    f.append('metadata', JSON.stringify({ display_name: name.trim() }));
     f.append('ref_audio', blob, 'sample.wav');
     f.append('ref_text', text);
     if (desc) f.append('description', desc);
@@ -197,6 +202,7 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
   refreshVoices();
   const unsubscribe = bus.on('page:changed', page => {
     if (page === 'plugin:voice-director-pro') {
+      refreshVoices();
       for (const [audio, blob] of samples) attachSample(audio, blob);
     } else clearUrls();
   });

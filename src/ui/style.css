@@ -122,11 +122,38 @@ button,input,textarea,select{font:inherit;color:inherit}
 .tour-card-badge{font-family:var(--mono);font-size:10px;letter-spacing:.08em;opacity:.75}
 .tour-card strong{font-size:14px;font-weight:600}
 .tour-card span:last-child{font-size:12px;line-height:1.5;opacity:.82}
+.guide-library{margin:18px 0;font-size:13px}
+.guide-library h3{font-size:14px;font-weight:600}
+#guide-list{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+#guide-list button{display:grid;grid-template-columns:1fr auto;gap:4px;padding:12px 14px;text-align:left;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer}
+#guide-list button:hover{border-color:var(--accent);background:var(--accent-soft)}
+#guide-list button::after{content:'→';color:var(--accent);grid-area:1/2}
+#guide-list span,.guide-library p,.plugin-intro span{color:var(--muted);font-size:12px}
+.plugin-intro{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.plugin-intro button{flex:none}
+.plugin-intro span{margin-right:auto}
+#plugin-guide-modal{width:min(560px,calc(100vw - 36px))}
+#guide-steps{list-style:none;counter-reset:guide;display:grid;gap:16px}
+#guide-steps li{position:relative;padding-left:38px;font-size:14px}
+#guide-steps li::before{counter-increment:guide;content:counter(guide);position:absolute;left:0;top:0;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font:600 13px var(--mono)}
+#guide-steps p,#guide-tip{font-size:13px;line-height:1.7;color:var(--fg-secondary);margin-top:4px}
+#guide-tip{margin-top:18px;background:var(--soft);border-radius:var(--r-sm);padding:10px 14px}
+#pl-catalog .lib-actions{flex-wrap:wrap;justify-content:flex-end;max-width:50%}
 .shortcut-strip{display:flex;flex-wrap:wrap;gap:12px;padding:10px 12px;background:var(--soft);border:1px solid var(--line);font-size:12px;color:var(--muted);margin-bottom:14px}
 .shortcut-strip code{font-family:var(--mono);font-size:11px;padding:1px 5px;background:var(--surface);border:1px solid var(--line);color:var(--fg);margin-right:3px}
 .help-update-box{padding-top:12px;border-top:1px solid var(--line)}
 .help-update-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;font-size:13px}
 .help-update-notes{max-height:160px;overflow:auto;margin-top:8px;white-space:pre-wrap}
+#update-modal{width:min(560px,calc(100vw - 36px))}
+#upd-bar{width:100%;height:10px;margin:18px 0 6px;accent-color:var(--accent)}
+.upd-metrics{display:flex;gap:14px;align-items:baseline;color:var(--fg-secondary);font:12px var(--mono)}
+#upd-percent{color:var(--fg)}
+#upd-speed{margin-left:auto}
+#upd-message{margin-top:14px;font-size:13px;line-height:1.6;overflow-wrap:anywhere;color:var(--fg-secondary)}
+#upd-message.warning{color:var(--warn)}
+#upd-message.error{color:var(--danger)}
+#upd-manual{margin-right:auto;padding:4px 0;border:0;background:none;font:inherit;font-size:12px;color:var(--muted);cursor:pointer}
+#upd-manual:hover{color:var(--fg);text-decoration:underline}
 
 /* ---------- 聚光灯 + 方向箭头交互引导 ---------- */
 .tour-layer{position:fixed;inset:0;z-index:900;pointer-events:auto}

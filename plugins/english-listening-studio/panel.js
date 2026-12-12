@@ -1,5 +1,9 @@
 'use strict';
 VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
+  if (!api.core && !window.VoiceTrackCore) {
+    root.textContent = '请先升级声轨工坊，以加载英语听力需要的播放器组件。';
+    return;
+  }
   const q = sel => root.querySelector(sel);
   const accentSel = q('#els-accent');
   const speedSel = q('#els-speed');
@@ -185,7 +189,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       ? 'Good morning, everyone. Welcome to the English listening test. Please listen carefully to each recording.'
       : 'Hello everyone, and welcome to today’s listening session. Please listen carefully to the following passage.';
     const inst = speedInstruction(accent, 'normal', 0);
-    const voiceName = accent === 'uk' ? 'exam_uk_anchor' : 'exam_us_anchor';
+    const voiceName = 'exam-' + accent + '-' + crypto.randomUUID().slice(0, 8);
     lockBtn.disabled = true;
     statusEl.textContent = '正在生成并锁定考官参考音色…';
     try {
@@ -195,7 +199,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       const clip = await api.longform.readPcm(res, api.longform.sampleRate * 20, new AbortController().signal);
       const blob = api.longform.wav([{ chunks: clip.chunks, samples: clip.samples, start: 0 }], 0);
       const saveForm = new FormData();
-      saveForm.append('voice_id', voiceName);
+      saveForm.append('name', voiceName);
       saveForm.append('ref_audio', blob, voiceName + '.wav');
       saveForm.append('ref_text', anchorText);
       saveForm.append('description', inst);
@@ -203,7 +207,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       if (!saveRes.ok) throw new Error('保存音色失败');
       await api.loadVoices();
       refreshVoices(voiceName);
-      statusEl.textContent = '已锁定参考音色「' + voiceName + '」，后续所有句子将保持音色一致。';
+      statusEl.textContent = '已为第一位说话人锁定音色「' + voiceName + '」。';
       api.toast('考官音色已生成并锁定');
     } catch (e) {
       statusEl.textContent = '生成参考音色失败：' + e.message;
@@ -251,15 +255,15 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
         rawClips.push({ ...clip, text: seg.display, speaker: seg.speaker, spoken: seg.spoken });
       }
 
-      const processed = api.longform.processTimeline(rawClips, {
-        pauseMs,
+      const sr = api.longform.sampleRate;
+      const gap = Math.round(pauseMs * sr / 1000);
+      const { completed: processed } = api.longform.processTimeline(rawClips, gap, {
         trimSilence: true,
         normalize: true,
         fadeMs: 12
       });
-      const wavBlob = api.longform.wav(processed, pauseMs);
+      const wavBlob = api.longform.wav(processed, gap);
       const srtText = api.longform.srt(processed, { maxLineChars: 64 });
-      const sr = api.longform.sampleRate;
       const timelineSegments = processed.map((c, idx) => ({
         index: idx + 1,
         speaker: c.speaker,
@@ -287,8 +291,9 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       renderTimeline(currentPkg);
       dlWav.disabled = dlSrt.disabled = dlJson.disabled = false;
       const totalSec = timelineSegments.length ? (timelineSegments[timelineSegments.length - 1].endMs / 1000).toFixed(1) : '0.0';
+      let saved = false;
       if (typeof api.saveOutput === 'function') {
-        api.saveOutput({
+        saved = await api.saveOutput({
           title: (parsed.title || 'English Listening') + ' (' + accent.toUpperCase() + ')',
           source: '英语听力',
           voice: lockedVoice || (accent === 'uk' ? 'British RP' : 'General American'),
@@ -299,7 +304,8 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
           srtText: srtText
         });
       }
-      statusEl.textContent = '完成：共 ' + timelineSegments.length + ' 句，总时长 ' + totalSec + ' 秒（已自动归档至「成品库」）。';
+      statusEl.textContent = '完成：共 ' + timelineSegments.length + ' 句，总时长 ' + totalSec + ' 秒。' +
+        (saved ? '已归档至「成品库」。' : '未能自动归档，请下载 WAV 和字幕。');
     } catch (e) {
       if (e && e.name === 'AbortError') statusEl.textContent = '已停止生成。';
       else {
@@ -308,6 +314,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       }
     } finally {
       abortCtrl = null;
+      dlWav.disabled = dlSrt.disabled = dlJson.disabled = !currentWav;
       goBtn.disabled = false;
       stopBtn.disabled = true;
     }
@@ -324,7 +331,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
   scriptEl.value = IELTS_SAMPLE;
   refreshVoices();
   const unsubscribe = bus.on('page:changed', page => {
-    if (page === 'plugin:english-listening-studio') attachAudio();
+    if (page === 'plugin:english-listening-studio') { refreshVoices(); attachAudio(); }
     else detachAudio();
   });
   return { dispose() { abortCtrl?.abort(); unsubscribe(); detachAudio(); } };

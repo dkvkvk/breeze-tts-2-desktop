@@ -4,6 +4,8 @@ const { app, BrowserWindow, Tray, Menu, shell, dialog, nativeImage, safeStorage 
 const path = require('path');
 const fs = require('fs');
 const { randomBytes } = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const backend = require('./backend');
 const uiServer = require('./server');
 const updater = require('./updater');
@@ -21,6 +23,7 @@ let uiPort = 0;
 let uiIsBusy = null;
 let paths = null;
 let quitting = false;
+let installerStarted = false;
 
 function runtimeDir() {
   if (!DEV) return path.join(process.resourcesPath, 'runtime');
@@ -120,6 +123,26 @@ function showWindow() {
   win.focus();
 }
 
+async function installUpdate(installerPath) {
+  await win?.webContents.executeJavaScript('window.VoiceTrackPlugins?.flush()');
+  if (uiIsBusy?.()) throw new Error('请等待配音、模型下载或切换任务结束后再安装。');
+  if (await backend.stop() === false) throw new Error('推理服务未能退出，请稍后重试。');
+  try {
+    // Use the existing NSIS upgrade wizard, including data migration and runAfterFinish.
+    const child = spawn(installerPath, [], {
+      cwd: path.dirname(installerPath), detached: true, stdio: 'ignore'
+    });
+    await once(child, 'spawn');
+    child.unref();
+  } catch (error) {
+    backend.start();
+    throw new Error('无法启动更新安装程序：' + error.message);
+  }
+  installerStarted = true;
+  quitting = true;
+  setImmediate(() => app.quit());
+}
+
 function buildMenu() {
   return Menu.buildFromTemplate([
     {
@@ -153,36 +176,10 @@ function buildMenu() {
       submenu: [
         { label: '使用帮助 / 新手教程', accelerator: 'F1', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('help-open').click()"); } },
         { label: '接口说明', click: () => { showWindow(); win && win.webContents.executeJavaScript("document.getElementById('api-open').click()"); } },
-        { label: '检查更新', click: async () => {
-            try {
-              const info = await updater.checkForUpdates(backend.VERSION, undefined, { force: true });
-              if (info.hasUpdate) {
-                const r = await dialog.showMessageBox(win, {
-                  type: 'info',
-                  title: PRODUCT_NAME + ' 更新提示',
-                  message: '发现新版本 v' + info.latestVersion + '（当前 v' + info.currentVersion + '）',
-                  detail: info.notes || '可前往 GitHub Releases 下载新版安装包（升级自动保留模型与音色）。',
-                  buttons: ['打开下载页', '稍后再说'],
-                  defaultId: 0,
-                  cancelId: 1
-                });
-                if (r.response === 0) shell.openExternal(info.releaseUrl);
-              } else {
-                dialog.showMessageBox(win, {
-                  type: 'info',
-                  title: PRODUCT_NAME,
-                  message: '当前已是最新版本（v' + info.currentVersion + '）'
-                });
-              }
-            } catch (e) {
-              dialog.showMessageBox(win, {
-                type: 'warning',
-                title: PRODUCT_NAME,
-                message: '检查更新失败',
-                detail: (e && e.message) || String(e)
-              });
-            }
-          } },
+        { label: '检查更新', click: () => {
+          showWindow();
+          win?.webContents.executeJavaScript("document.getElementById('update-check-btn').click()");
+        } },
         { label: '版本信息', click: () => {
             const st = backend.status();
             dialog.showMessageBox(win, {
@@ -226,7 +223,8 @@ function createWindow(show) {
   let flushing = false;
   let confirming = false;
   win.on('close', (e) => {
-    if (!quitting && !SELFTEST && uiIsBusy && uiIsBusy()) {
+    const downloadingUpdate = ['downloading', 'verifying'].includes(updater.getStatus().state);
+    if (!quitting && !SELFTEST && (uiIsBusy?.() || downloadingUpdate)) {
       e.preventDefault();
       if (confirming) return;
       confirming = true;
@@ -246,12 +244,13 @@ function createWindow(show) {
       }).finally(() => { confirming = false; });
       return;
     }
-    if (SELFTEST || flushed) return;
+    if (SELFTEST || flushed || installerStarted) return;
     e.preventDefault();
     if (flushing) return;
     flushing = true;
     const current = win;
     current.webContents.executeJavaScript('window.VoiceTrackPlugins?.flush()')
+      .then(() => updater.cancelDownload())
       .then(() => {
         flushed = true;
         if (quitting) app.quit();
@@ -293,6 +292,7 @@ async function boot() {
     uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage,
     repoPluginsDir: repoPluginsDir(),
     hooks: {
+      installUpdate,
       quit: () => { quitting = true; app.quit(); },
       openVoices: () => shell.openPath(paths.voicesDir),
       openLogs: () => shell.openPath(paths.logsDir),

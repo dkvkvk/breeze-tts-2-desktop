@@ -388,7 +388,7 @@ function stop(quiet) {
           settled = true;
           clearTimeout(forceTimer);
           clearTimeout(giveUpTimer);
-          resolve();
+          resolve(proc.exitCode !== null || proc.signalCode !== null);
         };
         const forceTimer = setTimeout(() => {
           try { proc.kill('SIGKILL'); } catch (e) { }
@@ -405,6 +405,7 @@ function stop(quiet) {
   }
   state.serverReady = false;
   state.starting = false;
+  return pendingExit;
 }
 
 function restart() {

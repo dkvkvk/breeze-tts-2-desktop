@@ -88,7 +88,7 @@ function createModalsUI({ $, toast, switchTab }) {
     var titleEl = $('chapter-title');
     var modeEl = $('chapter-mode');
     var sourceEl = $('chapter-source');
-    if (!sourceEl) return false;
+    if (!sourceEl || sourceEl.value.trim()) return false;
     titleEl.value = '雨夜码头（新手示例）';
     modeEl.value = 'novel';
     sourceEl.value = [
@@ -101,6 +101,10 @@ function createModalsUI({ $, toast, switchTab }) {
   }
 
   function loadDemoChapter() {
+    if ($('chapter-source').value.trim()) {
+      toast('当前已有文稿，已保留原文。可从帮助打开章节引导。');
+      return;
+    }
     dismissOnboard();
     VoiceTrackCore.modal.close($('help-modal'));
     switchTab('chapter');
@@ -118,105 +122,131 @@ function createModalsUI({ $, toast, switchTab }) {
     }).catch(function () {});
   }
 
-  function applyUpdateState(info, manual) {
-    latestUpdateInfo = info;
-    var btn = $('update-check-btn');
-    var hint = $('update-hint');
-    var helpVer = $('help-version');
-    var helpStatus = $('help-update-status');
-    var helpOpen = $('help-update-open');
-    var helpNotes = $('help-update-notes');
+  let update = { state: 'idle' };
+  let pollTimer, requestId = 0;
+  let checking = false, pending = false, showSkipped = false;
 
-    if (helpVer && info && info.currentVersion) {
-      helpVer.textContent = '当前版本：v' + info.currentVersion;
+  function sizeLabel(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  function renderUpdate() {
+    const info = latestUpdateInfo || {};
+    const available = info.hasUpdate && !checking;
+    const version = 'v' + info.latestVersion;
+    const phase = update.state;
+    const transferring = phase === 'downloading' || phase === 'verifying';
+    const ready = phase === 'ready';
+    const installing = phase === 'installing';
+    const failed = phase === 'error';
+    const percent = update.totalBytes ? update.percent + '%' : '';
+    let skipped = false;
+    try { skipped = !showSkipped && localStorage.getItem(SKIP_UPDATE_KEY) === info.latestVersion; } catch {}
+    const visible = available && (!skipped || phase !== 'idle');
+    const title = checking ? '正在检查更新…' : !info.ok ? '检查更新失败' :
+      !available ? '已是最新版' : ({
+        downloading: '正在下载更新', verifying: '正在校验安装包', ready: '更新已就绪',
+        installing: '正在启动安装程序…', error: '更新失败'
+      })[phase] || '发现新版本 ' + version;
+    const message = checking ? '' : update.error || info.error || update.warning ||
+      (ready ? 'SHA-256 校验通过。应用将退出并启动安装向导。' : '');
+
+    const btn = $('update-check-btn');
+    btn.classList.toggle('has-update', Boolean(visible));
+    btn.textContent = !visible ? '检查更新' : ready ? '重启更新 ' + version :
+      phase === 'downloading' ? ('下载更新 ' + percent).trim() : title;
+    $('update-hint').textContent = visible ? (failed ? '点击重试' : '点击查看更新详情') :
+      available ? '已忽略 ' + version : title;
+    if (info.currentVersion) $('help-version').textContent = '当前版本：v' + info.currentVersion;
+    $('help-update-status').textContent = message || title;
+    $('help-update-open').hidden = !available;
+    $('help-update-check').disabled = checking || pending;
+    $('upd-title').textContent = title;
+    $('upd-ver').textContent = checking ? '正在连接 GitHub Releases…' :
+      available ? 'v' + info.currentVersion + '  →  ' + version +
+        (info.assetSize && phase === 'idle' ? '  ·  ' + sizeLabel(info.assetSize) : '') :
+      info.currentVersion ? '当前版本 v' + info.currentVersion : '暂时无法获取版本信息';
+    $('upd-preserve').hidden = !available;
+    $('upd-notes-wrap').hidden = $('help-update-notes').hidden = !available || !info.notes;
+    if ($('upd-notes').textContent !== (info.notes || '')) {
+      $('upd-notes').textContent = $('help-update-notes').textContent = info.notes || '';
     }
-
-    if (!info || !info.ok) {
-      var errMsg = (info && info.error) || '检查更新失败，请检查网络连接。';
-      if (manual) {
-        if (hint) hint.textContent = '检查失败';
-        if (helpStatus) helpStatus.textContent = errMsg;
-        toast(errMsg);
-      }
-      return;
+    $('upd-message').hidden = !message;
+    $('upd-message').className = failed || !info.ok ? 'error' : update.warning ? 'warning' : '';
+    $('upd-message').textContent = message;
+    $('upd-progress').hidden = !transferring;
+    if (transferring) {
+      if (percent) $('upd-bar').value = update.percent;
+      else $('upd-bar').removeAttribute('value');
+      $('upd-percent').textContent = percent || '—';
+      $('upd-bytes').textContent = sizeLabel(update.downloadedBytes) + ' / ' +
+        (update.totalBytes ? sizeLabel(update.totalBytes) : '大小未知');
+      $('upd-speed').textContent = phase === 'verifying' ? '校验中' : sizeLabel(update.speedBps) + '/s';
     }
+    $('upd-manual').hidden = checking || transferring || installing || (info.ok && !available);
+    $('upd-skip').hidden = !available || phase !== 'idle' || pending;
+    $('upd-cancel').hidden = !transferring;
+    $('upd-cancel').disabled = pending;
+    const primary = $('upd-download');
+    primary.hidden = checking || (info.ok && !available);
+    primary.disabled = pending || installing;
+    primary.textContent = !info.ok ? '重新检查' : transferring ? '后台下载' : ready ? (pending ? '正在准备安装…' : '立即重启并安装') :
+      installing ? '正在安装…' : failed ? '重试下载' : '立即下载更新';
+  }
 
-    var skipped = '';
-    try { skipped = localStorage.getItem(SKIP_UPDATE_KEY) || ''; } catch (e) {}
-
-    if (info.hasUpdate) {
-      if (helpStatus) helpStatus.textContent = '发现新版本 v' + info.latestVersion + '（当前 v' + info.currentVersion + '）。';
-      if (helpOpen) helpOpen.hidden = false;
-      if (helpNotes) {
-        helpNotes.textContent = info.notes || '包含最新功能与修复，覆盖安装自动保留模型与音色。';
-        helpNotes.hidden = false;
-      }
-      if (manual || skipped !== info.latestVersion) {
-        if (btn) {
-          btn.textContent = '发现新版 v' + info.latestVersion;
-          btn.classList.add('has-update');
+  // Ignore stale polls after a cancel/retry, and keep polling while the dialog is closed.
+  async function updateRequest(action) {
+    clearTimeout(pollTimer);
+    const id = ++requestId;
+    pending = action !== 'status';
+    if (pending) renderUpdate();
+    try {
+      const result = await VoiceTrackCore.api.json('/local/update/' + action, { method: pending ? 'POST' : 'GET' });
+      if (id !== requestId) return;
+      update = result;
+      if (result.info) latestUpdateInfo = result.info;
+    } catch (error) {
+      if (id !== requestId) return;
+      if (action === 'status' && update.state === 'idle') return;
+      update = { state: 'error', error: error.message };
+    } finally {
+      if (id === requestId) {
+        pending = false;
+        if (latestUpdateInfo) renderUpdate();
+        if (['downloading', 'verifying', 'installing'].includes(update.state)) {
+          pollTimer = setTimeout(() => updateRequest('status'), 500);
         }
-        if (hint) hint.textContent = '点击查看更新说明';
-      } else if (hint) {
-        hint.textContent = '已忽略 v' + info.latestVersion;
       }
-      if (manual) openUpdateModal(info);
-    } else {
-      if (btn) {
-        btn.textContent = '检查更新';
-        btn.classList.remove('has-update');
-      }
-      var checkedMsg = '已是最新版（v' + info.currentVersion + '）';
-      if (hint) hint.textContent = checkedMsg;
-      if (helpStatus) helpStatus.textContent = checkedMsg;
-      if (helpOpen) helpOpen.hidden = true;
-      if (helpNotes) helpNotes.hidden = true;
-      if (manual) toast(checkedMsg);
     }
   }
 
-  function openUpdateModal(info) {
-    if (!info || !info.hasUpdate) return;
-    $('upd-title').textContent = '发现新版本 v' + info.latestVersion;
-    $('upd-ver').textContent = 'v' + info.currentVersion + '  →  v' + info.latestVersion;
-    var notesWrap = $('upd-notes-wrap');
-    var notesEl = $('upd-notes');
-    if (info.notes) {
-      notesEl.textContent = info.notes;
-      notesWrap.hidden = false;
-    } else {
-      notesWrap.hidden = true;
-    }
-    VoiceTrackCore.modal.open($('update-modal'));
-  }
-
-  function runUpdateCheck(manual) {
-    var btn = $('update-check-btn');
-    var helpBtn = $('help-update-check');
-    var hint = $('update-hint');
-    var helpStatus = $('help-update-status');
+  async function runUpdateCheck(manual) {
     if (manual) {
-      if (btn) btn.disabled = true;
-      if (helpBtn) helpBtn.disabled = true;
-      if (hint) hint.textContent = '正在检查…';
-      if (helpStatus) helpStatus.textContent = '正在连接 GitHub Releases 检查更新…';
+      showSkipped = true;
+      VoiceTrackCore.modal.open($('update-modal'));
     }
-    return fetch('/local/update' + (manual ? '?force=1' : ''))
-      .then(function (r) { return r.json(); })
-      .then(function (info) { applyUpdateState(info, manual); })
-      .catch(function (e) {
-        applyUpdateState({ ok: false, error: (e && e.message) || '网络异常' }, manual);
-      })
-      .finally(function () {
-        if (btn) btn.disabled = false;
-        if (helpBtn) helpBtn.disabled = false;
-      });
+    if (checking || pending || !['idle', 'error'].includes(update.state)) return;
+    checking = true;
+    if (manual) renderUpdate();
+    try {
+      await updateRequest('status');
+      if (update.state !== 'idle' && !(manual && update.state === 'error')) return;
+      update = { state: 'idle' };
+      latestUpdateInfo = await VoiceTrackCore.api.json('/local/update' + (manual ? '?force=1' : ''));
+    } catch (error) {
+      latestUpdateInfo = { ok: false, error: error.message };
+    } finally {
+      checking = false;
+      renderUpdate();
+    }
   }
 
   function scheduleAutoUpdateCheck() {
     if (autoUpdateScheduled) return;
     autoUpdateScheduled = true;
-    setTimeout(function () { runUpdateCheck(false); }, 3000);
+    setTimeout(() => { if (!latestUpdateInfo) runUpdateCheck(false); }, 3000);
   }
 
   function bindHelpAndUpdates() {
@@ -224,6 +254,7 @@ function createModalsUI({ $, toast, switchTab }) {
     var updModal = $('update-modal');
     if (!modal) return;
     if (window.VoiceTrackTour) VoiceTrackTour.bind();
+    VoiceTrackGuides.bind();
 
     function startQuickTour() {
       dismissOnboard();
@@ -269,34 +300,31 @@ function createModalsUI({ $, toast, switchTab }) {
     $('onboard-demo').onclick = loadDemoChapter;
     $('onboard-dismiss').onclick = dismissOnboard;
 
-    $('update-check-btn').onclick = function () {
-      if (latestUpdateInfo && latestUpdateInfo.ok && latestUpdateInfo.hasUpdate &&
-          $('update-check-btn').classList.contains('has-update')) {
-        openUpdateModal(latestUpdateInfo);
-        return;
+    function showUpdate() {
+      if (!checking && !pending && !$('update-check-btn').classList.contains('has-update')) {
+        return runUpdateCheck(true);
       }
-      runUpdateCheck(true);
-    };
-    $('help-update-check').onclick = function () { runUpdateCheck(true); };
-    $('help-update-open').onclick = function () { openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl); };
-
-    if (updModal) {
-      $('upd-close').onclick = function () { VoiceTrackCore.modal.close(updModal); };
-      $('upd-download').onclick = function () {
-        openExternalRelease(latestUpdateInfo && latestUpdateInfo.releaseUrl);
-        VoiceTrackCore.modal.close(updModal);
-      };
-      $('upd-skip').onclick = function () {
-        if (latestUpdateInfo && latestUpdateInfo.latestVersion) {
-          try { localStorage.setItem(SKIP_UPDATE_KEY, latestUpdateInfo.latestVersion); } catch (e) {}
-          var btn = $('update-check-btn');
-          if (btn) { btn.textContent = '检查更新'; btn.classList.remove('has-update'); }
-          $('update-hint').textContent = '已忽略 v' + latestUpdateInfo.latestVersion;
-        }
-        VoiceTrackCore.modal.close(updModal);
-      };
+      renderUpdate();
+      VoiceTrackCore.modal.open(updModal);
     }
-
+    $('update-check-btn').onclick = showUpdate;
+    $('help-update-check').onclick = () => runUpdateCheck(true);
+    $('help-update-open').onclick = () => VoiceTrackCore.modal.open(updModal);
+    $('upd-close').onclick = () => VoiceTrackCore.modal.close(updModal);
+    $('upd-manual').onclick = () => openExternalRelease(latestUpdateInfo?.releaseUrl);
+    $('upd-cancel').onclick = () => updateRequest('cancel');
+    $('upd-download').onclick = () => {
+      if (!latestUpdateInfo?.ok) return runUpdateCheck(true);
+      if (['downloading', 'verifying'].includes(update.state)) return VoiceTrackCore.modal.close(updModal);
+      updateRequest(update.state === 'ready' ? 'install' : 'download');
+    };
+    $('upd-skip').onclick = () => {
+      try { localStorage.setItem(SKIP_UPDATE_KEY, latestUpdateInfo.latestVersion); } catch {}
+      showSkipped = false;
+      renderUpdate();
+      VoiceTrackCore.modal.close(updModal);
+    };
+    updateRequest('status');
   }
 
   async function openDiagnostics() {

@@ -51,6 +51,8 @@
     }
     for (const [id, entry] of mountedPlugins.entries()) {
       entry.navBtn.classList.toggle('has-plugin-update', ids.has(id));
+      const upgrade = entry.panel.querySelector('[data-plugin-upgrade]');
+      if (upgrade) upgrade.hidden = !ids.has(id);
       entry.navBtn.title = ids.has(id) ? '有新版本可升级，点击右上角「插件」更新' : '';
     }
     return updatable;
@@ -78,19 +80,26 @@
       chapter: VoiceTrackChapter,
       audio: BreezeAudio,
       master: window.VoiceTrackMaster,
-      sendToLongform: (text) => {
+      sendToLongform: async (text) => {
         const el = $('b-text');
         if (el) {
+          if (el.value.trim() && el.value !== text && !await VoiceTrackCore.confirmDialog({
+            title: '替换长文稿件？', message: '长文配音里已有文稿，继续将替换原文。', confirmText: '替换文稿'
+          })) return;
           el.value = text;
           el.dispatchEvent(new Event('input'));
           switchTab('longform');
           toast('已将处理后的文本发送到「长文配音」。');
         }
       },
-      sendToChapter: (text, title) => {
+      sendToChapter: async (text, title) => {
         const src = $('chapter-source');
         const t = $('chapter-title');
         if (src) {
+          if (src.value.trim() && src.value !== text && !await VoiceTrackCore.confirmDialog({
+            title: '替换章节稿件？', message: '章节配音里已有文稿，继续将替换原文。', confirmText: '替换文稿'
+          })) return;
+          if (!$('chapter-review').hidden) $('chapter-edit-source').click();
           src.value = text;
           if (t && title) t.value = title;
           src.dispatchEvent(new Event('input'));
@@ -151,8 +160,16 @@
     panel.hidden = true;
     if (plugin.entry?.html) {
       const res = await fetch(base + plugin.entry.html);
-      if (res.ok) panel.innerHTML = await res.text();
+      if (!res.ok) throw new Error('无法读取插件页面（HTTP ' + res.status + '）');
+      panel.innerHTML = await res.text();
     }
+    const guide = VoiceTrackGuides.get(plugin.id);
+    const { el } = VoiceTrackCore;
+    if (guide) panel.prepend(el('div', { class: 'plugin-intro' },
+      el('span', {}, guide.goal),
+      el('button', { type: 'button', class: 'btn btn-sm', hidden: true,
+        'data-plugin-upgrade': plugin.id, onclick: () => $('plugins-open').click() }, '有新版 · 去升级'),
+      el('button', { type: 'button', class: 'btn btn-sm', onclick: () => VoiceTrackGuides.show(plugin.id) }, '使用指南')));
     document.querySelector('.main').appendChild(panel);
 
     const navBtn = document.createElement('button');
@@ -160,6 +177,7 @@
     navBtn.className = 'nav-item';
     navBtn.dataset.tab = tabKey;
     navBtn.textContent = plugin.tabTitle || plugin.name;
+    navBtn.disabled = true;
     navBtn.onclick = () => switchTab(tabKey);
     $('nav-plugins-items').appendChild(navBtn);
     $('nav-plugins').hidden = false;
@@ -180,16 +198,14 @@
         });
       }
       const initFn = registeredInits.get(plugin.id);
-      if (typeof initFn === 'function') {
-        try {
-          const lifecycle = await initFn(panel, pluginApiFor(plugin));
-          const entry = mountedPlugins.get(plugin.id);
-          if (entry) entry.lifecycle = lifecycle;
-          else lifecycle?.dispose?.();
-        }
-        catch (e) { toast('插件「' + plugin.name + '」初始化失败：' + e.message); }
-      }
+      if (typeof initFn !== 'function') throw new Error('插件脚本没有注册入口');
+      const lifecycle = await initFn(panel, pluginApiFor(plugin));
+      const entry = mountedPlugins.get(plugin.id);
+      if (entry) entry.lifecycle = lifecycle;
+      else lifecycle?.dispose?.();
     }
+    panel.dataset.ready = 'true';
+    navBtn.disabled = false;
   }
 
   function flush(id) {
@@ -204,7 +220,11 @@
     }
     for (const plugin of installed || []) {
       if (plugin.enabled) {
-        try { await mountPlugin(plugin); } catch (e) { /* Reported in toast if broken. */ }
+        try { await mountPlugin(plugin); }
+        catch (e) {
+          unmountPlugin(plugin.id);
+          toast('插件「' + plugin.name + '」加载失败：' + e.message + '。请在插件中心升级或重新启用。', { type: 'error', duration: 6500 });
+        }
       }
     }
   }
@@ -214,7 +234,7 @@
     const srcEl = $('pl-source');
     if (srcEl) {
       srcEl.textContent = data.source
-        ? ('插件源：' + data.source + ' · 校验 SHA-256 后安装至安装目录 plugins/')
+        ? ('插件源：' + data.source + ' · 内置插件可离线安装，点「刷新目录」检查在线更新。')
         : (data.catalogError ? ('拉取在线目录失败：' + data.catalogError) : '点击「刷新目录」从 GitHub 获取插件列表');
     }
 
@@ -250,6 +270,9 @@
 
       const actions = document.createElement('div');
       actions.className = 'lib-actions';
+      if (VoiceTrackGuides.get(item.id)) actions.append(VoiceTrackCore.el('button', {
+        type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => VoiceTrackGuides.show(item.id)
+      }, '指南'));
       if (local) {
         if (item.version && local.version && compareVer(item.version, local.version) > 0) {
           const upBtn = document.createElement('button');
@@ -279,6 +302,11 @@
           openBtn.type = 'button';
           openBtn.className = 'btn btn-sm';
           openBtn.textContent = '打开';
+          if (!mountedPlugins.get(local.id)?.panel.dataset.ready) {
+            openBtn.disabled = true;
+            openBtn.textContent = '加载失败';
+            meta.textContent = '无法加载。请升级插件，或停用后重新启用。';
+          }
           openBtn.onclick = () => { VoiceTrackCore.modal.close($('plugin-modal')); switchTab('plugin:' + local.id); };
           actions.appendChild(openBtn);
         }
@@ -323,7 +351,7 @@
         const instBtn = document.createElement('button');
         instBtn.type = 'button';
         instBtn.className = 'btn btn-sm btn-primary';
-        instBtn.textContent = '下载安装';
+        instBtn.textContent = item.bundled ? '安装' : '下载安装';
         instBtn.onclick = async () => {
           instBtn.disabled = true;
           instBtn.textContent = '安装中…';
@@ -339,7 +367,7 @@
           } catch (e) {
             toast('安装失败：' + e.message);
             instBtn.disabled = false;
-            instBtn.textContent = '下载安装';
+            instBtn.textContent = item.bundled ? '安装' : '下载安装';
           }
         };
         actions.appendChild(instBtn);
@@ -388,7 +416,7 @@
   }
 
   async function refreshPlugins(fetchRemote) {
-    const query = fetchRemote ? '?refresh=1' : '?catalog=1';
+    const query = fetchRemote ? '?refresh=1' : '?catalog=local';
     const res = await fetch('/local/plugins' + query);
     if (!res.ok) return;
     const data = await res.json();
@@ -417,12 +445,14 @@
 
   async function bootPlugins() {
     try {
-      const res = await fetch('/local/plugins?catalog=0');
+      const res = await fetch('/local/plugins?catalog=local');
       if (!res.ok) return;
       const data = await res.json();
       applyModuleVisibility(data.modules);
       await syncMounted(data.installed);
-      if ((data.installed || []).length > 0) schedulePluginUpdateCheck();
+      lastData = data;
+      updatePluginBadges(data.installed, data.catalog);
+      schedulePluginUpdateCheck();
     } catch { /* Non-fatal if offline or mock server. */ }
   }
 
