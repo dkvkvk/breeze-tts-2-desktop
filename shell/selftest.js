@@ -331,7 +331,10 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
         VoiceTrackTheme.set(theme);
         for (const page of pages) {
           switchTab(page);
-          await new Promise(resolve => requestAnimationFrame(resolve));
+          await new Promise(resolve => {
+            const timer = setTimeout(resolve, 25);
+            requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+          });
           const panel = document.querySelector('[data-panel="' + page + '"]');
           const main = document.querySelector('.main');
           const unnamed = [...document.querySelectorAll('button:has(svg)')].filter(button =>
@@ -367,7 +370,10 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   check('Ctrl+K 打开、拼音过滤、Enter 跳转', shortcut);
   const wave = await js(`(() => {
     const canvas = document.getElementById('out-wave');
-    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const frame = () => new Promise(resolve => {
+      const timer = setTimeout(resolve, 40);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+    });
     return (async () => {
       if (!canvas.clientWidth || document.getElementById('out-player-box').hidden) return false;
       const pixels = () => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -533,7 +539,10 @@ async function exercisePlugins(offline) {
       let ok = $('plugin-guide-modal').open && !$('guide-tour').hidden && count >= 4;
       $('guide-tour').click();
       for (let i = 0; i < count; i++) {
-        await new Promise(resolve => requestAnimationFrame(resolve));
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 80);
+          requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+        });
         ok &&= VoiceTrackTour.isActive() && parseFloat($('tour-ring').style.width) > 0;
         $('tour-next').click();
       }
