@@ -8,7 +8,7 @@ const { createChapterJobs, JobError } = require('./chapter-jobs');
 const { createChapterAI } = require('./chapter-ai');
 
 const { MAX_TEXT } = require('./lexicon');
-const { streamFile, attachment } = require('./routes/http-utils');
+const { streamFile, attachment, meterHeaders } = require('./routes/http-utils');
 const { Worker } = require('node:worker_threads');
 const formats = { wav: 'chapter.wav', mp3: 'chapter.mp3', stems: 'chapter-stems.zip' };
 const presetNames = ['raw', 'audiobook', 'podcast'];
@@ -224,6 +224,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       if (res.destroyed) return;
       if (result.error) throw new JobError(400, 'render_error', '无法渲染所选格式，请检查音频时长和分轨数。');
       res.writeHead(200, {
+        ...meterHeaders(result),
         'Content-Type': { zip: 'application/zip', mp3: 'audio/mpeg', wav: 'audio/wav' }[format],
         'Content-Disposition': attachment(name), 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store'
       });

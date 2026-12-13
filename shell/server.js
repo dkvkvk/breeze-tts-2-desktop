@@ -82,6 +82,7 @@ function start(opts) {
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
     })],
     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
+    [/^\/local\/master\/measure$/, createMasterRoutes.createMeasure({ renderLock })],
     [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs, renderLock, report: stage => { masterStage = stage; } })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],

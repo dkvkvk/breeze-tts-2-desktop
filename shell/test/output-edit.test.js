@@ -22,12 +22,14 @@ async function setup(t, WorkerType) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-output-edit-fixture-'));
   const store = createOutputsStore({ dataRoot: root });
   const source = store.save({ title: '离线样片', source: '特定渠道', voice: '样例音色', audioBuffer: audio, srtText: srt });
-  const routes = { outputs: createOutputs({ getOutputs: () => store }),
-    master: createMaster({ getOutputs: () => store, uiDir, WorkerType }) };
+  const renderLock = {};
+  const routes = { measure: createMaster.createMeasure({ renderLock }), outputs: createOutputs({ getOutputs: () => store }),
+    master: createMaster({ getOutputs: () => store, uiDir, WorkerType, renderLock }) };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const denied = authorize(req, url.pathname, Buffer.from(token));
     if (denied) return json(res, { error: denied }, 403);
+    if (url.pathname === '/local/master/measure') return routes.measure(req, res);
     return (url.pathname === '/local/master' ? routes.master : routes.outputs)(req, res, url);
   });
   server.listen(0, '127.0.0.1');
@@ -92,7 +94,8 @@ test('remaster reads an existing WAV in the actual worker and archives aligned m
   assert.equal((await request('/local/master', 'POST', remaster('../../outside.wav'))).status, 400);
   const response = await request('/local/master', 'POST', remaster(source.id));
   assert.equal(response.status, 201);
-  const { item } = await response.json();
+  const { item, measuredLufs, truePeakDbtp } = await response.json();
+  assert.ok(Number.isFinite(measuredLufs) && Number.isFinite(truePeakDbtp));
   const target = '/local/outputs/' + item.id;
   assert.notEqual(item.id, source.id);
   assert.equal(pcm24kWav(Buffer.from(await (await request(target + '/audio')).arrayBuffer())).length, 26400 * 2);
@@ -114,4 +117,37 @@ test('concurrent remaster rejects a second request while the first owns the outp
   worker.emit('message', { bytes: audio });
   assert.equal((await first).status, 201);
   assert.equal(store.list().items.length, 2);
+});
+
+const tone = new Blob([wavFromPcm(Buffer.from(Int16Array.from({ length: 24000 },
+  (_, i) => Math.round(3276.7 * Math.sin(i * Math.PI / 12))).buffer))], { type: 'audio/wav' });
+
+test('authenticated measurement sends WAV through an isolated worker and rejects non-audio', async t => {
+  const { request } = await setup(t);
+  const route = '/local/master/measure';
+  assert.equal((await request(route, 'POST', tone, 'wrong')).status, 403);
+  assert.equal((await request(route, 'POST', '文本')).status, 415);
+  const response = await request(route, 'POST', tone);
+  const data = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(data));
+  const { measuredLufs, truePeakDbtp } = data;
+  assert.ok(Math.abs(measuredLufs + 23) < 0.05, JSON.stringify(data));
+  assert.ok(Math.abs(truePeakDbtp + 20) < 0.02);
+});
+
+test('binary master returns measured headers; undocumented tone and de-esser options are rejected', async t => {
+  const { request } = await setup(t);
+  const form = new FormData();
+  form.set('format', 'wav');
+  form.set('voice', tone, 'tone.wav');
+  for (const opts of [{ tone: 'wide' }, { deEsser: 1 }, { unknown: true }]) {
+    form.set('options', JSON.stringify({ preset: 'raw', ...opts }));
+    assert.equal((await request('/local/master', 'POST', form)).status, 400);
+  }
+  form.set('options', JSON.stringify({ preset: 'audiobook', tone: 'warm', deEsser: true }));
+  const result = await request('/local/master', 'POST', form);
+  assert.equal(result.status, 200);
+  assert.ok(Math.abs(Number(result.headers.get('X-VoiceTrack-Measured-Lufs')) + 18) < 0.02);
+  assert.ok(Number(result.headers.get('X-VoiceTrack-True-Peak-Dbtp')) < -1);
+  assert.equal((await result.blob()).size, tone.size);
 });

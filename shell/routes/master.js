@@ -3,13 +3,14 @@
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { alignSrt, pcm24kWav } = require('../audio-export');
-const { json, readBody } = require('./http-utils');
+const { json, readBody, meterHeaders } = require('./http-utils');
 
 const range = { musicDb: [-42, 0], duckDb: [-36, 0], attackMs: [5, 1000], releaseMs: [30, 5000], introSec: [0, 15], fadeSec: [0, 15] };
 function validateOutputOptions(options) {
   return Object.entries(options).every(([key, value]) => {
     if (key === 'preset') return true; // Already checked for legacy exports.
-    if (key === 'roomGate') return typeof value === 'boolean';
+    if (key === 'tone') return ['raw', 'warm', 'clear'].includes(value);
+    if (key === 'deEsser' || key === 'roomGate') return typeof value === 'boolean';
     return Object.hasOwn(range, key) && (value === null ||
       (Number.isFinite(value) && value >= range[key][0] && value <= range[key][1]));
   });
@@ -40,7 +41,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
           return json(res, { error: '音频导出参数无效。' }, 400);
         }
         const options = JSON.parse(optionsText);
-        if (!options || !['raw', 'audiobook', 'podcast'].includes(options.preset)) {
+        if (!options || !validateOutputOptions(options) || !['raw', 'audiobook', 'podcast'].includes(options.preset)) {
           return json(res, { error: '母带预设无效。' }, 400);
         }
         const outputId = form.get('outputId');
@@ -55,7 +56,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
           const allowed = new Set(['outputId', 'format', 'options', 'music']);
           const fields = [...form.keys()];
           if (typeof outputId !== 'string' || !/^[a-z0-9-]{8,48}$/.test(outputId) || format !== 'wav' ||
-              fields.length !== new Set(fields).size || fields.some(key => !allowed.has(key)) || !validateOutputOptions(options)) {
+              fields.length !== new Set(fields).size || fields.some(key => !allowed.has(key))) {
             return json(res, { error: '成品母带参数无效。' }, 400);
           }
           const bgm = form.get('music');
@@ -102,10 +103,10 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
           const item = outputStore.saveDerived(existing.item, '母带', {
             audioBuffer, srtText: alignSrt(existing.srtText, leading), durationSec: samples / 24000
           });
-          return json(res, { ok: true, item }, 201);
+          return json(res, { ok: true, item, measuredLufs: result.measuredLufs, truePeakDbtp: result.truePeakDbtp }, 201);
         }
         const contentType = { wav: 'audio/wav', mp3: 'audio/mpeg', zip: 'application/zip' }[format];
-        res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store' });
+        res.writeHead(200, { ...meterHeaders(result), 'Content-Type': contentType, 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store' });
         return res.end(result.bytes);
       } catch (error) {
         if (!res.destroyed) return json(res, { error: error.message }, error.status || 400);
@@ -118,5 +119,41 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
       return;
     }
     return json(res, { error: '接口或请求方法不受支持。' }, 404);
+  };
+};
+
+// Short voice-lab takes only. Share the renderer lock to bound CPU and memory.
+module.exports.createMeasure = function createMeasure({ renderLock, WorkerType = Worker }) {
+  return async (req, res) => {
+    if (req.method !== 'POST') return json(res, { error: '请使用 POST。' }, 405);
+    if (req.headers['content-type'] !== 'audio/wav') return json(res, { error: '请提交 WAV 试听片段。' }, 415);
+    if (renderLock.busy) return json(res, { error: '正在处理另一份音频。' }, 409);
+    renderLock.busy = true;
+    let worker;
+    let terminated;
+    const abort = () => {
+      if (worker && !res.writableEnded) terminated ||= worker.terminate();
+    };
+    res.once('close', abort);
+    try {
+      const raw = await readBody(req, 40 * 48000 + 8192);
+      if (res.destroyed) return;
+      const measureAudio = Uint8Array.from(raw).buffer;
+      worker = new WorkerType(require.resolve('../audio-export'), {
+        workerData: { measureAudio }, transferList: [measureAudio]
+      });
+      const result = await new Promise((resolve, reject) => {
+        worker.once('message', resolve);
+        worker.once('error', reject);
+        worker.once('exit', () => reject(new Error('音频测量已中止。')));
+      });
+      if (!res.destroyed) return json(res, result, result.error ? 400 : 200);
+    } catch (error) {
+      if (!res.destroyed) return json(res, { error: error.message }, error.status || 400);
+    } finally {
+      res.removeListener('close', abort);
+      await terminated?.catch(() => {});
+      renderLock.busy = false;
+    }
   };
 };

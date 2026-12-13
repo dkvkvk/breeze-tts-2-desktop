@@ -24,6 +24,63 @@ function highPass(freq, q, normalize = true) {
   return biquad(b, -2 * b, b, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
 }
 
+function deEsserFilter() {
+  // Pre-warp both band edges before the bilinear transform. The sidechain
+  // is a peak-normalized band-pass: only its band-limited signal is removed.
+  const low = Math.tan(Math.PI * 6200 / SAMPLE_RATE);
+  const high = Math.tan(Math.PI * 8800 / SAMPLE_RATE);
+  const center = Math.sqrt(low * high);
+  const bandwidth = high - low;
+  const a0 = 1 + bandwidth + center * center;
+  const bandPass = biquad(bandwidth / a0, 0, -bandwidth / a0,
+    2 * (center * center - 1) / a0, (1 - bandwidth + center * center) / a0);
+  const attack = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.002));
+  const release = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.035));
+  const threshold = amplitude(-27);
+  const floor = amplitude(-6);
+  let envelope = 0;
+  return sample => {
+    const band = bandPass(sample);
+    const level = Math.abs(band);
+    envelope += (level - envelope) * (level > envelope ? attack : release);
+    if (envelope <= threshold) return sample;
+    // 2:1 soft reduction, capped at 6 dB in the sibilant band.
+    const gain = Math.max(floor, Math.sqrt(threshold / envelope));
+    return sample + band * (gain - 1);
+  };
+}
+
+function peaking(freq, amount, q) {
+  const w = 2 * Math.PI * freq / SAMPLE_RATE;
+  const alpha = Math.sin(w) / (2 * q);
+  const a = 10 ** (amount / 40);
+  const a0 = 1 + alpha / a;
+  const a1 = -2 * Math.cos(w) / a0;
+  return biquad((1 + alpha * a) / a0, a1, (1 - alpha * a) / a0, a1, (1 - alpha / a) / a0);
+}
+
+function highShelf(freq, amount) {
+  const w = 2 * Math.PI * freq / SAMPLE_RATE;
+  const c = Math.cos(w);
+  const a = 10 ** (amount / 40);
+  const p = a + 1;
+  const m = a - 1;
+  const slope = Math.sin(w) * Math.sqrt(2 * a);
+  const den = p - m * c + slope;
+  return biquad(a * (p + m * c + slope) / den, -2 * a * (m + p * c) / den,
+    a * (p + m * c - slope) / den, 2 * (m - p * c) / den, (p - m * c - slope) / den);
+}
+
+function toneFilter(tone) {
+  if (tone === 'warm') {
+    const near = peaking(180, 1.6, 0.8);
+    const soft = highShelf(6300, -1.5);
+    return value => soft(near(value));
+  }
+  if (tone === 'clear') return peaking(2800, 2.0, 0.85);
+  return null;
+}
+
 function measureLoudness(samples) {
   // ITU-R BS.1770 K weighting adapted to the application's 24 kHz mono PCM.
   const k = Math.tan(Math.PI * 1681.974450955533 / SAMPLE_RATE);
@@ -135,7 +192,8 @@ function limit(samples, musicTrack) {
     samples[i] *= gain;
     if (musicTrack) musicTrack[i] *= gain;
   }
-  const excess = truePeak(samples) - ceiling;
+  const truePeakDbtp = truePeak(samples);
+  const excess = truePeakDbtp - ceiling;
   if (excess > 0) {
     const gain = amplitude(-excess);
     for (let i = 0; i < samples.length; i++) {
@@ -143,6 +201,7 @@ function limit(samples, musicTrack) {
       if (musicTrack) musicTrack[i] *= gain;
     }
   }
+  return Math.min(truePeakDbtp, ceiling);
 }
 
 function bounded(value, fallback, min, max) {
@@ -154,10 +213,14 @@ function mixMaster(voice, music, options = {}, keepMusic = false, report) {
   const leading = hasMusic ? Math.round(bounded(options.introSec, 0, 0, 15) * SAMPLE_RATE) : 0;
   const mix = new Float32Array(leading + voice.length);
   const target = Object.hasOwn(TARGETS, options.preset) ? TARGETS[options.preset] : undefined;
-  const highpass = highPass(80, Math.SQRT1_2);
+  const highpass = target !== undefined || options.tone === 'clear' ? highPass(80, Math.SQRT1_2) : null;
+  const deEss = options.deEsser === true ? deEsserFilter() : null;
+  const eq = toneFilter(options.tone);
   let gate = 1;
   for (let i = 0; i < voice.length; i++) {
-    const value = target === undefined ? voice[i] : highpass(voice[i]);
+    let value = highpass ? highpass(voice[i]) : voice[i];
+    if (deEss) value = deEss(value);
+    if (eq) value = eq(value);
     if (options.roomGate && target !== undefined) {
       const open = Math.abs(value) > amplitude(-49) ? 1 : 0.25;
       gate += (open - gate) * (open > gate ? 0.005 : 0.00013);
@@ -201,8 +264,8 @@ function mixMaster(voice, music, options = {}, keepMusic = false, report) {
     }
   }
   report?.(5);
-  if (target !== undefined || hasMusic) limit(mix, musicTrack);
-  return { mix, musicTrack, leading };
+  const limitedPeak = target !== undefined || hasMusic || deEss || eq ? limit(mix, musicTrack) : undefined;
+  return { mix, musicTrack, leading, limitedPeak };
 }
 
 function pcm24kWav(wav) {
@@ -250,6 +313,19 @@ function decodeSamples(pcm) {
   const samples = new Float32Array(pcm.length / 2);
   for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(2 * i) / 32768;
   return samples;
+}
+
+function audioMetrics(samples, cachedPeak) {
+  const loudness = measureLoudness(samples);
+  const peak = cachedPeak ?? truePeak(samples);
+  return {
+    measuredLufs: Number.isFinite(loudness) ? loudness : null,
+    truePeakDbtp: Number.isFinite(peak) ? peak : null
+  };
+}
+
+function measureWav(wav) {
+  return audioMetrics(decodeSamples(pcm24kWav(wav)));
 }
 
 function encodeSamples(samples) {
@@ -363,15 +439,22 @@ function alignSrt(text, leading) {
   });
 }
 
-async function masterExport({ voiceWav, musicWav, options, format, srt, stems, zip, report }) {
+async function masterExport({ voiceWav, musicWav, options = {}, format, srt, stems, zip, report, onMetrics }) {
   const voice = pcm24kWav(voiceWav);
   const music = musicWav && pcm24kWav(musicWav);
-  const isRaw = options.preset !== 'audiobook' && options.preset !== 'podcast' && !music;
+  const isRaw = !Object.hasOwn(TARGETS, options.preset) && !music && options.deEsser !== true &&
+    options.tone !== 'warm' && options.tone !== 'clear';
   report?.(2);
-  if (isRaw && format === 'wav') return voiceWav;
+  if (isRaw && format === 'wav') {
+    if (onMetrics) onMetrics(audioMetrics(decodeSamples(voice)));
+    return voiceWav;
+  }
   const rendered = isRaw ? { leading: 0 } : mixMaster(decodeSamples(voice), music && decodeSamples(music), options, format === 'zip', report);
   report?.(6);
   const pcm = isRaw ? voice : encodeSamples(rendered.mix);
+  // Measure the mastered signal before any lossy encoding. Reuse the
+  // limiter's final true-peak bound when available, avoiding another oversampling pass.
+  if (onMetrics) onMetrics(audioMetrics(isRaw ? decodeSamples(pcm) : rendered.mix, rendered.limitedPeak));
   if (format === 'mp3') {
     return encodeMp3FromTimeline([{ chunks: [pcm], samples: pcm.length / 2 }], 0, SAMPLE_RATE);
   }
@@ -566,13 +649,23 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   return Buffer.from(await blob.arrayBuffer());
 }
 
-module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues };
+module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, measureWav, alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues };
 
 const { isMainThread, parentPort, workerData } = require('node:worker_threads');
-if (!isMainThread && workerData?.audioExport) {
+if (!isMainThread && workerData?.measureAudio !== undefined) {
+  try {
+    const wav = workerData.measureAudio;
+    if (!(wav instanceof ArrayBuffer) || wav.byteLength > 120 * 1024 * 1024) {
+      throw new Error('测量音频须为 120 MiB 以内的 24 kHz 单声道 WAV。');
+    }
+    parentPort.postMessage(measureWav(Buffer.from(wav)));
+  } catch (error) { parentPort.postMessage({ error: error.message }); }
+} else if (!isMainThread && workerData?.audioExport) {
   const { voiceWav, musicWav, stems, zipPath, ...options } = workerData.audioExport;
+  let metrics;
   masterExport({
     ...options,
+    onMetrics: value => { metrics = value; },
     voiceWav: Buffer.from(voiceWav),
     musicWav: musicWav && Buffer.from(musicWav),
     stems: stems && Buffer.from(stems),
@@ -580,6 +673,6 @@ if (!isMainThread && workerData?.audioExport) {
     zip: require(zipPath)
   }).then(buffer => {
     const bytes = Uint8Array.from(buffer);
-    parentPort.postMessage({ bytes }, [bytes.buffer]);
+    parentPort.postMessage({ bytes, ...metrics }, [bytes.buffer]);
   }).catch(error => parentPort.postMessage({ error: error.message }));
 }

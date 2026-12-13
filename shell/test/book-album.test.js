@@ -81,19 +81,22 @@ test('split album keeps request order, sanitizes titles, and normalizes each cha
   const { post, sources } = await fixture(t);
   const original = fs.readFileSync(sources.get(A).wav.path);
   const entries = await unpack(await post({ ...work, ids: [B, A] }));
-  assert.deepEqual([...entries.keys()], ['01_第二章 见面.wav', '01_第二章 见面.srt', '02_第一章_ 返乡.wav', '02_第一章_ 返乡.srt', 'chapters.txt']);
+  assert.deepEqual([...entries.keys()], ['01_第二章 见面.wav', '01_第二章 见面.srt', '02_第一章_ 返乡.wav', '02_第一章_ 返乡.srt', 'chapters.txt', 'metadata.json']);
   for (const [name, data] of entries.entries()) {
     if (name.endsWith('.wav')) assert.ok(Math.abs(reading(data) + 18) < 0.15, reading(data));
     if (name.endsWith('.srt')) assert.equal(data.toString(), line);
   }
   assert.equal(entries.get('chapters.txt').toString(), '00:00 第二章 见面\n00:01 第一章/ 返乡\n');
+  const metadata = JSON.parse(entries.get('metadata.json').toString());
+  assert.deepEqual(metadata.chapters.map(chapter => chapter.startSample), [0, lengths.get(B)]);
+  assert.ok(metadata.chapters.every(chapter => Math.abs(chapter.measuredLufs + 18) < 0.15 && chapter.truePeakDbtp < -1));
   assert.deepEqual(fs.readFileSync(sources.get(A).wav.path), original);
 });
 
 test('merged PCM album writes one continuous audio file and sample-aligned sequential subtitles', async t => {
   const { post } = await fixture(t);
   const entries = await unpack(await post({ ...work, mode: 'merged', preset: 'podcast' }));
-  assert.deepEqual([...entries.keys()], ['book.wav', 'book.srt', 'timestamps.txt']);
+  assert.deepEqual([...entries.keys()], ['book.wav', 'book.srt', 'timestamps.txt', 'metadata.json']);
   const pcm = pcm24kWav(entries.get('book.wav'));
   assert.equal(pcm.length, 2 * (lengths.get(A) + lengths.get(B)));
   assert.match(entries.get('book.srt').toString(),
@@ -142,5 +145,5 @@ test('album shares the master lock and clears it after a disconnected request', 
   release.next();
   for (let n = 0; n < 30 && renderLock.busy; n++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(renderLock.busy, false);
-  assert.equal((await unpack(await post())).size, 5);
+  assert.equal((await unpack(await post())).size, 6);
 });

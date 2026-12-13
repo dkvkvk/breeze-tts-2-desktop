@@ -24,6 +24,15 @@ window.VoiceTrackMaster = (() => {
       preset.add(new Option(title, value));
     }
     label('预设', preset);
+    const tone = document.createElement('select');
+    for (const [value, title] of [['raw', '原味直出'], ['warm', '温暖近讲'], ['clear', '清晰播讲']]) {
+      tone.add(new Option(title, value));
+    }
+    label('质感', tone);
+    const deEsser = document.createElement('input');
+    deEsser.type = 'checkbox';
+    deEsser.className = 'master-deesser';
+    label('柔和去齿音（减少 s/sh 刺耳感）', deEsser);
     const gate = document.createElement('input');
     gate.type = 'checkbox';
     gate.disabled = true;
@@ -55,7 +64,10 @@ window.VoiceTrackMaster = (() => {
     const releaseMs = number('恢复毫秒', 30, 5000, 10, 330);
     const introSec = number('音乐片头秒数', 0, 15, 0.1, 0);
     const fadeSec = number('片尾渐隐秒数', 0, 15, 0.1, 2);
-    details.append(summary, fields);
+    const meter = document.createElement('output');
+    meter.className = 'master-meter';
+    meter.title = '编码前 24 kHz 母带实测；无有效信号时显示 —';
+    details.append(summary, fields, meter);
     container?.append(details);
     let decoded = null;
     let exporting = false;
@@ -74,11 +86,12 @@ window.VoiceTrackMaster = (() => {
       cancel.hidden = false;
       VoiceTrackCore.bus.emit('task:progress', { id, kind: 'master', label: '母带导出', page,
         count: '准备音频', done: 0, total: 8, stop: () => controller?.abort() });
+      meter.textContent = '';
       progress.textContent = '正在准备音频…';
       details.setAttribute('aria-busy', 'true');
       try {
         const selected = file.files[0];
-        const options = { preset: preset.value, roomGate: gate.checked,
+        const options = { preset: preset.value, tone: tone.value, deEsser: deEsser.checked, roomGate: !gate.disabled && gate.checked,
           musicDb: musicDb.valueAsNumber, duckDb: duckDb.valueAsNumber,
           attackMs: attackMs.valueAsNumber, releaseMs: releaseMs.valueAsNumber,
           introSec: selected ? introSec.valueAsNumber : 0, fadeSec: fadeSec.valueAsNumber };
@@ -101,7 +114,15 @@ window.VoiceTrackMaster = (() => {
         controller.signal.throwIfAborted();
         progress.textContent = '正在渲染母带…';
         const res = await VoiceTrackCore.api('/local/master', { method: 'POST', body: form, signal: controller.signal });
-        return inputs.outputId ? await res.json() : await res.blob();
+        const value = inputs.outputId ? await res.json() : await res.blob();
+        if (format !== 'srt') {
+          const number = raw => raw != null && Number.isFinite(Number(raw)) ? Number(raw).toFixed(1) : '—';
+          const lufs = inputs.outputId ? value.measuredLufs : res.headers.get('X-VoiceTrack-Measured-Lufs');
+          const peak = inputs.outputId ? value.truePeakDbtp : res.headers.get('X-VoiceTrack-True-Peak-Dbtp');
+          meter.textContent = '已导出 · ' + number(lufs) + ' LUFS · 峰值 ' + number(peak) + ' dBTP';
+          toast(meter.textContent);
+        }
+        return value;
       } catch (error) {
         if (error.name === 'AbortError') throw new Error('已取消音频导出。');
         throw error;
@@ -115,7 +136,7 @@ window.VoiceTrackMaster = (() => {
         details.removeAttribute('aria-busy');
       }
     }
-    return { enabled: () => Boolean(file.files.length) || preset.value !== 'raw', exportAudio };
+    return { enabled: () => Boolean(file.files.length) || deEsser.checked || tone.value !== 'raw' || preset.value !== 'raw', exportAudio };
   }
 
   return { bind };

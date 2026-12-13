@@ -129,4 +129,12 @@ async function streamFile(req, res, file, headers, ranges = false) {
   });
 }
 
-module.exports = { MIME, json, readBody, readJson, securityHeaders, authorize, respondError, streamFile, attachment };
+function meterHeaders({ measuredLufs, truePeakDbtp }) {
+  const format = n => Number.isFinite(n) ? n.toFixed(3) : 'null';
+  return {
+    'X-VoiceTrack-Measured-Lufs': format(measuredLufs),
+    'X-VoiceTrack-True-Peak-Dbtp': format(truePeakDbtp)
+  };
+}
+
+module.exports = { meterHeaders, MIME, json, readBody, readJson, securityHeaders, authorize, respondError, streamFile, attachment };

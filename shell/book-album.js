@@ -114,6 +114,7 @@ async function renderAlbum({ chapters, mode, preset, format, dir }) {
     files.push({ name, file, size: Buffer.byteLength(bytes) });
   };
   const stamps = [];
+  const chapterMetrics = [];
   const cues = [];
   const cached = [];
   const mergedPath = path.join(dir, 'book.wav');
@@ -128,7 +129,8 @@ async function renderAlbum({ chapters, mode, preset, format, dir }) {
       try { length = pcm24kWav(wav).byteLength / 2; }
       catch { throw failure(422, '某一章节不含有效的 24 kHz 单声道 PCM WAV。'); }
       const split = mode === 'split';
-      const audio = await masterExport({ voiceWav: wav, format: split ? format : 'wav', options: { preset } });
+      const audio = await masterExport({ voiceWav: wav, format: split ? format : 'wav', options: { preset },
+        onMetrics: metrics => chapterMetrics.push({ number: i + 1, title: chapter.title, startSample: samples, sampleCount: length, ...metrics }) });
       stamps.push(time(samples) + ' ' + chapter.title);
       if (split) {
         const number = String(i + 1).padStart(2, '0');
@@ -162,6 +164,10 @@ async function renderAlbum({ chapters, mode, preset, format, dir }) {
     }
     const marker = mode === 'merged' ? 'timestamps.txt' : 'chapters.txt';
     makeFile(marker, marker, stamps.join('\n') + '\n');
+    // Per-chapter measurements describe the PCM mastering signal, including
+    // each chapter's actual offset in the merged version, rather than MP3 padding.
+    makeFile('metadata.json', 'metadata.json', JSON.stringify({ sampleRate: RATE, preset, mode, format,
+      measurement: 'pre-encoding-pcm', chapters: chapterMetrics }, null, 2) + '\n');
     return files;
   } finally {
     if (mergedFd !== null) fs.closeSync(mergedFd);

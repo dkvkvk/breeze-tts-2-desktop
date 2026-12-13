@@ -730,3 +730,7 @@ input:is([type=checkbox],[type=radio]) { vertical-align:middle; margin-inline-en
 .book-choices li:has(:checked) { background:var(--accent-soft); }
 .book-choices label { display:flex; align-items:center; gap:8px; flex:1; min-width:0; cursor:pointer; }
 .book-choices span { flex:1; overflow-wrap:anywhere; }
+.master-fields label:has(.master-deesser) { grid-column:span 2; justify-content:flex-start; }
+.master-deesser { order:-1; }
+.master-meter:not(:empty) { display:block; padding:4px 0; font-variant-numeric:tabular-nums; }
+@media(max-width:760px) { .master-fields label:has(.master-deesser) { grid-column:1/-1; } }
