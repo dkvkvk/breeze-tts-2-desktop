@@ -393,11 +393,15 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       }
     }
 
+    VoiceTrackCore.bus.on('design:presets-changed', ({ name }) => request(endpoint, {}, name));
     list.onchange = updateButtons;
     apply.onclick = function () {
       var preset = presets.find(function (item) { return item.name === list.value; });
       if (!preset) return;
       $('d-inst').value = preset.instruction;
+      if (Number.isFinite(preset.cfgScale)) $('d-cfg').value = preset.cfgScale;
+      if (Number.isFinite(preset.temperature)) $('d-temp').value = preset.temperature;
+      if (Number.isInteger(preset.seed)) $('d-seed').value = preset.seed;
       toast('已套用「' + preset.name + '」');
     };
     remove.onclick = async function () {

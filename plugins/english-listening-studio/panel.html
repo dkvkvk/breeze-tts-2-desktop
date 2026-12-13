@@ -16,32 +16,53 @@
       </select>
     </div>
     <div class="field">
-      <label class="label" for="els-voice">主音色（仅锁定第一位说话人）</label>
-      <div class="els-inline">
-        <select id="els-voice"></select>
-        <button type="button" class="btn btn-sm btn-ghost" id="els-lock-anchor" title="按当前口音合成一条参考语并自动存入音色库锁定">一键生成考官音色</button>
-      </div>
-    </div>
-    <div class="field">
       <label class="label" for="els-pause">句间停顿（毫秒）</label>
       <input id="els-pause" type="number" min="200" max="3000" step="100" value="700">
     </div>
+    <div class="field">
+      <label class="label" for="els-shadow">跟读留白</label>
+      <select id="els-shadow">
+        <option value="off">关闭 · 使用普通句间停顿</option>
+        <option value="one">按本句时长 × 1.0</option>
+        <option value="long">按本句时长 × 1.5</option>
+        <option value="fixed">每句后留白 2000 ms</option>
+      </select>
+    </div>
   </div>
+
+  <section class="els-cast" aria-labelledby="els-cast-heading">
+    <strong id="els-cast-heading">分角色参考音色</strong>
+    <p class="els-status">从脚本识别说话人。可各自选已有音色，也可生成并锁定当前口音的独立参考。自动音色也会在本次任务中按角色复用较清晰的首句。</p>
+    <div id="els-speakers" class="els-speakers">
+      <div id="els-first-speaker" class="els-speaker">
+        <label class="label" for="els-voice">第一位说话人</label>
+        <div class="els-inline">
+          <select id="els-voice"></select>
+          <button type="button" class="btn btn-sm btn-ghost" id="els-lock-anchor" title="生成并锁定当前说话人音色">生成并锁定</button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div class="field">
     <div class="els-head">
       <label class="label" for="els-script">听力脚本（支持 <code>Speaker: 句子</code> 或 JSON 格式，<code>显示文本 || 朗读文本</code> 双轨）</label>
       <div class="els-tpls">
+        <button type="button" class="btn btn-sm" id="els-import">导入脚本</button>
+        <input id="els-file" type="file" hidden accept=".txt,.docx,.srt,.json">
         <button type="button" class="btn btn-sm btn-ghost" id="els-tpl-ielts">载入雅思示例</button>
         <button type="button" class="btn btn-sm btn-ghost" id="els-tpl-toefl">载入托福示例</button>
       </div>
     </div>
-    <textarea id="els-script" rows="8" placeholder="Examiner: Good morning, could I have your booking reference please?"></textarea>
+    <textarea id="els-script" rows="8" maxlength="100000" placeholder="Examiner: Good morning, could I have your booking reference please?"></textarea>
   </div>
 
   <div class="els-actions">
     <button type="button" class="btn btn-primary" id="els-go">生成听力材料</button>
     <button type="button" class="btn btn-ghost" id="els-stop" disabled>停止</button>
+    <label class="els-master-select">导出音质 <select id="els-master-preset" disabled>
+      <option value="raw">原始 WAV</option><option value="audiobook">有声书 −18 LUFS</option><option value="podcast">播客 −16 LUFS</option>
+    </select></label>
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-wav" disabled>下载 WAV</button>
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-srt" disabled>下载 SRT</button>
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-json" disabled>导出时间轴 JSON</button>
@@ -53,7 +74,17 @@
       <audio id="els-audio" aria-label="试听听力材料" controls></audio>
       <label class="els-toggle"><input type="checkbox" id="els-loop"> 单句循环</label>
       <label class="els-toggle"><input type="checkbox" id="els-mask"> 遮罩盲听</label>
+      <label class="els-toggle"><input type="checkbox" id="els-dictation" aria-controls="els-dictate-panel"> 挖空听写</label>
     </div>
     <div class="els-lines" id="els-lines" role="group" aria-label="逐句播放列表"></div>
+    <section id="els-dictate-panel" class="els-practice" aria-label="挖空听写练习" hidden>
+      <p class="els-status">点句试听，再填写空格。数字可直接写成阿拉伯数字。</p>
+      <div id="els-dictate-list" class="els-dictate-list"></div>
+      <div class="els-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="els-dictate-grade" disabled>评分</button>
+        <button type="button" class="btn btn-sm" id="els-dictate-retry" disabled>仅重听错句</button>
+        <span id="els-dictate-score" class="els-status" role="status"></span>
+      </div>
+    </section>
   </div>
 </div>

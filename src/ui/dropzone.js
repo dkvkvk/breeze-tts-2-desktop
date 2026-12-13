@@ -142,6 +142,17 @@
           bus.emit(target, { text: result.text, title, format: result.format });
         };
         actions.append(act('送入整篇配音', () => send('chapter:from-drop')));
+        const listening = document.querySelector('[data-panel="plugin:english-listening-studio"][data-ready="true"] #els-import');
+        if (listening) {
+          const action = act('导入英语听力工坊', () => {
+            switchTab('plugin:english-listening-studio');
+            bus.emit('listening:from-drop', { file: doc.file() });
+          });
+          const refresh = () => { action.hidden = !/\.(?:txt|docx|srt|json)$/iu.test(doc.file().name); };
+          doc.select.onchange = refresh;
+          refresh();
+          actions.append(action);
+        }
         if (director) actions.append(act('用 AI 导演自动分镜', () => send('director:from-drop')));
         else actions.append(act('安装 AI 导演…', () => document.getElementById('plugins-open').click()));
         nodes.push(el('label', { class: 'drop-card' }, '文档', doc.select), actions);

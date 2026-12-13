@@ -167,6 +167,20 @@ test('preset routes enforce content type, field limits, duplicate names and miss
   assert.equal((await call('/local/cast-sheets', { method: 'POST', headers, body: 'null' })).status, 400);
 });
 
+test('design presets preserve exact lab parameters while legacy presets still round trip', async t => {
+  const { call } = await bind(t);
+  const route = '/local/design-presets';
+  const save = data => call(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  const simple = { name: '旧预设', instruction: '平静' };
+  const lab = { name: '盲测 B', instruction: '清晰播报', seed: 0, temperature: 0.35, cfgScale: 1.8 };
+  for (const invalid of [{ seed: -1 }, { seed: 2.1 }, { cfgScale: 4 }, { temperature: '1' }]) {
+    assert.equal((await save({ ...lab, ...invalid })).status, 400);
+  }
+  assert.equal((await save(simple)).status, 201);
+  assert.equal((await save(lab)).status, 201);
+  assert.deepEqual(await (await call(route)).json(), [simple, lab]);
+});
+
 test('plugin mutations validate identifiers, booleans and absent plugins', async t => {
   const { call } = await bind(t);
   assert.equal((await call('/local/plugins/install', { method: 'POST', body: '{"id":42}' })).status, 400);

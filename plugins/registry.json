@@ -98,12 +98,12 @@
     {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
-      "version": "1.0.6",
+      "version": "2.0.0",
       "category": "英语学习",
       "author": "VoiceTrack Studio",
       "tabTitle": "英语听力",
-      "tabDesc": "雅思/托福级英语听力制作、防漂移考官音色锁定、点句循环精听与时间轴导出。",
-      "description": "支持双轨脚本/JSON 导入、英美音考官音色防漂移锁定、点句复读与遮罩听写，导出 WAV + SRT + 时间轴 JSON 供英语学习软件接入。",
+      "tabDesc": "各角色锁定英美音色，句后留白跟读、挖空听写评分与母带导出。",
+      "description": "导入 TXT/DOCX/SRT/JSON 或双轨脚本，为每位考官绑定独立音色。可导出留白跟读音频、SRT、时间轴，也能逐句听写评分和重听错句。",
       "entry": {
         "html": "panel.html",
         "js": "panel.js",
@@ -111,24 +111,29 @@
       },
       "files": [
         {
+          "path": "assets/listening.js",
+          "bytes": 6224,
+          "sha256": "ceaa42c3119488dc9075d03666910dd367fd98c26d1e89021b5ca45cfa436126"
+        },
+        {
           "path": "panel.css",
-          "bytes": 2393,
-          "sha256": "ee2df67093d794bd62fb25ccdf4931aaf304f758edd7e3dabd2ad67000757bf6"
+          "bytes": 3785,
+          "sha256": "01fe1da9ec78c61a0bdd2bb62c4842151fadb904f8f61842288c27487cad39f2"
         },
         {
           "path": "panel.html",
-          "bytes": 3032,
-          "sha256": "3cc719098a794b52f511a771443e162b6df65f101488f8e6206c299acca69f0e"
+          "bytes": 5026,
+          "sha256": "83656bfc8cf7bad350749057a9bdd329c2a962a91142ead2319e335136c3166f"
         },
         {
           "path": "panel.js",
-          "bytes": 15573,
-          "sha256": "b16748db6f6f44070daad0f1e6f8221d31ec60a4feea470d7a15653b54746ca2"
+          "bytes": 25903,
+          "sha256": "382f901ea3068a5064db4bab46144a26730002a9e0d6eaf0486fafff4506ba90"
         },
         {
           "path": "plugin.json",
-          "bytes": 585,
-          "sha256": "b919f0b51fb55529d1fa3b63e8ff75f41a1ecf6187c26eee3b265180366d21af"
+          "bytes": 569,
+          "sha256": "75245495c44fbcae0717877e5a9f06601711c59bc7de2348f453fe801f9882a5"
         }
       ]
     },
@@ -178,12 +183,12 @@
     {
       "id": "voice-director-pro",
       "name": "声音实验室",
-      "version": "1.0.6",
+      "version": "2.0.0",
       "category": "核心增强",
       "author": "VoiceTrack Studio",
       "tabTitle": "声音实验室",
-      "tabDesc": "多参数 A/B 批量试音、随机种子抽卡与中英文表演指令模板库，把模型表现力拉满。",
-      "description": "输入一句台词，一次批量生成多组引导强度 / 种子 / 情绪变体并列盲测，满意结果一键存入音色库。",
+      "tabDesc": "2×2 参数矩阵盲听、自选种子、波形与响度测量，一键带着参数回快速配音。",
+      "description": "用同一句台词比较引导、温度、种子和表演语气。试听后揭晓参数，可存为音色或文字捏声预设。",
       "entry": {
         "html": "panel.html",
         "js": "panel.js",
@@ -191,24 +196,29 @@
       },
       "files": [
         {
+          "path": "assets/experiments.js",
+          "bytes": 3978,
+          "sha256": "dcb29853d563fb2edb69bd338fb9377937258c4b8aa0faf04294dffb69048349"
+        },
+        {
           "path": "panel.css",
-          "bytes": 1332,
-          "sha256": "6912eaff07c14161fe02fb28621d40b44d83d97c839ee90301546da0bd6e2083"
+          "bytes": 1878,
+          "sha256": "810db05628df8b0b74df6a09c44e35cf6f954288b5510d87e8a39719059715ce"
         },
         {
           "path": "panel.html",
-          "bytes": 2894,
-          "sha256": "ca7abd252cae524efeb47d8a359642ab4bf4763c1be37d7a80da2408ce681d5d"
+          "bytes": 4232,
+          "sha256": "7de90a5841d0c4d8bb81f29f9b8a2126791c118c33d459ce1841859d32e87176"
         },
         {
           "path": "panel.js",
-          "bytes": 8685,
-          "sha256": "efd472b2008d6c7ec86b2c9f7a368efcb190cbbb4139e597f66d10318024687d"
+          "bytes": 11880,
+          "sha256": "a56a0761556408837eaa809ee50036a9b216edd9d25999b0719f0a0c61df2176"
         },
         {
           "path": "plugin.json",
-          "bytes": 549,
-          "sha256": "b53e1aa16579696669e6253786116b1b8126aec10cdbe1d9f885ee8f1b5399e9"
+          "bytes": 537,
+          "sha256": "df1115eeb07d3f9be847f6e82028ddaf77570562cdd1fc2b69c47ddced3b7b3a"
         }
       ]
     }

@@ -5,11 +5,18 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { json, readBody } = require('./http-utils');
 
+// Legacy presets carry only name + instruction. Lab presets can also reproduce a take.
+function validDesignOptions(body) {
+  return (body.cfgScale === undefined || (Number.isFinite(body.cfgScale) && body.cfgScale >= 1 && body.cfgScale <= 3.5)) &&
+    (body.temperature === undefined || (Number.isFinite(body.temperature) && body.temperature >= 0 && body.temperature <= 2)) &&
+    (body.seed === undefined || (Number.isInteger(body.seed) && body.seed >= 0 && body.seed <= 2147483647));
+}
+
 function readDesignPresets(file) {
   try {
     const presets = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!Array.isArray(presets) || !presets.every(preset =>
-      preset && typeof preset.name === 'string' && typeof preset.instruction === 'string')) {
+      preset && typeof preset.name === 'string' && typeof preset.instruction === 'string' && validDesignOptions(preset))) {
       throw new Error('预设文件格式无效');
     }
     return presets;
@@ -61,11 +68,13 @@ module.exports = function createRoutes({ backend }) {
         if (!instruction || instruction.length > 8192) {
           return json(res, { error: '请输入 1–8192 字的音色描述' }, 400);
         }
+        if (!validDesignOptions(body)) return json(res, { error: '试音参数超出范围。' }, 400);
         const presets = readDesignPresets(file);
         if (presets.some(preset => preset.name === name)) {
           return json(res, { error: '已有同名预设，请换一个名称' }, 409);
         }
-        presets.push({ name, instruction });
+        const { cfgScale, temperature, seed } = body;
+        presets.push({ name, instruction, cfgScale, temperature, seed });
         writeDesignPresets(file, presets);
         return json(res, presets, 201);
       }
@@ -127,3 +136,5 @@ module.exports = function createRoutes({ backend }) {
     return json(res, { error: '接口或请求方法不受支持。' }, 404);
   };
 };
+
+module.exports.validDesignOptions = validDesignOptions;

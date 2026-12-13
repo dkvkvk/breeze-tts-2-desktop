@@ -15,15 +15,28 @@
       <label class="label" for="vdp-batch-mode">对比维度</label>
       <select id="vdp-batch-mode">
         <option value="cfg">引导强度 A/B/C（1.0 / 1.8 / 2.4）</option>
-        <option value="seeds">同参数抽 3 个随机种子</option>
+        <option value="matrix">2×2 参数矩阵盲听（引导 × 温度）</option>
+        <option value="seeds">同参数自选或随机种子</option>
         <option value="moods">4 种表演情绪对比（沉稳 / 温暖 / 紧张 / 俏皮）</option>
       </select>
     </div>
   </div>
 
+  <div class="vdp-matrix vdp-grid" id="vdp-matrix-fields" hidden>
+    <label class="field"><span class="label">CFG · 低</span><input id="vdp-cfg-low" type="number" min="1" max="3.5" step="0.05" value="1.20"></label>
+    <label class="field"><span class="label">CFG · 高</span><input id="vdp-cfg-high" type="number" min="1" max="3.5" step="0.05" value="2.10"></label>
+    <label class="field"><span class="label">温度 · 低</span><input id="vdp-temp-low" type="number" min="0.05" max="2" step="0.05" value="0.30"></label>
+    <label class="field"><span class="label">温度 · 高</span><input id="vdp-temp-high" type="number" min="0.05" max="2" step="0.05" value="0.70"></label>
+    <label class="field"><span class="label">固定种子</span><input id="vdp-matrix-seed" type="number" min="0" max="2147483647" step="1" value="42"></label>
+  </div>
+  <label class="field" id="vdp-seed-field" hidden>
+    <span class="label">指定 2–4 个种子（留空随机）</span>
+    <input id="vdp-seed-values" type="text" maxlength="80" placeholder="例如 42，73，105">
+  </label>
+
   <div class="field" data-vdp-box="design">
     <label class="label" for="vdp-inst">基础音色 / 表演描述</label>
-    <input id="vdp-inst" type="text" placeholder="例：温暖清澈的青年女声，语速适中，播客访谈感" value="温暖清澈的青年女声，语速适中，播客访谈感">
+    <input id="vdp-inst" type="text" maxlength="8192" placeholder="例：温暖清澈的青年女声，语速适中，播客访谈感" value="温暖清澈的青年女声，语速适中，播客访谈感">
   </div>
 
   <div class="field">
@@ -39,12 +52,13 @@
 
   <div class="field">
     <label class="label" for="vdp-text">试音台词（支持 [叹气] / [笑] / (sigh) / (laugh)）</label>
-    <textarea id="vdp-text" rows="3" placeholder="输入 1~2 句用于对比的台词…">夜深了，[叹气] 这盏灯亮了一整晚，终于等到你回来。</textarea>
+    <textarea id="vdp-text" rows="3" maxlength="1000" placeholder="输入 1~2 句用于对比的台词…">夜深了，[叹气] 这盏灯亮了一整晚，终于等到你回来。</textarea>
   </div>
 
   <div class="vdp-actions">
     <button type="button" class="btn btn-primary" id="vdp-run">批量生成对比</button>
     <button type="button" class="btn btn-ghost" id="vdp-stop" disabled>停止</button>
+    <button type="button" class="btn btn-sm" id="vdp-reveal" aria-expanded="false" aria-pressed="false" hidden>揭晓参数</button>
     <span class="vdp-status" id="vdp-status" role="status"></span>
   </div>
 

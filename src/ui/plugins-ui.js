@@ -75,6 +75,39 @@
       loadVoices: loadVoices,
       keepReference: voicesUI.keepReference,
       buildSpeechForm: QuickSpeech.buildSpeechForm,
+      measureAudio: (blob, signal) => VoiceTrackCore.api.json('/local/master/measure', {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob, signal
+      }),
+      saveDesignPreset: async ({ name, instruction, cfgScale, temperature, seed }) => {
+        const result = await VoiceTrackCore.api.json('/local/design-presets', {
+          method: 'POST', json: { name, instruction, cfgScale, temperature, seed }
+        });
+        VoiceTrackCore.bus.emit('design:presets-changed', { name });
+        return result;
+      },
+      openQuickDesign: async ({ text, instruction = '', voiceId = '', cfgScale = 1, temperature = 0, seed = 42 }) => {
+        const prefix = voiceId ? 'r-' : 'd-';
+        const script = $(prefix + 'text');
+        const description = $(prefix + 'inst');
+        if (voiceId && !Array.from($('r-voice').options).some(option => option.value === voiceId)) {
+          throw new Error('原音色不可用，请先检查音色库。');
+        }
+        if (((script.value.trim() && script.value !== text) ||
+            (description.value.trim() && description.value !== instruction)) &&
+            !await VoiceTrackCore.confirmDialog({ title: '替换快速配音草稿？',
+              message: '将载入这张试音卡的台词、描述和生成参数。', confirmText: '载入试音' })) return false;
+        script.value = text;
+        description.value = instruction;
+        if (voiceId) $('r-voice').value = voiceId;
+        $(prefix + 'cfg').value = cfgScale;
+        $(prefix + 'temp').value = temperature;
+        $(prefix + 'seed').value = seed;
+        script.dispatchEvent(new Event('input', { bubbles: true }));
+        description.dispatchEvent(new Event('input', { bubbles: true }));
+        switchTab(voiceId ? 'direct' : 'design');
+        script.focus();
+        return true;
+      },
       downloadBlob: downloadBlob,
       saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
       longform: BreezeLongform,
@@ -162,7 +195,15 @@
     if (plugin.entry?.html) {
       const res = await fetch(base + plugin.entry.html);
       if (!res.ok) throw new Error('无法读取插件页面（HTTP ' + res.status + '）');
-      panel.innerHTML = await res.text();
+      // Registered plugins supply static markup, never a script or navigation target here.
+      const dom = new DOMParser().parseFromString(await res.text(), 'text/html');
+      for (const node of dom.body.querySelectorAll('script,style,link,iframe,object,embed,base,meta,template,svg,math')) node.remove();
+      for (const node of dom.body.querySelectorAll('*')) {
+        for (const attr of [...node.attributes]) {
+          if (/^(on|src|href|action|formaction|xlink:|is$)/i.test(attr.name)) node.removeAttribute(attr.name);
+        }
+      }
+      panel.replaceChildren(...dom.body.childNodes);
     }
     const guide = VoiceTrackGuides.get(plugin.id);
     const { el } = VoiceTrackCore;

@@ -25,3 +25,19 @@
 @media (prefers-reduced-motion: reduce) {
   .vdp-card { transition: none; }
 }
+
+.vdp-matrix { grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); gap: 8px; }
+.vdp-matrix .field { margin: 0; }
+.vdp-matrix input { width: 100%; min-width: 0; }
+.vdp-results.is-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vdp-wave {
+  color: var(--wave-active, var(--accent));
+  border: 1px solid var(--line);
+  border-radius: var(--r-md, 9px);
+  background: var(--soft, var(--surface));
+  width: 100%;
+  height: 48px;
+}
+@media (max-width: 760px) {
+  .vdp-results.is-matrix { grid-template-columns: 1fr; }
+}
