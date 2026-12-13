@@ -2,10 +2,20 @@
 
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { alignSrt } = require('../audio-export');
+const { alignSrt, pcm24kWav } = require('../audio-export');
 const { json, readBody } = require('./http-utils');
 
-module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
+const range = { musicDb: [-42, 0], duckDb: [-36, 0], attackMs: [5, 1000], releaseMs: [30, 5000], introSec: [0, 15], fadeSec: [0, 15] };
+function validateOutputOptions(options) {
+  return Object.entries(options).every(([key, value]) => {
+    if (key === 'preset') return true; // Already checked for legacy exports.
+    if (key === 'roomGate') return typeof value === 'boolean';
+    return Object.hasOwn(range, key) && (value === null ||
+      (Number.isFinite(value) && value >= range[key][0] && value <= range[key][1]));
+  });
+}
+
+module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs = () => null }) {
   let mastering = false;
   return async (req, res) => {
     if (req.method === 'POST') {
@@ -33,20 +43,42 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
         if (!options || !['raw', 'audiobook', 'podcast'].includes(options.preset)) {
           return json(res, { error: '母带预设无效。' }, 400);
         }
-        if (format === 'srt') {
+        const outputId = form.get('outputId');
+        if (format === 'srt' && outputId === null) {
           const intro = Number.isFinite(options.introSec) ? Math.min(15, Math.max(0, options.introSec)) : 0;
           res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(alignSrt(srt, Math.round(intro * 24000)));
         }
+        let existing;
+        let outputStore;
+        if (outputId !== null) {
+          const allowed = new Set(['outputId', 'format', 'options', 'music']);
+          const fields = [...form.keys()];
+          if (typeof outputId !== 'string' || !/^[a-z0-9-]{8,48}$/.test(outputId) || format !== 'wav' ||
+              fields.length !== new Set(fields).size || fields.some(key => !allowed.has(key)) || !validateOutputOptions(options)) {
+            return json(res, { error: '成品母带参数无效。' }, 400);
+          }
+          const bgm = form.get('music');
+          if (bgm !== null && (!(bgm instanceof File) || bgm.size > 29 * 1024 * 1024)) {
+            return json(res, { error: '音乐文件无效或超过大小限制。' }, 400);
+          }
+          outputStore = getOutputs();
+          if (!outputStore) return json(res, { error: '成品库未就绪。' }, 503);
+          existing = await outputStore.editingSource(outputId);
+        }
         const voice = form.get('voice');
         const music = form.get('music');
         const tracks = form.get('stems');
-        if (!(voice instanceof File) || voice.size > 120 * 1024 * 1024 ||
+        if ((!existing && (!(voice instanceof File) || voice.size > 120 * 1024 * 1024)) ||
             (music !== null && (!(music instanceof File) || music.size > 29 * 1024 * 1024)) ||
             (tracks !== null && (!(tracks instanceof File) || format !== 'zip'))) {
           return json(res, { error: '音频文件无效或超过大小限制。' }, 400);
         }
-        const [voiceWav, musicWav, stems] = await Promise.all([voice.arrayBuffer(), music?.arrayBuffer(), tracks?.arrayBuffer()]);
+        const originalSamples = existing ? pcm24kWav(existing.audioBuffer).length / 2 : 0;
+        const [voiceWav, musicWav, stems] = await Promise.all([
+          existing ? Uint8Array.from(existing.audioBuffer).buffer : voice.arrayBuffer(),
+          music?.arrayBuffer(), tracks?.arrayBuffer()
+        ]);
         if (res.destroyed) return;
         const transferList = [voiceWav, musicWav, stems].filter(Boolean);
         worker = new WorkerType(require.resolve('../audio-export'), {
@@ -60,6 +92,15 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
         });
         if (res.destroyed) return;
         if (result.error) return json(res, { error: result.error }, 400);
+        if (existing) {
+          const audioBuffer = Buffer.from(result.bytes);
+          const samples = pcm24kWav(audioBuffer).length / 2;
+          const leading = Math.max(0, samples - originalSamples);
+          const item = outputStore.saveDerived(existing.item, '母带', {
+            audioBuffer, srtText: alignSrt(existing.srtText, leading), durationSec: samples / 24000
+          });
+          return json(res, { ok: true, item }, 201);
+        }
         const contentType = { wav: 'audio/wav', mp3: 'audio/mpeg', zip: 'application/zip' }[format];
         res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store' });
         return res.end(result.bytes);

@@ -82,12 +82,13 @@ function createOutputsStore({ dataRoot }) {
     return { items, totalBytes, dir };
   }
 
-  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '' }) {
+  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '', tags = [], noEviction = false }) {
     if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0) {
       throw new Error('音频数据不能为空');
     }
     const ext = format === 'mp3' ? '.mp3' : '.wav';
     const items = readIndex();
+    if (noEviction && items.length >= MAX_ITEMS) throw problem('成品库已满，请先腾出一条归档位置。', 409);
     const id = randomUUID().toLowerCase();
     const audioFile = id + ext;
     const audioPath = path.join(dir, audioFile);
@@ -110,7 +111,7 @@ function createOutputsStore({ dataRoot }) {
       audioFile,
       srtFile,
       favorite: false,
-      tags: [],
+      tags: Array.isArray(tags) ? tags.filter(tag => typeof tag === 'string').slice(0, 12).map(tag => tag.slice(0, 24)) : [],
       createdAt: Date.now()
     };
 
@@ -133,7 +134,7 @@ function createOutputsStore({ dataRoot }) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
     const items = readIndex();
     const item = items.find(x => x.id === id);
-    if (!item) throw new Error('找不到该成品记录');
+    if (!item) throw problem('找不到该成品记录', 404);
     const srtFile = id + '.srt';
     atomicWrite(path.join(dir, srtFile), String(srtText || ''));
     item.srtFile = srtFile;
@@ -213,6 +214,44 @@ function createOutputsStore({ dataRoot }) {
     };
   }
 
+  async function boundedRead(file, maxBytes) {
+    const fd = await fs.promises.open(file, 'r');
+    try {
+      const { size } = await fd.stat();
+      if (size > maxBytes) throw problem('成品文件超过可精修大小。', 413);
+      const buffer = Buffer.alloc(size);
+      let offset = 0;
+      while (offset < size) {
+        const { bytesRead } = await fd.read(buffer, offset, size - offset, offset);
+        if (!bytesRead) throw problem('成品文件读取不完整。');
+        offset += bytesRead;
+      }
+      return buffer;
+    } finally {
+      await fd.close();
+    }
+  }
+
+  async function editingSource(id) {
+    const found = resolveAudio(id);
+    if (!found) throw problem('找不到该成品。', 404);
+    if (found.item.format === 'mp3') throw problem('请选择 PCM WAV 成品进行精修。', 415);
+    const captions = resolveSrt(id);
+    const [audioBuffer, subtitle] = await Promise.all([
+      boundedRead(found.filePath, MAX_BATCH_BYTES),
+      captions ? boundedRead(captions.filePath, 5 * 1024 * 1024) : null
+    ]);
+    return { item: found.item, audioBuffer, srtText: subtitle?.toString('utf8') || '' };
+  }
+
+  function saveDerived(item, label, result) {
+    if (result.audioBuffer.length > MAX_BATCH_BYTES || Buffer.byteLength(result.srtText || '') > 5 * 1024 * 1024) {
+      throw problem('精修成品超过归档大小限制。', 413);
+    }
+    return save({ ...item, ...result, format: 'wav', title: item.title.slice(0, 80 - label.length - 3) + ' · ' + label,
+      tags: item.tags, noEviction: true });
+  }
+
   async function peaks(id) {
     const file = asset(id + '.wav');
     if (!file || !ID_RE.test(id)) return null;
@@ -262,7 +301,7 @@ function createOutputsStore({ dataRoot }) {
     return files;
   }
 
-  return { dir, list, save, attachSrt, rename: (id, title) => update(id, { title }), update, remove, resolveAudio, resolveSrt, peaks, batchFiles };
+  return { dir, list, save, attachSrt, rename: (id, title) => update(id, { title }), update, remove, resolveAudio, resolveSrt, editingSource, saveDerived, peaks, batchFiles };
 }
 
 async function waveform(file, buckets = 720) {

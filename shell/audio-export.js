@@ -257,10 +257,99 @@ function encodeSamples(samples) {
   return pcm;
 }
 
+function readPcm16(wav) {
+  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE' ||
+      wav.readUInt32LE(4) + 8 !== wav.length) throw new Error('请选择有效的 PCM WAV 音频。');
+  let fmt;
+  let data;
+  for (let pos = 12; pos + 8 <= wav.length;) {
+    const name = wav.toString('ascii', pos, pos + 4);
+    const bytes = wav.readUInt32LE(pos + 4);
+    const start = pos + 8;
+    const next = start + bytes + (bytes % 2);
+    if (next > wav.length) throw new Error('WAV 数据不完整。');
+    if (name === 'fmt ') {
+      if (fmt || bytes < 16) throw new Error('WAV 格式无效。');
+      const codec = wav.readUInt16LE(start);
+      const channels = wav.readUInt16LE(start + 2);
+      const rate = wav.readUInt32LE(start + 4);
+      const bytesPerSecond = wav.readUInt32LE(start + 8);
+      const frameBytes = wav.readUInt16LE(start + 12);
+      const bits = wav.readUInt16LE(start + 14);
+      if (codec !== 1 || channels < 1 || channels > 8 || rate < 8000 || rate > 192000 ||
+          bits !== 16 || frameBytes !== channels * 2 || bytesPerSecond !== rate * frameBytes) {
+        throw new Error('区间裁剪支持 16 位 PCM WAV，不重新编码。');
+      }
+      fmt = { rate, channels, frameBytes };
+    }
+    if (name === 'data') {
+      if (data) throw new Error('WAV 包含重复音频块。');
+      data = wav.subarray(start, start + bytes);
+    }
+    pos = next;
+  }
+  if (!fmt || !data?.length || data.length % fmt.frameBytes) throw new Error('WAV 不含完整的音频样本。');
+  return { ...fmt, data };
+}
+
+const srtPair = /^(\d{1,6}:[0-5]\d:[0-5]\d[,.]\d{3})[ \t]+-->[ \t]+(\d{1,6}:[0-5]\d:[0-5]\d[,.]\d{3})([ \t]+.*)?$/;
+const parseClock = time => time.split(/[:,.]/).map(Number).reduce((total, part, i) => total * (i === 3 ? 1000 : 60) + part, 0);
+function srtClock(value) {
+  return [Math.floor(value / 3600000), Math.floor(value / 60000) % 60, Math.floor(value / 1000) % 60]
+    .map(part => String(part).padStart(2, '0')).join(':') + ',' + String(value % 1000).padStart(3, '0');
+}
+
+function parseSrtCues(text) {
+  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  if (!clean || clean.includes('\u0000')) throw new Error('字幕须为有效的 SRT 文本。');
+  return clean.split(/\n[ \t]*\n+/).map(block => {
+    const lines = block.split('\n');
+    if (/^\d+$/.test(lines[0].trim())) lines.shift();
+    const match = srtPair.exec(lines.shift()?.trimStart() || '');
+    const start = match && parseClock(match[1]);
+    const end = match && parseClock(match[2]);
+    if (!match || end <= start || !lines.some(line => line.trim())) throw new Error('字幕时间戳或文字无效。');
+    return { start, end, settings: match[3] || '', text: lines.join('\n') };
+  });
+}
+
+function trimWav(wav, start, end, srt = '') {
+  const { data, rate, channels, frameBytes } = readPcm16(wav);
+  const full = data.length / frameBytes;
+  const first = Math.round(start * rate);
+  const last = Math.round(end * rate);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > full / rate || first >= last) {
+    throw new Error('裁剪起止必须在音频内，且终点在起点之后。');
+  }
+  const frames = last - first;
+  const fade = Math.min(Math.ceil(rate * 0.015), Math.floor(frames / 2));
+  const cut = Buffer.from(data.subarray(first * frameBytes, last * frameBytes));
+  if (frames === 1) cut.fill(0);
+  for (let frame = 0; frame < fade; frame++) {
+    for (let ch = 0; ch < channels; ch++) {
+      for (const pos of [frame, frames - frame - 1]) {
+        const offset = pos * frameBytes + ch * 2;
+        cut.writeInt16LE(Math.round(cut.readInt16LE(offset) * frame / fade), offset);
+      }
+    }
+  }
+  const audioBuffer = wavFromPcm(cut);
+  audioBuffer.writeUInt16LE(channels, 22);
+  audioBuffer.writeUInt32LE(rate, 24);
+  audioBuffer.writeUInt32LE(rate * frameBytes, 28);
+  audioBuffer.writeUInt16LE(frameBytes, 32);
+  const srtText = srt.trim() ? parseSrtCues(srt).flatMap(cue => {
+    const left = Math.round(Math.max(0, cue.start - first * 1000 / rate));
+    const right = Math.round(Math.min(frames * 1000 / rate, cue.end - first * 1000 / rate));
+    return right > left ? [srtClock(left) + ' --> ' + srtClock(right) + cue.settings + '\n' + cue.text] : [];
+  }).map((cue, i) => (i + 1) + '\n' + cue + '\n').join('\n') : '';
+  return { audioBuffer, durationSec: frames / rate, srtText };
+}
+
 function alignSrt(text, leading) {
   if (!leading) return text;
   const offset = Math.round(leading * 1000 / SAMPLE_RATE);
-  return text.replace(/^(\d+:\d{2}:\d{2}[,.]\d{3})\s+-->\s+(\d+:\d{2}:\d{2}[,.]\d{3})(?=[\t \r]*$)/gm, (_, start, end) => {
+  return text.replace(/^(\d+:\d{2}:\d{2}[,.]\d{3})\s+-->\s+(\d+:\d{2}:\d{2}[,.]\d{3})(?=[ \t]|\r?$)/gm, (_, start, end) => {
     function shift(time) {
       const [h, m, s, ms] = time.split(/[:,.]/).map(Number);
       const value = ((h * 60 + m) * 60 + s) * 1000 + ms + offset;
@@ -472,7 +561,7 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   return Buffer.from(await blob.arrayBuffer());
 }
 
-module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, alignSrt, pcm24kWav, wavFromPcm };
+module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues };
 
 const { isMainThread, parentPort, workerData } = require('node:worker_threads');
 if (!isMainThread && workerData?.audioExport) {

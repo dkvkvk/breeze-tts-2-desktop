@@ -77,7 +77,8 @@ window.VoiceTrackMaster = (() => {
         form.set('format', format);
         form.set('options', JSON.stringify(options));
         if (format === 'srt' || format === 'zip') form.set('srt', await inputs.srt());
-        if (format !== 'srt') form.set('voice', await inputs.wav(), 'voice.wav');
+        if (inputs.outputId) form.set('outputId', inputs.outputId);
+        else if (format !== 'srt') form.set('voice', await inputs.wav(), 'voice.wav');
         if (selected && format !== 'srt') {
           if (selected.size > 32 * 1024 * 1024) throw new Error('请选择 32 MB 以内的背景音乐。');
           if (decoded?.file !== selected) {
@@ -91,7 +92,7 @@ window.VoiceTrackMaster = (() => {
         controller.signal.throwIfAborted();
         progress.textContent = '正在渲染母带…';
         const res = await VoiceTrackCore.api('/local/master', { method: 'POST', body: form, signal: controller.signal });
-        return await res.blob();
+        return inputs.outputId ? await res.json() : await res.blob();
       } catch (error) {
         if (error.name === 'AbortError') throw new Error('已取消音频导出。');
         throw error;

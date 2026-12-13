@@ -68,7 +68,7 @@ function start(opts) {
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
     })],
     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
-    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir })],
+    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
     [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]

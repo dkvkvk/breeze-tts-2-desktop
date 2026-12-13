@@ -641,3 +641,12 @@ dialog.panel { padding:20px; overflow:auto; }
   #libList .lib-row { grid-template-columns:minmax(0,1fr) auto; }
   #libList .lib-actions { grid-column:1/-1; justify-content:flex-start; }
 }
+/* Output studio */
+.out-edit-tools, #out-trim { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.out-edit-tools span, #out-trim label { color:var(--muted); font-size:12px; }
+#out-in, #out-out { max-width:8em; font-variant-numeric:tabular-nums; }
+#out-wave.is-trimming { cursor:crosshair; border-color:var(--accent); }
+#out-subtitles textarea { width:100%; min-height:4em; }
+#out-subtitles button:hover { background:var(--surface); }
+#out-master .master-settings { border-top:1px solid var(--line); margin-bottom:0; }
+#out-master summary { font-weight:600; font-size:13px; }

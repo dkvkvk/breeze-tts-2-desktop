@@ -2,10 +2,12 @@
 
 const { pipeline } = require('node:stream/promises');
 const { storedZip } = require('../zip-stream');
-const { json, readBody, streamFile, attachment } = require('./http-utils');
+const { json, readBody, readJson, streamFile, attachment } = require('./http-utils');
+const { trimWav, parseSrtCues } = require('../audio-export');
 
 module.exports = function createRoutes({ getOutputs, hooks }) {
   let bundlingOutputs = false;
+  let trimming = false;
   return async (req, res, url) => {
     const p = url.pathname;
     if (p === '/local/outputs-dir' && req.method === 'POST') {
@@ -55,7 +57,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
     if (p.startsWith('/local/outputs/')) {
       const os = getOutputs();
       if (!os) return json(res, { error: '成品库未就绪' }, 503);
-      const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt|waveform|reveal))?$/.exec(p);
+      const m = /^\/local\/outputs\/([a-z0-9-]{8,48})(?:\/(audio|srt|waveform|reveal|trim))?$/.exec(p);
       if (!m) return json(res, { error: '无效的成品路径' }, 404);
       const [, outId, sub] = m;
       if (sub === 'reveal' && req.method === 'POST') {
@@ -77,9 +79,29 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
         if (sub === 'srt' || url.searchParams.get('download') === '1') headers['Content-Disposition'] = attachment(found.downloadName);
         return streamFile(req, res, found.filePath, headers, sub === 'audio');
       }
-      if (sub === 'srt' && req.method === 'POST') {
+      if (sub === 'trim' && req.method === 'POST') {
+        if (trimming) return json(res, { error: '正在裁剪另一份音频，请稍候。' }, 409);
+        trimming = true;
+        try {
+          const body = await readJson(req, 1024);
+          if (typeof body.start !== 'number' || typeof body.end !== 'number' || Object.keys(body).length !== 2 ||
+              !Number.isFinite(body.start) || !Number.isFinite(body.end) || body.start < 0 || body.end <= body.start) {
+            return json(res, { error: '裁剪起止时间无效。' }, 400);
+          }
+          const source = await os.editingSource(outId);
+          if (res.destroyed) return;
+          const edited = trimWav(source.audioBuffer, body.start, body.end, source.srtText);
+          return json(res, { ok: true, item: os.saveDerived(source.item, '裁剪', edited) }, 201);
+        } catch (error) {
+          if (res.destroyed) return;
+          return json(res, { error: error.message }, error.status || 400);
+        }
+        finally { trimming = false; }
+      }
+      if (sub === 'srt' && ['POST', 'PUT'].includes(req.method)) {
         try {
           const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
+          if (req.method === 'PUT') parseSrtCues(srtText);
           return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
         } catch (e) {
           return json(res, { ok: false, error: e.message }, e.status || 400);

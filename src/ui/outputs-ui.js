@@ -25,7 +25,7 @@
         title: title || '',
         source: source || '核心合成',
         voice: voice || '',
-        text: text || '',
+        text: String(text || '').slice(0, 320),
         durationSec: Number(durationSec) || 0,
         format: format === 'mp3' ? 'mp3' : 'wav'
       };
@@ -78,7 +78,8 @@
   function playItem(item) {
     playingId = item.id;
     $('out-playing-title').textContent = item.title + '（' + item.source + '）';
-    player.open(outputRoute(item.id), Boolean(item.srtFile));
+    $('out-master').hidden = item.format !== 'wav';
+    player.open(outputRoute(item.id), Boolean(item.srtFile), item.format);
   }
 
   async function request(route, method = 'GET', payload) {
@@ -358,6 +359,22 @@
 
   function bind() {
     const audio = $('out-player');
+    const host = $('out-master');
+    const remaster = VoiceTrackMaster.bind(host);
+    host.querySelector('summary').textContent = '母带 / 配乐精修';
+    const save = VoiceTrackCore.el('button', { type: 'button', class: 'btn btn-primary btn-sm' }, '母带另存为新成品');
+    host.querySelector('details').append(save);
+    save.onclick = async () => {
+      if (!remaster.enabled()) return toast('请选择母带预设或背景音乐。');
+      save.disabled = true;
+      try {
+        const { item } = await remaster.exportAudio('wav', { outputId: playingId });
+        VoiceTrackCore.bus.emit('outputs:saved', item);
+        await load();
+        toast('已另存「' + item.title + '」，原成品未修改。');
+      } catch (error) { toast(error.message); }
+      finally { save.disabled = false; }
+    };
     VoiceTrackCore.bus.on('page:changed', page => { if (page !== 'outputs') audio.pause(); });
     player = VoiceTrackOutputPlayer.bind({
       box: $('out-player-box'), audio, canvas: $('out-wave'), subtitles: $('out-subtitles'),
