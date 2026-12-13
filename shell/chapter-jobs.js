@@ -4,12 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { readFile, stat: statFile } = require('node:fs/promises');
+const { readFile, lstat: statFile } = require('node:fs/promises');
 const { encodeMp3FromTimeline, buildStemsZip } = require('./audio-export');
 
 const idPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const statuses = new Set(['draft', 'queued', 'running', 'complete', 'canceled', 'failed', 'interrupted']);
 const artifactNames = ['chapter.wav', 'chapter.srt'];
+const preferredNames = { wav: 'chapter.wav', mp3: 'chapter.mp3', stems: 'chapter-stems.zip' };
 const exportableNames = ['chapter.wav', 'chapter.srt', 'chapter.mp3'];
 const busy = job => job.state === 'queued' || job.state === 'running';
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -167,7 +168,8 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
       source: job.origin || 'agent', createdAt: job.createdAt, updatedAt: job.updatedAt || job.createdAt,
       currentSegment: job.currentSegment ?? null, error: job.error ?? null,
       archiveWarning: job.archiveWarning || '',
-      artifacts: job.state === 'complete' ? artifactNames : []
+      masterPreset: job.masterPreset || 'raw', format: job.format || 'wav',
+      artifacts: job.state === 'complete' ? [preferredNames[job.format] || artifactNames[0], 'chapter.srt'] : []
     };
     if (!detail) return summary;
     if (job.state === 'draft') return { ...summary, completed: 0, total: 0, hasPrefix: false, readySegments: [] };
@@ -280,7 +282,10 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     if (requestId && !/^[\w-]{1,128}$/.test(requestId)) {
       throw new JobError(400, 'invalid_request_id', '请求标识格式无效。');
     }
-    const fingerprint = hash(JSON.stringify([spec, includeSpeakers]));
+    const { format = 'wav', masterPreset = 'raw' } = input;
+    const fingerprintData = [spec, includeSpeakers];
+    if (format !== 'wav' || masterPreset !== 'raw') fingerprintData.push(format, masterPreset);
+    const fingerprint = hash(JSON.stringify(fingerprintData));
     if (requestId) {
       const existing = [...jobs.values()].find(job => (job.origin || 'agent') === origin && job.requestId === requestId);
       if (existing) {
@@ -293,7 +298,7 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     const createdAt = new Date().toISOString();
     const record = {
       version: 1, id, chapter: spec, editor, origin, includeSpeakers, model: draft ? '' : modelPath(),
-      requestId, fingerprint, state: draft ? 'draft' : 'queued', createdAt, queuedAt: createdAt
+      requestId, fingerprint, format, masterPreset, state: draft ? 'draft' : 'queued', createdAt, queuedAt: createdAt
     };
     fs.mkdirSync(folder(id));
     save(record);
@@ -367,7 +372,9 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     if (!exportableNames.includes(name) || job.state === 'draft') throw unavailable();
     if (name !== 'chapter.mp3' && !partial && segment === undefined && speakers === undefined && !polish && !maxLineChars) {
       if (job.state !== 'complete') throw unavailable();
-      return readFile(path.join(folder(job.id), name));
+      const file = await artifactFile(id, name);
+      if (!file) throw unavailable();
+      return readFile(file.path);
     }
     const allPieces = chapter.prepare(job.chapter);
     const pieces = segment === undefined ? allPieces : allPieces.filter(part => part.segmentIndex === segment);
@@ -402,7 +409,8 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     const target = path.join(folder(job.id), name);
     try {
       const info = await statFile(target);
-      if (!info.isFile()) return null;
+      const directory = await statFile(folder(job.id));
+      if (!directory.isDirectory() || !info.isFile() || info.size > 120 * 1024 * 1024) return null;
       return { path: target, size: info.size };
     } catch { return null; }
   }

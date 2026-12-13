@@ -30,7 +30,9 @@ function start(opts) {
   };
   let foreground = 0;
   let changingModel = false;
+  const renderLock = { busy: false };
   const agentApi = createAgentApi({
+    getOutputs, lexicon, renderLock,
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
     foregroundBusy: () => foreground > 0 || changingModel, spokenSnapshot,
@@ -76,7 +78,7 @@ function start(opts) {
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
     })],
     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
-    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs, report: stage => { masterStage = stage; } })],
+    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs, renderLock, report: stage => { masterStage = stage; } })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
     [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]

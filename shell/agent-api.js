@@ -7,6 +7,72 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { createChapterJobs, JobError } = require('./chapter-jobs');
 const { createChapterAI } = require('./chapter-ai');
 
+const { MAX_TEXT } = require('./lexicon');
+const { streamFile, attachment } = require('./routes/http-utils');
+const { Worker } = require('node:worker_threads');
+const formats = { wav: 'chapter.wav', mp3: 'chapter.mp3', stems: 'chapter-stems.zip' };
+const presetNames = ['raw', 'audiobook', 'podcast'];
+
+function requireValid(value) {
+  if (!value) throw new JobError(400, 'invalid_parameter', '参数名称、类型或范围无效。');
+}
+function keys(object, allowed) {
+  requireValid(object && typeof object === 'object' && !Array.isArray(object) &&
+    Object.keys(object).every(key => allowed.includes(key)));
+}
+function query(url, allowed) {
+  const values = Object.fromEntries(url.searchParams);
+  keys(values, allowed);
+  requireValid(Object.keys(values).length === url.searchParams.size);
+  return values;
+}
+function exportSettings(body, defaults = {}) {
+  const { format = defaults.format || 'wav', masterPreset = defaults.masterPreset || 'raw' } = body;
+  requireValid(typeof format === 'string' && Object.hasOwn(formats, format) && presetNames.includes(masterPreset));
+  return { format, masterPreset };
+}
+function validateAgentJob(body) {
+  const common = ['title', 'pauseMs', 'includeSpeakers', 'format', 'masterPreset'];
+  const single = typeof body?.text === 'string';
+  keys(body, common.concat(single ? ['text', 'instruction', 'voiceId'] : ['roles', 'segments', 'source', 'mode', 'ranges', 'workspace']));
+  requireValid((body.includeSpeakers === undefined || typeof body.includeSpeakers === 'boolean') &&
+    (body.title === undefined || (typeof body.title === 'string' && body.title.length <= 100)) &&
+    (body.pauseMs === undefined || [0, 250, 500, 1000].includes(body.pauseMs)));
+  if (single) {
+    requireValid(body.text.length > 0 && body.text.length <= 100000 &&
+      (body.voiceId === undefined || typeof body.voiceId === 'string') &&
+      (body.instruction === undefined || typeof body.instruction === 'string'));
+  } else {
+    requireValid(Array.isArray(body.roles) && Array.isArray(body.segments) && body.roles.length <= 64 && body.segments.length <= 1000);
+    for (const role of body.roles) keys(role, ['id', 'name', 'voiceId', 'instruction']);
+    for (const segment of body.segments) keys(segment, ['speakerId', 'text', 'slot', 'instruction', 'cfgScale', 'seed']);
+    requireValid((body.source === undefined || typeof body.source === 'string') &&
+      (body.mode === undefined || ['novel', 'script'].includes(body.mode)) &&
+      (body.workspace === undefined || ['chapter', 'longform'].includes(body.workspace)));
+  }
+}
+
+function filterOutputs(url, store, base) {
+  const { keyword = '', source = '', favorite, limit = '50', offset = '0' } =
+    query(url, ['keyword', 'source', 'favorite', 'limit', 'offset']);
+  requireValid(keyword.length <= 100 && source.length <= 64 && [undefined, 'true', 'false'].includes(favorite) &&
+    /^[1-9]\d{0,2}$/.test(limit) && +limit <= 100 && /^(?:0|[1-9]\d{0,4})$/.test(offset) && +offset <= 10000);
+  const words = keyword.trim().toLowerCase().split(/\s+/);
+  const items = store.list().items.filter(item => {
+    if (source && item.source !== source) return false;
+    if (favorite !== undefined && item.favorite !== (favorite === 'true')) return false;
+    const haystack = [item.title, item.voice, item.text, item.source, ...item.tags].join(' ').toLowerCase();
+    return words.every(word => haystack.includes(word));
+  });
+  return {
+    total: items.length,
+    items: items.slice(+offset, +offset + +limit).map(({ id, title, voice, source, favorite, format, bytes, createdAt, durationSec, tags, srtFile }) => ({
+      id, title, voice, source, favorite, format, bytes, createdAt, durationSec, tags,
+      audioUrl: base + id + '/audio', srtUrl: srtFile ? base + id + '/srt' : null
+    }))
+  };
+}
+
 const maxBody = 1024 * 1024;
 
 function equalToken(expected, received) {
@@ -33,7 +99,7 @@ async function jsonBody(req) {
 }
 
 function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, foregroundBusy, secureStorage,
-  spokenSnapshot = () => text => text, archiveOutput }) {
+  spokenSnapshot = () => text => text, archiveOutput, lexicon, getOutputs, renderLock = {} }) {
   const enabled = typeof token === 'string' && token.length >= 24;
   const tokenBytes = Buffer.from(enabled ? token : '');
   const desktopBytes = Buffer.from(desktopToken || '');
@@ -119,7 +185,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
   function normalize(body) {
     if (typeof body?.text !== 'string') return body;
     return {
-      title: body.title,
+      title: body.title, masterPreset: body.masterPreset, format: body.format,
       includeSpeakers: body.includeSpeakers,
       pauseMs: body.pauseMs ?? 500,
       roles: [{ id: chapter.narratorId, name: '旁白', voiceId: body.voiceId ?? '', instruction: body.instruction ?? '' }],
@@ -130,6 +196,46 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
   function checkAvailable() {
     if (!backend.status().serverReady) throw new JobError(503, 'engine_unavailable', '请先在应用中加载模型。');
     if (foregroundBusy?.()) throw new JobError(409, 'foreground_active', '请等当前语音合成结束后再提交章节。');
+  }
+
+  async function renderArtifact(res, id, name, masterPreset) {
+    if (renderLock.busy) throw new JobError(409, 'master_busy', '正在处理另一份音频，请稍候。');
+    renderLock.busy = true;
+    let worker;
+    let terminated;
+    const abort = () => { if (worker && !res.writableEnded) terminated ||= worker.terminate(); };
+    res.once('close', abort);
+    try {
+      const format = name === formats.stems ? 'zip' : name === formats.mp3 ? 'mp3' : 'wav';
+      const zipPath = path.resolve(uiDir, 'audio.js');
+      const voiceWav = Uint8Array.from(await jobs.artifact(id, formats.wav)).buffer;
+      const srt = format === 'zip' ? (await jobs.artifact(id, 'chapter.srt')).toString('utf8') : '';
+      const stems = format === 'zip' ? Uint8Array.from(await jobs.stems(id, { buildZip: require(zipPath).buildZip })).buffer : undefined;
+      if (res.destroyed) return;
+      worker = new Worker(require.resolve('./audio-export'), {
+        workerData: { audioExport: { voiceWav, format, srt, stems, zipPath, options: { preset: masterPreset } } },
+        transferList: [voiceWav, stems].filter(Boolean)
+      });
+      const result = await new Promise((resolve, reject) => {
+        worker.once('message', resolve);
+        worker.once('error', reject);
+        worker.once('exit', () => reject(new Error('Worker stopped.')));
+      });
+      if (res.destroyed) return;
+      if (result.error) throw new JobError(400, 'render_error', '无法渲染所选格式，请检查音频时长和分轨数。');
+      res.writeHead(200, {
+        'Content-Type': { zip: 'application/zip', mp3: 'audio/mpeg', wav: 'audio/wav' }[format],
+        'Content-Disposition': attachment(name), 'Content-Length': result.bytes.length, 'Cache-Control': 'no-store'
+      });
+      res.end(result.bytes);
+    } catch (error) {
+      if (error.status === 413) throw new JobError(413, 'export_too_large', '分轨超过上限，请分章导出。');
+      throw error;
+    } finally {
+      res.removeListener('close', abort);
+      await terminated?.catch(() => {});
+      renderLock.busy = false;
+    }
   }
 
   async function sendArtifact(res, id, name, options) {
@@ -173,6 +279,33 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         return json(res, ai.submit(bearer, await jsonBody(req)));
       }
       const origin = check(req);
+      if (pathname === '/api/v1/lexicon' && method === 'GET') {
+        query(url, []);
+        return json(res, (lexicon()?.list() || []).filter(entry => entry.enabled));
+      }
+      if (pathname === '/api/v1/lexicon/preview' && method === 'POST') {
+        query(url, []);
+        const body = await jsonBody(req);
+        keys(body, ['text']);
+        requireValid(typeof body.text === 'string' && body.text.length > 0 && body.text.length <= MAX_TEXT);
+        return json(res, { original: body.text, spoken: spokenSnapshot()(body.text) });
+      }
+      if (pathname === '/api/v1/outputs' && method === 'GET') {
+        const base = 'http://127.0.0.1:' + req.socket.localPort + '/api/v1/outputs/';
+        return json(res, filterOutputs(url, getOutputs(), base));
+      }
+      const asset = /^\/api\/v1\/outputs\/([a-z0-9-]{8,48})\/(audio|srt)$/.exec(pathname);
+      if (asset && ['GET', 'HEAD'].includes(method)) {
+        query(url, []);
+        const [, id, type] = asset;
+        const store = getOutputs();
+        const found = type === 'srt' ? store.resolveSrt(id) : store.resolveAudio(id);
+        if (!found) throw new JobError(404, 'output_not_found', '找不到成品。');
+        return await streamFile(req, res, found.filePath, {
+          'Content-Type': found.contentType || 'text/plain; charset=utf-8',
+          'Content-Disposition': attachment(found.downloadName)
+        }, type === 'audio');
+      }
       if (pathname.startsWith('/api/v1/chapter-ai/') && origin === 'desktop') {
         const ai = initAI();
         const action = pathname.slice('/api/v1/chapter-ai/'.length);
@@ -197,7 +330,10 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       }
       if (pathname === '/api/v1/jobs' && method === 'POST') {
         init();
-        const body = normalize(await jsonBody(req));
+        const raw = await jsonBody(req);
+        if (origin === 'agent') validateAgentJob(raw);
+        requireValid(raw && typeof raw === 'object' && !Array.isArray(raw));
+        const body = { ...normalize(raw), ...exportSettings(raw) };
         const draft = origin === 'desktop' && body?.draft === true;
         if (!draft) checkAvailable();
         const id = req.headers['idempotency-key'];
@@ -261,11 +397,27 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
           return json(res, jobs.resume(id));
         }
         if (action === 'artifacts' && method === 'GET') {
+          const job = jobs.status(id);
+          const args = query(url, ['format', 'masterPreset']);
+          const { format, masterPreset } = exportSettings(args, job);
           if (!filename) {
-            const job = jobs.status(id);
-            return json(res, job.artifacts.map(name => ({ name, path: '/api/v1/jobs/' + id + '/artifacts/' + name })));
+            if (job.state !== 'complete') return json(res, []);
+            const presetArg = masterPreset === 'raw' && (!job.masterPreset || job.masterPreset === 'raw')
+              ? '' : '?masterPreset=' + masterPreset;
+            const prefix = '/api/v1/jobs/' + id + '/artifacts/';
+            return json(res, [
+              { name: formats[format], path: prefix + formats[format] + presetArg },
+              { name: 'chapter.srt', path: prefix + 'chapter.srt' }
+            ]);
           }
-          return await sendArtifact(res, id, filename);
+          if (job.state !== 'complete' || ![...Object.values(formats), 'chapter.srt'].includes(filename)) {
+            throw new JobError(404, 'artifact_not_found', '产物不存在或尚未生成。');
+          }
+          if (args.format && filename !== 'chapter.srt') requireValid(filename === formats[format]);
+          if (filename === 'chapter.srt' || (filename === formats.wav && masterPreset === 'raw')) {
+            return await sendArtifact(res, id, filename);
+          }
+          return await renderArtifact(res, id, filename, masterPreset);
         }
       }
       throw new JobError(404, 'route_not_found', 'API 路径不存在。');

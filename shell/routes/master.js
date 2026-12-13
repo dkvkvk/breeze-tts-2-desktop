@@ -15,14 +15,13 @@ function validateOutputOptions(options) {
   });
 }
 
-module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs = () => null, report = () => {} }) {
-  let mastering = false;
+module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs = () => null, report = () => {}, renderLock = {} }) {
   return async (req, res) => {
     if (req.method === 'POST') {
-      if (mastering) return json(res, { error: '正在处理另一份音频，请稍候。' }, 409);
+      if (renderLock.busy) return json(res, { error: '正在处理另一份音频，请稍候。' }, 409);
       const type = req.headers['content-type'] || '';
       if (!/^multipart\/form-data;/i.test(type)) return json(res, { error: '需要音频导出表单。' }, 415);
-      mastering = true;
+      renderLock.busy = true;
       report(1);
       let worker;
       let terminated;
@@ -113,7 +112,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
       } finally {
         res.removeListener('close', abort);
         await terminated?.catch(() => {});
-        mastering = false;
+        renderLock.busy = false;
         report(0);
       }
       return;

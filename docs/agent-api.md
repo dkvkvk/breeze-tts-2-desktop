@@ -1,6 +1,6 @@
 # 本机 Agent 接入
 
-声轨工坊可以在已加载模型的 Windows 应用中接收长文和多角色配音任务。桌面「章节配音」、HTTP 和 MCP 共用同一个后台队列。在桌面项目历史中可打开 Agent 提交的章节，编辑台词、继续合成和导出。任务数据与已生成片段保存在安装数据目录的 `chapter-jobs/` 中。
+声轨工坊可以在已加载模型的 Windows 应用中接收长文和多角色配音任务。桌面「整篇配音 → 多角色章节」、HTTP 和 MCP 共用同一个后台队列。在桌面项目历史中可打开 Agent 提交的章节，编辑台词、继续合成和导出。任务数据与已生成片段保存在安装数据目录的 `chapter-jobs/` 中。
 
 ## 启用
 
@@ -19,6 +19,10 @@ $env:VOICETRACK_AGENT_TOKEN = [Convert]::ToHexString([Security.Cryptography.Rand
 | --- | --- |
 | GET `/api/v1/health` | 查看模型是否加载 |
 | GET `/api/v1/voices` | 取得已保存的参考音色 ID |
+| GET `/api/v1/lexicon` | 返回已启用的发音词条数组 |
+| POST `/api/v1/lexicon/preview` | 提交 `{"text":"行长来了。"}`，返回 `original` 原稿和 `spoken` 朗读稿，1–65536 字 |
+| GET `/api/v1/outputs` | 在本机成品库中按关键词、来源和收藏状态组合筛选 |
+| GET / HEAD `/api/v1/outputs/{id}/audio` 或 `/srt` | 带令牌下载成品或字幕，音频支持 Range |
 | POST `/api/v1/jobs` | 提交配音任务并取得任务 ID |
 | GET `/api/v1/jobs/{id}` | 查询进度和错误 |
 | POST `/api/v1/jobs/{id}/cancel` | 停止任务并保留已完成片段 |
@@ -59,7 +63,37 @@ if ($progress.state -ne 'complete') { throw "任务状态为 $($progress.state)�
 Invoke-WebRequest "$base/jobs/$($job.id)/artifacts/chapter.wav" -Headers $headers -OutFile 'chapter.wav'
 ```
 
-## MCP
+### 查询成品和导出母带
+
+查询成品时，`keyword` 最多 100 字，`source` 最多 64 字并需完全匹配；`favorite` 取 `true` 或 `false`。分页用 `limit`（1–100，默认 50）与 `offset`（0–10000，默认 0）。结果包括 `total` 和 `items`，每条有 `audioUrl` 和可空的 `srtUrl`。链接只在本机有效，下载仍需同一个 Bearer 令牌，不把令牌写入 URL。凭据持有者能读取本机所有归档成品与启用的词条，请只授权可信客户端。
+
+创建任务和获取 `/jobs/{id}/artifacts` 时均可指定：
+
+- `format`：`wav`（默认）、`mp3` 或 `stems`。分轨 ZIP 含 `00-master.wav`、各角色的等长原始分轨和 `chapter.srt`。
+- `masterPreset`：`raw`（默认）、`audiobook`（目标 −18 LUFS）或 `podcast`（目标 −16 LUFS）。
+
+任务完成后请求清单，下载返回的路径时才渲染所选格式。查询参数可覆盖任务默认值，不修改原始 WAV 或历史记录。同一幂等标识不能混用不同导出配置。请求体限制 1 MiB；额外参数、重复查询字段和非法枚举会被拒绝。已有母带任务占用时，下载会返回 409，请稍后重试。
+
+```powershell
+$chapter = Invoke-RestMethod "$base/jobs" -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body '{"text":"晚安，明天见。","format":"mp3","masterPreset":"podcast"}'
+# 待状态为 complete 后
+$assets = Invoke-RestMethod "$base/jobs/$($chapter.id)/artifacts?format=stems&masterPreset=audiobook" -Headers $headers
+Invoke-WebRequest ([uri]::new([uri]$base, $assets[0].path)) -Headers $headers -OutFile 'chapter-stems.zip'
+```
+
+## MCP 2.0
+
+旧工具名和默认行为不变。以下是逐个发送的工具名与参数示例（把最后一行的 id 换为创建任务返回的 UUID）：
+
+```json
+[
+  {"name":"breeze_list_lexicon","arguments":{}},
+  {"name":"breeze_preview_lexicon","arguments":{"text":"行长介绍了 API。"}},
+  {"name":"breeze_list_outputs","arguments":{"keyword":"书店","source":"AI 导演","favorite":true,"limit":10}},
+  {"name":"breeze_create_job","arguments":{"text":"这是第一章。","format":"mp3","masterPreset":"audiobook"}},
+  {"name":"breeze_get_artifacts","arguments":{"id":"00000000-0000-4000-8000-000000000001","format":"stems","masterPreset":"podcast"}}
+]
+```
 
 使用支持 stdio 的客户端启动 Node.js 22 或更高版本。安装版适配器位于 `resources\agent\voicetrack-mcp.cjs`。源码调试时可在 `shell` 目录运行 `npm run build:mcp` 生成相同的单文件适配器。
 
