@@ -70,6 +70,9 @@ async function captureStudioScreenshots(w, directory) {
     await js(`(async () => {
       ${prepare}
       setStatus('', '离线演示');
+      document.getElementById('sideMeta').textContent = '本机工作区';
+      document.getElementById('onboard-bar').hidden = true;
+      if (document.activeElement?.blur) document.activeElement.blur();
       window.scrollTo(0, 0);
       document.getElementById('toast').replaceChildren();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -107,8 +110,195 @@ async function captureStudioScreenshots(w, directory) {
     await el('plan-local').onclick();
     if (!el('shots').children.length || el('project-new').disabled) throw new Error('AI 导演示例分镜未加载');
   `);
+  await capture('outputs-studio', `
+    VoiceTrackTheme.set('paper');
+    const el = name => document.getElementById('out-' + name);
+    el('filter').value = '';
+    el('favorites').checked = false;
+    el('search').value = '雨后的旧书店';
+    const sample = Float32Array.from({ length: 24000 * 10 }, (_, i) => {
+      const t = i / 24000;
+      const syllable = Math.pow(Math.sin(t * 10 + 2 * Math.sin(t * 3.5)), 2);
+      const envelope = (0.4 + 0.25 * Math.sin(7 * t) + 0.15 * Math.sin(4 * t)) * syllable;
+      const pause = t < 0.28 || t > 9.55 || (t > 3.1 && t < 3.6) || (t > 5.5 && t < 5.9);
+      return pause ? 0 : envelope * (Math.sin(i / 20) + 0.25 * Math.sin(i / 12));
+    });
+    const lines = ['雨停了，旧书店还亮着一盏暖黄的灯。', '今天还营业吗？', '留了门。你找的那本书，我放在窗边。'];
+    const srtText = [
+      '1', '00:00:00,300 --> 00:00:03,100', lines[0], '',
+      '2', '00:00:03,600 --> 00:00:05,500', lines[1], '',
+      '3', '00:00:05,900 --> 00:00:09,550', lines[2]
+    ].join('\\n');
+    const item = await VoiceTrackOutputs.save({
+      title: '雨后的旧书店 · 第一幕', source: 'AI 导演', text: lines.join(' '), durationSec: 10,
+      voice: '林夏、店主', audioBlob: BreezeAudio.encodeWav(sample), srtText
+    });
+    switchTab('outputs');
+    await VoiceTrackOutputs.load();
+    const audio = el('player');
+    audio.muted = true;
+    document.querySelector('.out-row[data-id="' + item.id + '"] .out-play-btn').click();
+    for (let n = 0; n < 60 && (audio.duration !== 10 || el('subtitles').children.length !== 3 ||
+      el('trim-toggle').disabled || el('wave-status').textContent); n++) {
+      await new Promise(resolve => setTimeout(resolve, 70));
+    }
+    audio.pause();
+    audio.muted = false;
+    audio.currentTime = 4.25;
+    el('trim-toggle').click();
+    el('in').value = '0.24';
+    el('out').value = '9.68';
+    el('in').dispatchEvent(new Event('input'));
+    el('in').blur();
+    if (el('trim').hidden || el('subtitles').children.length !== 3 || audio.duration !== 10 ||
+      el('wave-status').textContent) throw new Error('成品库示例选区或字幕未加载');
+  `);
   await w.webContents.removeInsertedCSS(style);
   w.hide();
+}
+
+// Executed in the real offline renderer. Replace only backend voice/inference
+// requests and microphone access; the metadata, WAV and SRT routes stay real.
+async function exerciseStudio() {
+  const results = [];
+  const verify = (name, ok, detail) => results.push([name, Boolean(ok), JSON.stringify(detail)]);
+  const original = window.fetch;
+  const api = VoiceTrackCore.api.json;
+  const getSrt = async id => (await VoiceTrackCore.api('/local/outputs/' + id + '/srt')).text();
+  const wait = async test => {
+    for (let n = 0; n < 80 && !test(); n++) await new Promise(resolve => setTimeout(resolve, 40));
+    return test();
+  };
+  try {
+    const source = (await api('/local/outputs')).items.find(item => item.title === '离线精听自测');
+    const cues = $('out-subtitles');
+    cues.children[1].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const input = cues.querySelector('textarea');
+    input.value = '校对后的原句';
+    await input.onkeydown(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    const edited = await getSrt(source.id);
+    verify('双击校对、Enter 保存：播放器与下载字幕同步',
+      cues.children[1].textContent === input.value && edited.includes('00:00:02,250 --> 00:00:04,000') && edited.includes(input.value));
+    $('out-trim-toggle').click();
+    $('out-in').value = '0.5';
+    $('out-out').value = '3';
+    $('out-in').dispatchEvent(new Event('input'));
+    const ready = !$('out-trim').hidden && $('out-wave').classList.contains('is-trimming') && !$('out-cut').disabled;
+    await $('out-cut').onclick();
+    const { items } = await api('/local/outputs');
+    const copy = items.find(item => item.title === source.title + ' · 裁剪');
+    const clipped = copy && await getSrt(copy.id);
+    verify('成品库波形选区另存：原件不变、选区 2.5 秒、字幕首尾对齐',
+      ready && copy && copy.durationSec === 2.5 && copy.id !== source.id &&
+      items.some(item => item.id === source.id && item.durationSec === 4) && edited === await getSrt(source.id) &&
+      clipped.includes('00:00:00,000 --> 00:00:00,500') && clipped.includes('00:00:01,750 --> 00:00:02,500') &&
+      clipped.includes(input.value), { ready, duration: copy?.durationSec });
+    $('out-trim-toggle').click();
+    const master = $('out-master').querySelector('details');
+    master.open = true;
+    const preset = master.querySelector('select');
+    preset.value = 'audiobook';
+    preset.dispatchEvent(new Event('change'));
+    const saving = master.querySelector('.btn-primary').onclick();
+    const visible = !$('task-center').hidden && $('task-items').textContent.includes('母带导出');
+    await saving;
+    const rendered = (await api('/local/outputs')).items.find(item => item.title === source.title + ' · 母带');
+    verify('精修面板另存母带：任务可见、字幕对齐、处理后收起',
+      visible && $('task-center').hidden && rendered?.durationSec === 4 && rendered.id !== source.id &&
+      (await getSrt(rendered.id)).includes(input.value), { visible, duration: rendered?.durationSec });
+    preset.value = 'raw';
+    preset.dispatchEvent(new Event('change'));
+    master.open = false;
+  } catch (error) { verify('精修台操作', false, error.stack); }
+
+  const payload = new DataTransfer();
+  payload.items.add(new File(['测试段落。'], '本地文档.txt'));
+  payload.items.add(new File(['测试音频'], '本地参考.wav'));
+  const drag = type => new DragEvent(type, { dataTransfer: payload, bubbles: true, cancelable: true });
+  document.body.dispatchEvent(drag('dragover'));
+  const overlay = document.querySelector('.drop-overlay');
+  const shown = !overlay.hidden;
+  document.body.dispatchEvent(drag('drop'));
+  const choice = document.querySelector('.drop-dialog');
+  verify('窗口级拖放弹层同时识别文稿和参考音频', shown && overlay.hidden && choice.open &&
+    choice.textContent.includes('送入整篇配音') && choice.textContent.includes('导入音色库') &&
+    choice.textContent.includes('用于录音克隆') && choice.textContent.includes('用于变声转换'));
+  if (choice.open) VoiceTrackCore.modal.close(choice);
+
+  const play = HTMLMediaElement.prototype.play;
+  const media = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  let calls = 0, plays = 0, invokedAt;
+  try {
+    const voices = [{ id: 'fixture-reader', saved: true }, { id: 'fixture-host', saved: true }];
+    window.fetch = async (url, options) => {
+      if (url === '/api/voices') return Response.json(voices);
+      if (url !== '/api/speech') return original(url, options);
+      calls++;
+      return new Response(new Uint8Array(48000), { headers: { 'Content-Type': 'audio/pcm' } });
+    };
+    HTMLMediaElement.prototype.play = function () {
+      plays++;
+      invokedAt = performance.now();
+      return play.call(this);
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+      getUserMedia: async () => { throw new DOMException('Fixture denial', 'NotAllowedError'); }
+    } });
+    await api('/local/voices-meta/fixture-host', { method: 'PATCH', json: {
+      displayName: '林夏', tags: ['女声', '角色'], note: '书店访客', favorite: true
+    } });
+    switchTab('library');
+    await loadVoices();
+    const rows = () => [...document.querySelectorAll('#libList .lib-id')].map(row => row.textContent);
+    const initial = rows();
+    $('lib-fav').click();
+    const favorites = rows();
+    $('lib-fav').click();
+    [...$('lib-tags').children].find(button => button.textContent === '角色').click();
+    const tagged = rows();
+    $('lib-search').value = '无此人';
+    $('lib-search').dispatchEvent(new Event('input'));
+    const empty = await wait(() => rows().length === 0);
+    $('lib-search').value = '访客';
+    $('lib-search').dispatchEvent(new Event('input'));
+    const found = await wait(() => rows().join() === '林夏');
+    verify('音色库收藏置顶、标签与备注防抖检索',
+      initial.length === 2 && initial[0] === '林夏' && favorites.join() === '林夏' && tagged.join() === '林夏' && empty && found,
+      { initial, favorites, tagged, empty, found });
+    const rowButtons = [...$('libList').querySelectorAll('button')];
+    const preview = rowButtons.find(button => button.textContent === '试听合成');
+    $('lib-sample').value = '今天还营业吗？' + Math.floor(performance.now());
+    preview.click();
+    await wait(() => !preview.disabled);
+    const started = performance.now();
+    preview.click();
+    const playbackMs = invokedAt - started;
+    verify('二次试听点击到调用 play() 小于 20 ms，首合成只请求一次，无原声可降级',
+      plays === 2 && calls === 1 && playbackMs >= 0 && playbackMs < 20 &&
+      rowButtons.some(button => button.textContent === '无原声' && button.disabled),
+      { calls, plays, playbackMs: Number(playbackMs.toFixed(2)) });
+    $('lib-sample').value += '新句';
+    preview.click();
+    await wait(() => !preview.disabled);
+    verify('试听换句重新推理', plays === 3 && calls === 2);
+    const mic = $('lib-mic').querySelector('button');
+    mic.click();
+    await wait(() => !mic.disabled);
+    verify('麦克风拒绝授权提示可改用上传', !mic.disabled && $('lib-mic').textContent.includes('未获授权') &&
+      $('lib-mic').textContent.includes('上传文件'));
+  } catch (error) { verify('音色库操作', false, error.stack); }
+  finally {
+    window.fetch = original;
+    HTMLMediaElement.prototype.play = play;
+    if (media) Object.defineProperty(navigator, 'mediaDevices', media);
+    else delete navigator.mediaDevices;
+    $('lib-search').value = $('lib-sample').value = '';
+    $('lib-fav').checked = false;
+    switchTab('outputs');
+    await loadVoices();
+    await VoiceTrackOutputs.load();
+  }
+  return results;
 }
 
 async function checkRenderer(w, check, dataRoot, hasDirector) {
@@ -217,6 +407,9 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     check(dialog + ' 打开、Esc 关闭并恢复焦点', opened && state.closed && state.focus, JSON.stringify(state));
     if (!state.closed) await js(`VoiceTrackCore.modal.close(document.getElementById('${dialog}'))`);
   }
+
+  const studio = await js('(' + exerciseStudio.toString() + ')()');
+  for (const result of studio) check(...result);
 
   const outDir = path.join(dataRoot, 'outputs');
   const indexFile = path.join(outDir, 'index.json');
@@ -348,6 +541,16 @@ async function exercisePlugins(offline) {
         !$('app').inert && !document.querySelector('dialog[open]'));
     }
     open('ai-director');
+    await invoke('aid-project-new');
+    $('aid-article').value = '林夏问：“今天还营业吗？”\n店主答道：“留了门。你找的那本书，我放在窗边。”';
+    $('aid-article').dispatchEvent(new Event('input'));
+    await invoke('aid-plan-local');
+    const actors = [...document.querySelectorAll('#aid-shots .aid-shot-spk')].map(el => el.textContent);
+    const previews = [...document.querySelectorAll('#aid-shots .aid-shot-preview')].map(el => el.textContent);
+    verify('中文对白实机分镜：纯角色名与跨句归属',
+      actors.join('/') === '林夏/店主' && previews[0].includes('今天还营业吗？') &&
+      previews[1].includes('留了门。你找的那本书，我放在窗边。') &&
+      !/林夏问|店主答道/.test($('aid-cast-summary').textContent), JSON.stringify({ actors, previews }));
     await invoke('aid-load-sample');
     const sampleId = $('aid-projects').value;
     verify('示例另建工程并生成本地分镜', sampleId && $('aid-shots').children.length > 1);
@@ -793,7 +996,7 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       if (!process.env.VOICETRACK_SELFTEST_SCREENSHOT) await checkRenderer(w, check, paths.dataRoot, localDirector);
       if (process.env.VOICETRACK_DOC_SCREENSHOTS) {
         await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
-        check('实机截图尺寸 1440×860', true, '3 张');
+        check('实机截图尺寸 1440×860', true, '4 张');
       }
       if (localDirector) await checkPluginWorkflows(w, check, true);
       await updateTest.run(w, check);
