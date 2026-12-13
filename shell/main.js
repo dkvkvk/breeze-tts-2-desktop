@@ -1,6 +1,6 @@
 'use strict';
 /* Breeze TTS 2 桌面端主进程：窗口 / 托盘 / 菜单 / 单实例 / 后端生命周期 */
-const { app, BrowserWindow, Tray, Menu, shell, dialog, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, dialog, nativeImage, safeStorage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { randomBytes } = require('node:crypto');
@@ -9,13 +9,25 @@ const { once } = require('node:events');
 const backend = require('./backend');
 const uiServer = require('./server');
 const updater = require('./updater');
-const PRODUCT_NAME = require('./package.json').productName;
+
+const pkg = require('./package.json');
+const PRODUCT_NAME = pkg.productName;
+// Keep in step with the NSIS Start Menu shortcut's APP_ID when installed.
+const APP_ID = pkg.build?.appId || 'ai.breezeblue.breeze-tts-2';
 const desktopToken = randomBytes(32).toString('hex');
 
 const OFFLINE_SELFTEST = process.argv.includes('--selftest-offline');
 const SELFTEST = OFFLINE_SELFTEST || process.argv.includes('--selftest');
 const DEV = !app.isPackaged;
-if (OFFLINE_SELFTEST && process.env.VOICETRACK_DOC_SCREENSHOTS) app.commandLine.appendSwitch('force-device-scale-factor', '1');
+
+if (OFFLINE_SELFTEST) {
+  // Chromium test switches: hidden-window timers/frames must not depend on
+  // the user's active Windows window or desktop session.
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  if (process.env.VOICETRACK_DOC_SCREENSHOTS) app.commandLine.appendSwitch('force-device-scale-factor', '1');
+}
+if (process.platform === 'win32' && !SELFTEST) app.setAppUserModelId(APP_ID);
 
 let win = null;
 let tray = null;
@@ -121,6 +133,37 @@ function showWindow() {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+}
+
+const notifications = new Map();
+const taskLabels = { chapter: '多角色章节', longform: '单音色长文', director: 'AI 导演' };
+function notifyTask({ kind, elapsedMs, failed }) {
+  const current = win;
+  if (SELFTEST || quitting || !current || current.isDestroyed() ||
+      (current.isVisible() && !current.isMinimized() && current.isFocused()) ||
+      !Notification.isSupported() || !Object.hasOwn(taskLabels, kind) || elapsedMs <= 10000) return false;
+  try {
+    notifications.get(kind)?.close();
+    const notification = new Notification({
+      title: PRODUCT_NAME,
+      body: taskLabels[kind] + (failed ? '任务中断。点击打开成品库。' : '任务完成。点击打开成品库。'),
+      icon: iconPath()
+    });
+    notifications.set(kind, notification);
+    const forget = () => { if (notifications.get(kind) === notification) notifications.delete(kind); };
+    notification.once('click', () => {
+      forget();
+      if (!win || win.isDestroyed()) return;
+      showWindow();
+      win.webContents.executeJavaScript('document.querySelector(".nav button[data-tab=outputs]")?.click()').catch(() => {});
+    });
+    notification.once('close', forget);
+    notification.once('failed', forget);
+    notification.show();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function installUpdate(installerPath) {
@@ -293,6 +336,7 @@ async function boot() {
     repoPluginsDir: repoPluginsDir(),
     hooks: {
       installUpdate,
+      notifyTask,
       quit: () => { quitting = true; app.quit(); },
       openVoices: () => shell.openPath(paths.voicesDir),
       openLogs: () => shell.openPath(paths.logsDir),

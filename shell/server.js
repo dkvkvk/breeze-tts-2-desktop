@@ -61,14 +61,22 @@ function start(opts) {
     return outputsStore;
   }
   const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
+  let masterStage = 0;
   const routes = [
+    [/^\/local\/document-import$/, require('./routes/documents')({
+      repoPluginsDir: opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins')
+    })],
+    [/^\/local\/task-notification$/, require('./routes/notifications')({ hooks })],
+    [/^\/local\/tasks$/, (req, res) => req.method === 'GET'
+      ? json(res, { jobs: agentApi.taskStatus(), download: backend?.status?.()?.download, masterStage })
+      : json(res, { error: '请使用 GET。' }, 405)],
     [/^\/local\/voices-meta(?:\/|$)/, require('./routes/voices')({ backend })],
     [/^\/local\/diagnostics$/, createDiagnosticsRoutes({ backend, getPlugins })],
     [/^\/local\/(?:models|status|restart|runtime(?:-settings)?|model-use|download(?:-stop)?|quit|pick-model|voices-dir|logs-dir|voices\/[^/]+)$/, createModelRoutes({
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
     })],
     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
-    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs })],
+    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, getOutputs, report: stage => { masterStage = stage; } })],
     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
     [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]

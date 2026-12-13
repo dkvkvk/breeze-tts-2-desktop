@@ -30,34 +30,57 @@ function decodeSmartText(buf) {
   }
 }
 
-function readZipEntries(buf) {
+function readZipEntries(buf, { select = () => true, maxBytes = 16 * 1024 * 1024 } = {}) {
   const entries = new Map();
+  const invalid = () => new Error('无效的压缩文档（ZIP/DOCX/EPUB）');
   let eocd = -1;
-  const stop = Math.max(0, buf.length - 66000);
+  const stop = Math.max(0, buf.length - 65557);
   for (let i = buf.length - 22; i >= stop; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    if (buf.readUInt32LE(i) === 0x06054b50 && i + 22 + buf.readUInt16LE(i + 20) === buf.length) {
+      eocd = i;
+      break;
+    }
   }
-  if (eocd < 0) throw new Error('无效的压缩文档（ZIP/DOCX/EPUB）');
+  if (eocd < 0 || buf.readUInt16LE(eocd + 4) || buf.readUInt16LE(eocd + 6)) throw invalid();
   const count = buf.readUInt16LE(eocd + 10);
   let off = buf.readUInt32LE(eocd + 16);
+  const dirStart = off;
+  const dirEnd = off + buf.readUInt32LE(eocd + 12);
+  if (count > 4096 || count !== buf.readUInt16LE(eocd + 8) || dirEnd > eocd) throw invalid();
+  let expanded = 0;
+  const names = new Set();
   for (let n = 0; n < count; n++) {
-    if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) break;
+    if (off + 46 > dirEnd || buf.readUInt32LE(off) !== 0x02014b50) throw invalid();
+    const flags = buf.readUInt16LE(off + 8);
     const method = buf.readUInt16LE(off + 10);
     const csize = buf.readUInt32LE(off + 20);
+    const size = buf.readUInt32LE(off + 24);
     const nameLen = buf.readUInt16LE(off + 28);
     const extraLen = buf.readUInt16LE(off + 30);
     const cmtLen = buf.readUInt16LE(off + 32);
-    const lho = buf.readUInt32LE(off + 42);
-    const name = buf.subarray(off + 46, off + 46 + nameLen).toString('utf8');
-    const lnameLen = buf.readUInt16LE(lho + 26);
-    const lextraLen = buf.readUInt16LE(lho + 28);
-    const start = lho + 30 + lnameLen + lextraLen;
-    const slice = buf.subarray(start, start + csize);
-    if (method === 0) entries.set(name, slice);
-    else if (method === 8) {
-      try { entries.set(name, zlib.inflateRawSync(slice)); } catch { /* Skip corrupted entry. */ }
+    const local = buf.readUInt32LE(off + 42);
+    const next = off + 46 + nameLen + extraLen + cmtLen;
+    if (!nameLen || next > dirEnd || local + 30 > dirStart || buf.readUInt32LE(local) !== 0x04034b50) throw invalid();
+    const rawName = buf.subarray(off + 46, off + 46 + nameLen);
+    const name = rawName.toString('utf8');
+    if (/^(?:\/|[a-z]:)|[\\\u0000-\u001f]|\u007f/iu.test(name) || name.split('/').includes('..') ||
+        names.has(name) || flags & 1) throw invalid();
+    names.add(name);
+    const localName = buf.readUInt16LE(local + 26);
+    const localExtra = buf.readUInt16LE(local + 28);
+    const start = local + 30 + localName + localExtra;
+    if (start + csize > dirStart || method !== buf.readUInt16LE(local + 8) ||
+        !rawName.equals(buf.subarray(local + 30, local + 30 + localName))) throw invalid();
+    off = next;
+    if (name.endsWith('/') || !select(name)) continue;
+    if ((method !== 0 && method !== 8) || size > maxBytes - expanded) {
+      throw new Error('文档解压后超出大小限制，或使用了不支持的压缩格式。');
     }
-    off += 46 + nameLen + extraLen + cmtLen;
+    const slice = buf.subarray(start, start + csize);
+    const bytes = method === 0 ? slice : zlib.inflateRawSync(slice, { maxOutputLength: Math.max(1, size) });
+    if (bytes.length !== size) throw invalid();
+    entries.set(name, bytes);
+    expanded += size;
   }
   return entries;
 }
@@ -85,7 +108,7 @@ function extractHtml(html) {
 }
 
 function extractDocx(buf) {
-  const zip = readZipEntries(buf);
+  const zip = readZipEntries(buf, { select: name => name === 'word/document.xml' });
   const doc = zip.get('word/document.xml');
   if (!doc) throw new Error('DOCX 文件缺少正文内容（word/document.xml）');
   const xml = doc.toString('utf8');
@@ -99,10 +122,8 @@ function extractDocx(buf) {
 }
 
 function extractEpub(buf) {
-  const zip = readZipEntries(buf);
-  const htmlKeys = [...zip.keys()]
-    .filter(k => /\.(?:xhtml|html|htm)$/i.test(k) && !/(?:nav|toc)\./i.test(k))
-    .sort();
+  const zip = readZipEntries(buf, { select: name => /\.(?:xhtml|html|htm)$/i.test(name) && !/(?:nav|toc)\./i.test(name) });
+  const htmlKeys = [...zip.keys()].sort();
   if (!htmlKeys.length) throw new Error('EPUB 中未找到正文章节');
   const parts = [];
   for (const key of htmlKeys) {
@@ -208,4 +229,4 @@ function extractDocument(filename, buf) {
   return { format: ext.slice(1).toUpperCase() || 'TXT', text: decoded.replace(/\r\n/g, '\n').trim() };
 }
 
-module.exports = { extractDocument, decodeSmartText };
+module.exports = { extractDocument, decodeSmartText, readZipEntries };

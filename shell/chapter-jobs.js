@@ -423,6 +423,12 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
 
   return {
     create, cancel, resume, revise, remove, status: id => describe(get(id)), artifact, artifactFile, stems, project,
+    taskStatus: () => [...jobs.values()].filter(job => busy(job) ||
+      (job.state !== 'draft' && Date.now() - Date.parse(job.updatedAt) < 60000)).map(job => ({
+      id: job.id, state: job.state, queuedAt: job.queuedAt, title: job.editor?.title || '未命名章节',
+      workspace: job.editor?.workspace === 'longform' ? 'longform' : 'chapter',
+      ...(job.state === 'running' ? ready(job) : { completed: 0, total: job.chapter.segments.length })
+    })),
     isBusy: () => [...jobs.values()].some(busy),
     list: () => [...jobs.values()].map(job => describe(job, false))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

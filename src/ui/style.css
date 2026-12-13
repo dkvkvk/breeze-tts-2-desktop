@@ -650,3 +650,21 @@ dialog.panel { padding:20px; overflow:auto; }
 #out-subtitles button:hover { background:var(--surface); }
 #out-master .master-settings { border-top:1px solid var(--line); margin-bottom:0; }
 #out-master summary { font-weight:600; font-size:13px; }
+#task-center { margin-bottom:10px; }
+#task-open { width:100%; border-radius:20px; background:var(--accent-soft); color:var(--accent); }
+#task-items { position:fixed; left:16px; bottom:148px; z-index:50; width:min(340px,90vw); max-height:60vh;
+  overflow:auto; border-radius:var(--r-md); background:var(--surface); border:1px solid var(--line-strong); box-shadow:var(--shadow); }
+#task-items section { padding:14px; display:grid; gap:8px; grid-template-columns:1fr auto; }
+#task-items section + section { border-top:1px solid var(--line); }
+#task-items :is(strong,progress,small) { grid-column:1/-1; width:100%; overflow-wrap:anywhere; }
+#task-items small,.drop-hint { color:var(--muted); }
+.drop-overlay { position:fixed; inset:0; display:grid; place-items:center; z-index:80; pointer-events:none;
+  background:color-mix(in srgb,var(--surface) 76%,transparent); backdrop-filter:blur(4px); }
+.drop-card { max-width:min(520px,85vw); padding:30px; border:1px dashed var(--accent); border-radius:var(--r-md);
+  background:var(--surface); color:var(--fg); text-align:center; overflow-wrap:anywhere; }
+.drop-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:12px; }
+.drop-hint { display:block; margin-top:8px; }
+.drop-dialog { width:min(510px,90vw); padding:22px; background:var(--surface); color:var(--fg); border:1px solid var(--line); border-radius:var(--r-md); }
+.drop-dialog .drop-card { display:grid; gap:6px; text-align:start; max-width:none; padding:10px; margin-top:14px; }
+.drop-dialog select { min-width:0; max-width:100%; }
+.drop-dialog > button { display:block; margin:16px auto 0; }

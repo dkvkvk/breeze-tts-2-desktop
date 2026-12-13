@@ -145,6 +145,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
             body: JSON.stringify({ path: m.path })
           }).then(function (r) { return r.json(); }).then(function (res) {
             if (!res.ok) { toast('切换失败：' + (res.error || '未知错误')); b.disabled = false; b.textContent = '切换'; return; }
+            VoiceTrackCore.bus.emit('models:changed');
             toast('已切换到 ' + m.file + '，服务重启中');
             $('bootText').textContent = '正在加载 ' + m.file;
             setTimeout(mdRefresh, 800);

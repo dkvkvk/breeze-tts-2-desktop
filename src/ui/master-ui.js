@@ -63,8 +63,17 @@ window.VoiceTrackMaster = (() => {
     async function exportAudio(format, inputs) {
       if (exporting) throw new Error('正在导出音频，请稍候。');
       exporting = true;
+      const page = container?.closest('[data-panel]')?.dataset.panel || 'outputs';
+      const id = 'master';
+      if (window.VoiceTrackMaster.running) {
+        exporting = false;
+        throw new Error('已有母带任务，请稍候。');
+      }
+      window.VoiceTrackMaster.running = true;
       controller = new AbortController();
       cancel.hidden = false;
+      VoiceTrackCore.bus.emit('task:progress', { id, kind: 'master', label: '母带导出', page,
+        count: '准备音频', done: 0, total: 8, stop: () => controller?.abort() });
       progress.textContent = '正在准备音频…';
       details.setAttribute('aria-busy', 'true');
       try {
@@ -97,6 +106,8 @@ window.VoiceTrackMaster = (() => {
         if (error.name === 'AbortError') throw new Error('已取消音频导出。');
         throw error;
       } finally {
+        window.VoiceTrackMaster.running = false;
+        VoiceTrackCore.bus.emit('task:finish', { id });
         progress.textContent = '';
         cancel.hidden = true;
         controller = null;

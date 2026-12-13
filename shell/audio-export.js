@@ -149,7 +149,7 @@ function bounded(value, fallback, min, max) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-function mixMaster(voice, music, options = {}, keepMusic = false) {
+function mixMaster(voice, music, options = {}, keepMusic = false, report) {
   const hasMusic = Boolean(music?.length);
   const leading = hasMusic ? Math.round(bounded(options.introSec, 0, 0, 15) * SAMPLE_RATE) : 0;
   const mix = new Float32Array(leading + voice.length);
@@ -164,6 +164,7 @@ function mixMaster(voice, music, options = {}, keepMusic = false) {
     }
     mix[leading + i] = value * gate;
   }
+  report?.(3);
   if (target !== undefined) {
     const measured = measureLoudness(mix);
     if (Number.isFinite(measured)) {
@@ -171,6 +172,7 @@ function mixMaster(voice, music, options = {}, keepMusic = false) {
       for (let i = leading; i < mix.length; i++) mix[i] *= gain;
     }
   }
+  report?.(4);
   const musicTrack = hasMusic && keepMusic ? new Float32Array(mix.length) : null;
   if (hasMusic) {
     const level = amplitude(bounded(options.musicDb, -18, -42, 0));
@@ -198,6 +200,7 @@ function mixMaster(voice, music, options = {}, keepMusic = false) {
       mix[i] += sample;
     }
   }
+  report?.(5);
   if (target !== undefined || hasMusic) limit(mix, musicTrack);
   return { mix, musicTrack, leading };
 }
@@ -360,12 +363,14 @@ function alignSrt(text, leading) {
   });
 }
 
-async function masterExport({ voiceWav, musicWav, options, format, srt, stems, zip }) {
+async function masterExport({ voiceWav, musicWav, options, format, srt, stems, zip, report }) {
   const voice = pcm24kWav(voiceWav);
   const music = musicWav && pcm24kWav(musicWav);
   const isRaw = options.preset !== 'audiobook' && options.preset !== 'podcast' && !music;
+  report?.(2);
   if (isRaw && format === 'wav') return voiceWav;
-  const rendered = isRaw ? { leading: 0 } : mixMaster(decodeSamples(voice), music && decodeSamples(music), options, format === 'zip');
+  const rendered = isRaw ? { leading: 0 } : mixMaster(decodeSamples(voice), music && decodeSamples(music), options, format === 'zip', report);
+  report?.(6);
   const pcm = isRaw ? voice : encodeSamples(rendered.mix);
   if (format === 'mp3') {
     return encodeMp3FromTimeline([{ chunks: [pcm], samples: pcm.length / 2 }], 0, SAMPLE_RATE);
@@ -571,6 +576,7 @@ if (!isMainThread && workerData?.audioExport) {
     voiceWav: Buffer.from(voiceWav),
     musicWav: musicWav && Buffer.from(musicWav),
     stems: stems && Buffer.from(stems),
+    report: workerData.reportStages ? stage => parentPort.postMessage({ stage }) : undefined,
     zip: require(zipPath)
   }).then(buffer => {
     const bytes = Uint8Array.from(buffer);

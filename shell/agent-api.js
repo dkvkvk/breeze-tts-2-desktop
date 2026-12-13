@@ -275,7 +275,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       return json(res, { code: 'request_failed', error: '本机服务无法处理请求。' }, 500);
     }
   }
-  return { handle, isBusy: () => jobs?.isBusy() ?? false };
+  return { handle, taskStatus: () => jobs?.taskStatus() || [], isBusy: () => jobs?.isBusy() ?? false };
 }
 
 module.exports = { createAgentApi };

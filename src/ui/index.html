@@ -48,6 +48,10 @@
       </section>
     </nav>
     <div class="side-foot">
+      <div id="task-center" hidden>
+        <button type="button" id="task-open" class="btn btn-sm" aria-controls="task-items" aria-expanded="false">当前任务</button>
+        <div id="task-items" aria-label="后台任务" hidden></div>
+      </div>
       <label class="theme-control">主题 <select id="theme-choice" aria-label="主题"><option value="system">跟随系统</option><option value="paper">浅色纸感</option><option value="dark">深色工作室</option></select></label>
       <div class="status" id="status"><i class="dot"></i><span id="statusText">连接中</span></div>
       <div class="side-meta" id="sideMeta"></div>
@@ -721,6 +725,7 @@
       <button class="btn btn-sm" id="diagnostics-close" type="button">关闭</button>
     </header>
     <div class="modal-body">
+      <label><input type="checkbox" id="task-notify"> 窗口在后台时，通知耗时超过 10 秒的配音任务结果</label>
       <pre class="api-code diagnostics-report" id="diagnostics-report" tabindex="0"></pre>
     </div>
     <footer class="modal-foot">
@@ -904,6 +909,8 @@
 <script src="models-ui.js"></script>
 <script src="modals-ui.js"></script>
 <script src="command-palette.js"></script>
+<script src="tasks.js"></script>
+<script src="dropzone.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

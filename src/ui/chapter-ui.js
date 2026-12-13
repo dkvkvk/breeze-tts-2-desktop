@@ -209,6 +209,26 @@ function bindChapter() {
     } catch (error) { toast(error.message); }
   });
 
+  VoiceTrackCore.bus.on('chapter:from-drop', async ({ text, title: importedTitle }) => {
+    if (submitting || busy()) return toast('请先等待章节任务结束。');
+    try {
+      const nextChapter = VoiceTrackChapter.readDocument(text, 'novel');
+      if (hasUnsavedChanges() && !await VoiceTrackCore.confirmDialog({
+        title: '打开导入文档？', message: '整篇配音已有未保存的修改，继续将替换当前草稿。', confirmText: '打开文档'
+      })) return;
+      if (submitting || busy()) return toast('已有章节任务在运行，暂未导入。');
+      source.value = nextChapter.source;
+      title.value = importedTitle;
+      gap.value = '500';
+      mode.value = nextChapter.mode;
+      history.value = '';
+      view('include-speakers').checked = false;
+      showProject(nextChapter);
+      switchTab('chapter');
+      toast('文档已送入整篇配音，可校对角色后保存。');
+    } catch (error) { toast(error.message); }
+  });
+
   view('parse').onclick = async () => {
     try {
       if (chapter && chapter.source === source.value && chapter.mode === mode.value) {

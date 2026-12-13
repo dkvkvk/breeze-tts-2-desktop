@@ -673,6 +673,14 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     setStage('synth', '准备合成…');
     let failed = 0;
     let lastFailReason = '';
+    let archived = false;
+    const progress = done => core.bus.emit('task:progress', {
+      id: 'director', kind: 'director', page: 'plugin:ai-director', label: 'AI 导演 · ' + storyboard.title,
+      done, total: storyboard.shots.length, count: done + '/' + storyboard.shots.length + ' 镜',
+      stop: () => abortCtrl?.abort()
+    });
+    let completed = onlyMissing ? storyboard.shots.filter((_, i) => usable(i)).length : 0;
+    progress(completed);
 
     try {
       await flush();
@@ -687,6 +695,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
         if (row) row.classList.add('is-running');
         try {
           await synthesizeShotWithRetry(i, abortCtrl.signal, 1);
+          progress(++completed);
         } catch (e) {
           if (e && e.name === 'AbortError') throw e;
           failed++;
@@ -710,6 +719,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
           srtText: finalSrt
         });
       }
+      archived = Boolean(saved && !failed);
       setStatus(failed
         ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
         : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请手动导出 WAV。', Boolean(failed || !saved));
@@ -726,6 +736,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       abortCtrl = null;
       setBusy(false);
       renderShots();
+      core.bus.emit('task:finish', { id: 'director', failed: !archived });
       if (failed || !finalWav) rebuildFinalMix();
     }
   }
@@ -788,6 +799,15 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   });
   const reverse = document.getElementById('chapter-director');
   if (reverse) reverse.hidden = false;
+  const offDrop = core.bus.on('director:from-drop', ({ text, title }) => {
+    if (busy) return api.toast('请稍后再导入，导演任务正在进行。');
+    projectAction(async () => {
+      const record = await projectRequest('/projects', 'POST', { title, article: text, board: null });
+      await history(record.id);
+      api.switchTab('plugin:ai-director');
+      await runStoryboard('local');
+    })();
+  });
   const offChapter = core.bus.on('director:from-chapter', spec => {
     if (busy) return api.toast('请等当前导演任务完成。');
     projectAction(async () => {
@@ -820,6 +840,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     dispose() {
       dead = true;
       unsubscribe();
+      offDrop();
       offChapter();
       if (reverse) reverse.hidden = true;
       core.blobRegistry.clear(root);

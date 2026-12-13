@@ -216,6 +216,8 @@ QuickSpeech.bind();
 bindConvertUI({ $, toast, speech: QuickSpeech });
 const restoreLastLongform = bindLongform();
 const refreshChapterHistory = bindChapter();
+VoiceTrackTasks.bind({ switchTab });
+VoiceTrackDropzone.bind({ switchTab, importVoices: voicesUI.impFiles });
 modelsUI.bindModel();
 voicesUI.bindImport();
 modalsUI.bindApi();

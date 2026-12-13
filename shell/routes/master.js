@@ -15,7 +15,7 @@ function validateOutputOptions(options) {
   });
 }
 
-module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs = () => null }) {
+module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs = () => null, report = () => {} }) {
   let mastering = false;
   return async (req, res) => {
     if (req.method === 'POST') {
@@ -23,6 +23,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
       const type = req.headers['content-type'] || '';
       if (!/^multipart\/form-data;/i.test(type)) return json(res, { error: '需要音频导出表单。' }, 415);
       mastering = true;
+      report(1);
       let worker;
       let terminated;
       const abort = () => {
@@ -82,11 +83,14 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
         if (res.destroyed) return;
         const transferList = [voiceWav, musicWav, stems].filter(Boolean);
         worker = new WorkerType(require.resolve('../audio-export'), {
-          workerData: { audioExport: { voiceWav, musicWav, stems, srt, options, format, zipPath: path.resolve(uiDir, 'audio.js') } },
+          workerData: { reportStages: true, audioExport: { voiceWav, musicWav, stems, srt, options, format, zipPath: path.resolve(uiDir, 'audio.js') } },
           transferList
         });
         const result = await new Promise((resolve, reject) => {
-            worker.once('message', resolve);
+            worker.on('message', result => {
+              if (Number.isInteger(result.stage)) report(result.stage);
+              else { report(7); resolve(result); }
+            });
             worker.once('error', reject);
             worker.once('exit', code => reject(new Error('母带处理已中止（' + code + '）。')));
         });
@@ -110,6 +114,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
         res.removeListener('close', abort);
         await terminated?.catch(() => {});
         mastering = false;
+        report(0);
       }
       return;
     }
