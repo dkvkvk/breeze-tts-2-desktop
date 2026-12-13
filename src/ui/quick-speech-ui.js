@@ -186,12 +186,13 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       fd.append('metadata', JSON.stringify({ display_name: displayName }));
       fetch('/api/voices', { method: 'POST', body: fd })
         .then(function (r) { if (!r.ok) throw new Error('保存失败 HTTP ' + r.status); return r.json(); })
+        .then(() => voicesUI.keepReference(fd.get('name'), finalBlob))
         .then(function () { return loadVoices(); })
         .then(function () {
           saveForm.hidden = true;
           saveVoiceBtn.disabled = true;
           saveVoiceBtn.textContent = '已存为音色';
-          toast('已将此次声音保存为「' + displayName + '」，可在长文与章节配音中锁定复用。');
+          toast('已将此次声音保存为「' + displayName + '」，可在整篇配音中锁定复用。');
         })
         .catch(function (e) { toast(String((e && e.message) || e)); })
         .finally(function () { saveGo.disabled = false; });
@@ -476,7 +477,10 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         f.append('ref_text', refText);
         f.append('name', name);
         if ($('c-desc').value.trim()) f.append('description', $('c-desc').value.trim());
-        return fetch('/api/voices', { method: 'POST', body: f });
+        return fetch('/api/voices', { method: 'POST', body: f }).then(async response => {
+          if (response.ok) await voicesUI.keepReference(name, wavFile);
+          return response;
+        });
       })
         .then(function (r) { if (!r.ok) throw new Error('保存失败 ' + r.status); return r.json(); })
         .then(function () { toast('已保存 ' + name); return loadVoices(); })

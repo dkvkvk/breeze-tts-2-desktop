@@ -62,6 +62,7 @@ function start(opts) {
   }
   const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
   const routes = [
+    [/^\/local\/voices-meta(?:\/|$)/, require('./routes/voices')({ backend })],
     [/^\/local\/diagnostics$/, createDiagnosticsRoutes({ backend, getPlugins })],
     [/^\/local\/(?:models|status|restart|runtime(?:-settings)?|model-use|download(?:-stop)?|quit|pick-model|voices-dir|logs-dir|voices\/[^/]+)$/, createModelRoutes({
       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort

@@ -72,6 +72,7 @@ module.exports = function createRoutes({ backend, hooks, busy, setChangingModel,
         fs.unlinkSync(target);
         removedFile = true;
       }
+      require('./voices').remove(backend.getPaths().dataRoot, voiceId);
       return json(res, { ok: true, id: voiceId, removedFile });
     }
     return json(res, { error: '接口或请求方法不受支持。' }, 404);

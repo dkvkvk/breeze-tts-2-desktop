@@ -15,6 +15,9 @@ const fail = msg => errors.push(msg);
 const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
 const buildFiles = pkg.build.files;
+for (const entry of ['routes/voices.js', 'ui/microphone.js', 'ui/mic-worklet.js']) {
+  if (!buildFiles.includes(entry)) fail('缺少独立模块登记: ' + entry);
+}
 const skip = new Set(['node_modules', 'runtime', 'ui', 'agent', 'assets', 'presets', '.git']);
 
 function walk(root, exclude = new Set()) {

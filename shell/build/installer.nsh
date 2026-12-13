@@ -80,6 +80,7 @@ Var UpgradeBackup
 
     !insertmacro VoiceTrackStage "models"
     !insertmacro VoiceTrackStage "voices"
+    !insertmacro VoiceTrackStage "voices-meta.json"
     !insertmacro VoiceTrackStage "design-presets.json"
     !insertmacro VoiceTrackStage "model-path.txt"
     !insertmacro VoiceTrackStage "chapter-jobs"
@@ -107,6 +108,7 @@ Var UpgradeBackup
   ${If} $UpgradeBackup != ""
     !insertmacro VoiceTrackRestore "models" "$INSTDIR"
     !insertmacro VoiceTrackRestore "voices" "$INSTDIR"
+    !insertmacro VoiceTrackRestore "voices-meta.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "design-presets.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "model-path.txt" "$INSTDIR"
     !insertmacro VoiceTrackRestore "chapter-jobs" "$INSTDIR"

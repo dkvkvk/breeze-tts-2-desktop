@@ -318,7 +318,7 @@ function bindLongform() {
   gap.addEventListener('change', refresh);
   copyInstruction.onclick = () => {
     const description = $('d-inst').value.trim();
-    if (!description) { toast('请先在音色设计页填写描述或套用预设。'); return; }
+    if (!description) { toast('请先在「快速配音 → 文字捏声」填写描述或套用预设。'); return; }
     instruction.value = description;
     refresh();
   };

@@ -205,6 +205,7 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       saveForm.append('description', inst);
       const saveRes = await fetch('/api/voices', { method: 'POST', body: saveForm });
       if (!saveRes.ok) throw new Error('保存音色失败');
+      await api.keepReference?.(voiceName, blob);
       await api.loadVoices();
       refreshVoices(voiceName);
       statusEl.textContent = '已为第一位说话人锁定音色「' + voiceName + '」。';

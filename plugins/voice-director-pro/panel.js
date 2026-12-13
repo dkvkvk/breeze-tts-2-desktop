@@ -116,6 +116,7 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
     const res = await fetch('/api/voices', { method: 'POST', body: f });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || data.error || '保存失败');
+    await api.keepReference?.(f.get('name'), blob);
     await api.loadVoices();
     refreshVoices();
     api.toast('已保存到音色库：' + name.trim());

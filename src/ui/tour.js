@@ -282,7 +282,7 @@
       id: 'chapter',
       onDone: function () {
         if (helpers && helpers.onComplete) helpers.onComplete();
-        toast('章节配音引导完成！点「生成整章」就能合成并导出成品。');
+        toast('整篇配音引导完成！点「生成整章」就能合成并导出成品。');
       },
       steps: [
         {

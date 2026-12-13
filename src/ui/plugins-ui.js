@@ -73,6 +73,7 @@
       switchTab: switchTab,
       getVoices: () => (state.voices || []).filter(v => v.saved),
       loadVoices: loadVoices,
+      keepReference: voicesUI.keepReference,
       buildSpeechForm: QuickSpeech.buildSpeechForm,
       downloadBlob: downloadBlob,
       saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
@@ -84,12 +85,12 @@
         const el = $('b-text');
         if (el) {
           if (el.value.trim() && el.value !== text && !await VoiceTrackCore.confirmDialog({
-            title: '替换长文稿件？', message: '长文配音里已有文稿，继续将替换原文。', confirmText: '替换文稿'
+            title: '替换长文稿件？', message: '整篇配音 → 单音色长文里已有文稿，继续将替换原文。', confirmText: '替换文稿'
           })) return;
           el.value = text;
           el.dispatchEvent(new Event('input'));
           switchTab('longform');
-          toast('已将处理后的文本发送到「长文配音」。');
+          toast('已将处理后的文本发送到「整篇配音 → 单音色长文」。');
         }
       },
       sendToChapter: async (text, title) => {
@@ -97,14 +98,14 @@
         const t = $('chapter-title');
         if (src) {
           if (src.value.trim() && src.value !== text && !await VoiceTrackCore.confirmDialog({
-            title: '替换章节稿件？', message: '章节配音里已有文稿，继续将替换原文。', confirmText: '替换文稿'
+            title: '替换章节稿件？', message: '整篇配音 → 多角色章节里已有文稿，继续将替换原文。', confirmText: '替换文稿'
           })) return;
           if (!$('chapter-review').hidden) $('chapter-edit-source').click();
           src.value = text;
           if (t && title) t.value = title;
           src.dispatchEvent(new Event('input'));
           switchTab('chapter');
-          toast('已将文本发送到「章节配音」，点击「识别对白并标注」即可开始。');
+          toast('已将文本发送到「整篇配音 → 多角色章节」，点击「识别对白并标注」即可开始。');
         }
       }
     };

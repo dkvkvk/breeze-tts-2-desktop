@@ -189,7 +189,7 @@
       empty.className = 'lib-empty';
       empty.textContent = cached.items.length
         ? '没有符合筛选条件的成品。'
-        : '还没有成品记录。你在「音色设计」「表演指挥」「AI 导演」「英语听力」等页面生成的音频都会自动归档到这里。';
+        : '还没有成品记录。你在「快速配音」「AI 导演」「英语听力工坊」等页面生成的音频都会自动归档到这里。';
       const action = VoiceTrackCore.el('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
         if (!cached.items.length) { switchTab('design'); return; }
         $('out-search').value = $('out-filter').value = '';
