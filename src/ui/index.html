@@ -270,6 +270,7 @@
         <button class="btn" id="v-zip" disabled>下载全部 ZIP</button>
         <span id="v-status" role="status">支持 WAV / MP3 / M4A / FLAC / OGG，完成后逐条归档。</span>
       </div>
+      <div id="v-master"></div>
       <div class="card" id="v-out" hidden>
         <div class="v-ab"><strong id="v-title"></strong>
           <button class="btn btn-sm" id="v-original">A · 原录音</button>
@@ -280,7 +281,6 @@
         <div class="v-wave">B<canvas id="v-wave-b" width="960" height="90" role="img" aria-label="变声波形"></canvas></div>
         <audio id="v-a" controls preload="auto" aria-label="原录音"></audio>
         <audio id="v-b" controls preload="auto" aria-label="变声成品"></audio>
-        <div id="v-master"></div>
         <button class="btn btn-sm" id="v-save">母带另存为新成品</button>
       </div>
       <ol id="v-queue" aria-label="变声队列"></ol>
@@ -705,7 +705,7 @@
     <div class="modal-body">
       <div class="tour-launch-grid">
         <button class="tour-card is-primary" id="help-tour-quick" type="button">
-          <span class="tour-card-badge">推荐 · 8 步 · 30 秒</span>
+          <span class="tour-card-badge">推荐 · 13 步</span>
           <strong>第一次做配音 →</strong>
           <span>认识模型、音色和成品库，用一段短台词试试文字捏声。</span>
         </button>
@@ -730,6 +730,14 @@
         <span><code>Esc</code> 关闭浮窗</span>
       </div>
 
+      <section class="api-block" aria-label="工作室配置备份">
+        <h3>配置备份与迁移</h3>
+        <p class="api-hint">迁移词典、剧组、预设、音色备注、设备偏好和导演分镜。不含模型、音频和凭据配置；文稿及备注会保留，请勿随意分享。</p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm" id="backup-export" data-backup="export">导出工作室配置备份</button>
+          <button type="button" class="btn btn-sm" id="backup-import" data-backup="import">导入工作室配置备份</button>
+        </div>
+      </section>
       <div class="api-block help-update-box">
         <div class="help-update-row">
           <span id="help-version">当前版本：—</span>
@@ -752,6 +760,11 @@
     </header>
     <div class="modal-body">
       <label><input type="checkbox" id="task-notify"> 窗口在后台时，通知耗时超过 10 秒的配音任务结果</label>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sm" data-backup="export">导出工作室配置备份</button>
+        <button type="button" class="btn btn-sm" data-backup="import">导入工作室配置备份</button>
+        <span class="api-hint">含工程文稿；不含模型、声音和密钥配置。</span>
+      </div>
       <pre class="api-code diagnostics-report" id="diagnostics-report" tabindex="0"></pre>
     </div>
     <footer class="modal-foot">
@@ -759,6 +772,22 @@
       <button class="btn btn-sm btn-primary" id="diagnostics-copy" type="button" disabled>复制诊断报告</button>
     </footer>
   </div>
+</dialog>
+
+<input type="file" id="backup-file" accept=".vtbak" hidden>
+<dialog id="backup-preview" class="panel backup-preview" aria-labelledby="backup-title" hidden>
+  <h2 id="backup-title">恢复工作室配置</h2>
+  <p id="backup-name"></p>
+  <table>
+    <thead><tr><th scope="col">内容</th><th scope="col">新增</th><th scope="col">覆盖</th><th scope="col">相同</th></tr></thead>
+    <tbody id="backup-counts"></tbody>
+  </table>
+  <p>确认后合并列表，以备份中的同名预设、剧组和同编号条目为准。本机独有条目不会删除。设备偏好和导演工程重启后生效。</p>
+  <p id="backup-status" role="status"></p>
+  <footer class="btn-row">
+    <button id="backup-close" type="button" class="btn">取消</button>
+    <button id="backup-confirm" type="button" class="btn btn-primary" disabled>确认导入</button>
+  </footer>
 </dialog>
 
 <dialog id="plugin-guide-modal" class="modal" aria-labelledby="guide-title" hidden>
@@ -879,7 +908,7 @@
   <div class="chapter-actions">
       <button type="button" class="btn btn-sm" data-all>全选</button>
       <button type="button" class="btn btn-sm" data-flip>反选</button>
-      <input type="text" maxlength="12" aria-label="章节范围" placeholder="例如 1–10">
+      <input type="text" maxlength="12" data-range-input aria-label="章节范围" placeholder="例如 1–10">
       <button type="button" class="btn btn-sm" data-range>按范围选择</button>
       <span id="chapter-book-count" role="status"></span>
     </div>
@@ -900,7 +929,7 @@
     <div class="chapter-actions">
       <button type="button" class="btn btn-sm" data-all>全选</button>
       <button type="button" class="btn btn-sm" data-flip>反选</button>
-      <input type="text" maxlength="12" aria-label="章节范围" placeholder="例如 1–10">
+      <input type="text" maxlength="12" data-range-input aria-label="章节范围" placeholder="例如 1–10">
       <button type="button" class="btn btn-sm" data-range>按范围选择</button>
       <span id="chapter-album-count" role="status"></span>
     </div>
@@ -983,6 +1012,7 @@
 <script src="convert-ui.js"></script>
 <script src="models-ui.js"></script>
 <script src="modals-ui.js"></script>
+<script src="backup-ui.js"></script>
 <script src="command-palette.js"></script>
 <script src="tasks.js"></script>
 <script src="dropzone.js"></script>

@@ -17,6 +17,8 @@ function createChapterCastQueue({ view, mode, gap, editor, getChapter, setSubmit
     refresh();
   }
 
+  VoiceTrackCore.bus.on('backup:restored', () => loadCastSheets());
+
   async function saveCastSheet() {
     if (!getChapter()) return;
     const nameInput = view('cast-name');
@@ -77,7 +79,7 @@ function createChapterCastQueue({ view, mode, gap, editor, getChapter, setSubmit
       update();
     };
     host.querySelector('[data-range]').onclick = () => {
-      const input = host.querySelector('input[type=text]');
+      const input = host.querySelector('[data-range-input]');
       const match = input.value.match(/^\s*(\d{1,3})\s*(?:[-–—至]\s*(\d{1,3}))?\s*$/u);
       const lo = Number(match?.[1]), hi = Number(match?.[2] || lo);
       if (!(lo >= 1 && hi >= lo && hi <= list.children.length)) {

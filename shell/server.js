@@ -65,6 +65,9 @@ function start(opts) {
   const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/backup\/(?:export|preview|import)$/, require('./routes/backup')({
+      backend, busy: () => busy() || renderLock.busy
+    })],
     [/^\/local\/book\/split$/, require('./book-splitter').createSplitRoute({
       repoPluginsDir: opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins')
     })],

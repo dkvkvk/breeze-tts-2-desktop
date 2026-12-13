@@ -163,4 +163,4 @@ function createLexicon(dataRoot) {
   };
 }
 
-module.exports = { applyLexicon, createLexicon, MAX_TEXT };
+module.exports = { validate, applyLexicon, createLexicon, MAX_TEXT };

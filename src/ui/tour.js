@@ -253,7 +253,7 @@
           selector: '[data-tab="chapter"]',
           side: 'right',
           title: '整篇配音（多角色章节 + 单音色长文）',
-          desc: '一个入口搞定整篇文章：可按需切换「多角色章节」自动识别对白，或「单音色长文」断点续跑，支持 WAV / MP3 / 分轨 / SRT。'
+          desc: '切换「多角色章节」或「单音色长文」。整本书可先「整本拆章」核对标题和剧组，完成后可在章节历史打包或合并做专辑。'
         },
         {
           selector: '#subtabs',
@@ -293,7 +293,20 @@
           side: 'right',
           before: function () { switchTab('outputs'); },
           title: '成品库：裁剪波形、校对字幕',
-          desc: '打开一条 WAV 成品，再点「开启区间裁剪」拖选或填起止时间。试听后另存，原音频与字幕不动。双击字幕或按 F2 可改字，Enter 保存。'
+          desc: '打开一条 WAV 成品，再点「开启区间裁剪」拖选或填起止时间。试听后另存，原音频与字幕不动。双击字幕或按 F2 可改字。母带精修可选去齿音和质感，并查看实测响度。'
+        },
+        {
+          selector: '#v-presets',
+          side: 'bottom',
+          before: function () { switchTab('convert'); },
+          title: '直接录一段，再用原声对比',
+          desc: '在变声转换直录，或一次拖入最多 20 条录音。选韵律预设和目标音色，生成后用 A/B 切换回听，满意可套用母带另存。'
+        },
+        {
+          selector: '#help-open',
+          side: 'bottom',
+          title: '迁移工作室配置',
+          desc: '换电脑前，从「帮助 → 诊断日志」或 Ctrl+K 导出配置备份。导入会先显示差异。备份不含密钥、模型和录音，但可能含私人稿件。'
         },
         {
           selector: '#plugins-open',
@@ -324,7 +337,7 @@
             if (helpers && helpers.fillDemoOnly) helpers.fillDemoOnly();
           },
           title: '① 粘贴正文或导入 TXT',
-          desc: '空白稿件会填入示例。也可以粘贴章节正文，或点「批量导入多章」建立队列。'
+          desc: '空白时会填入示例。可粘贴正文、批量导入章节文件，或用「整本拆章」处理 TXT、Markdown、DOCX、EPUB。'
         },
         {
           selector: '#chapter-parse',
@@ -350,7 +363,7 @@
           side: 'top',
           before: function () { switchTab('chapter'); },
           title: '④ 生成整章并导出多格式成品',
-          desc: '点这里即可顺序生成整章，并导出音频优化后的 WAV、轻量 MP3、按角色对齐的分轨 ZIP 和 SRT 字幕。'
+          desc: '点这里生成并导出 WAV、MP3、分轨与 SRT。完成多章后可打包专辑，统一响度并附章节表或时间戳。'
         }
       ]
     };

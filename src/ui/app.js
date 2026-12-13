@@ -222,6 +222,7 @@ modelsUI.bindModel();
 voicesUI.bindImport();
 modalsUI.bindApi();
 modalsUI.bindHelpAndUpdates();
+bindStudioBackup();
 bindCommandPalette({ switchTab });
 window.VoiceTrackOutputs?.bind();
 window.VoiceTrackPlugins?.bindPluginCenter();

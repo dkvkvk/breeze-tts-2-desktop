@@ -36,6 +36,8 @@ flowchart TB
 | `src/ui/microphone.js` · `src/ui/mic-worklet.js` | 录音权限、实时电平、首尾静音裁剪、24 kHz 单声道 WAV 与回听 |
 | `src/ui/*-ui.js` · `src/ui/outputs-player.js` | 按工作台和操作拆分的原生界面，包括章节精修、模型、音色、字幕与波形 |
 | `shell/lexicon.js` · `shell/audio-export.js` · `shell/outputs.js` | 双轨词典、母带 DSP、成品元数据与波形缓存 |
+| `shell/book-splitter.js` · `shell/book-album.js` | 有界整本拆章，按选定章节顺序和统一预设渲染专辑 ZIP |
+| `shell/backup.js` · `shell/routes/backup.js` | 配置备份、桌面预览确认、校验与原子恢复 |
 | `shell/routes/voices.js` | 有界音色元数据读写，按音色 ID 存取 24 kHz 参考原声 WAV |
 | `shell/agent-api.js` · `shell/mcp.cjs` | Agent HTTP v1 与 stdio MCP v2：词典、成品、章节和母带导出，兼容原工具 |
 | `plugins/ai-director/server.js` · `llm.js` · `projects.js` | AI 导演路由、模型扫描与分镜、工程和 Take 持久化 |
@@ -51,7 +53,9 @@ flowchart TB
 | `/local/lexicon/*` · `/local/design-presets` · `/local/cast-sheets` | 词典、音色预设与剧组表 |
 | `/local/voices-meta` · `/local/voices-meta/:id/reference` | 音色资料、原声读写与 Range 播放 |
 | `/local/document-import` · `/local/tasks` · `/local/task-notification` | 文件解析、任务轮询与桌面通知入口 |
-| `/local/master` · `/local/audio-export` | 母带 Worker 带并发锁；支持引用归档 WAV 并把结果另存到成品库 |
+| `/local/master` · `/local/audio-export` · `/local/master/measure` | 母带 Worker、独立 PCM 测量、归档 WAV 精修 |
+| `/local/book/split` · `/local/book/album` | 按文档格式拆章，或按已完成任务 ID 打包专辑 |
+| `/local/backup/export` · `/local/backup/preview` · `/local/backup/import` | 导出受限配置、验证并预览差异、按匹配的预览 ID 确认导入 |
 | `/local/outputs/*` | 归档、波形、音频 Range、SRT 校对、区间裁剪、批量 ZIP 和文件定位 |
 | `/local/plugins/*` · `/plugins/<id>/*` · `/local/update` | 插件目录、安装、静态资源和运行时接口，应用更新检查 |
 | `/local/diagnostics` | 环境与引擎摘要、已装插件、最近 200 条脱敏事件 |
@@ -62,8 +66,10 @@ flowchart TB
 
 - **双轨配音**。编辑器和字幕保留展示原文。合成入口将对应的朗读文本按词典规则处理后送入推理端。章节任务在开始时读取词典快照，保证该次任务内部读法一致。
 - **录音与试听**。Web Audio 采集音频，录音处理和试听均在本地。用户确认时才把处理后的 WAV 填入参考区；保存音色可将参考原声另存在 `voices/`，收藏、标签和备注等写到 `voices-meta.json`。按音色 ID 与试听短句复用本地缓存，变更词典、模型或参考时使缓存失效。
-- **母带和字幕**。Web Audio 将背景音乐解码为 PCM。Worker 处理响度、峰值和闪避混音。片头留白用相同的样本偏移对齐字幕和分轨。归档精修、桌面导出和 Agent 母带下载共用渲染槽；导出请求断开时终止 Worker，并在其退出后释放并发槽。
+- **母带和字幕**。Web Audio 将背景音乐解码为 PCM。Worker 执行去齿音侧链（6.2–8.8 kHz，最大衰减约 6 dB）、质感 EQ、响度归一、真峰值限制和闪避混音。指标来自 24 kHz 编码前 PCM，不从文件名或目标预设反推；静音返回 `null`。片头留白用相同的样本偏移对齐字幕和分轨。归档精修、桌面导出、Agent 母带下载与专辑渲染共用渲染槽；导出请求断开时终止 Worker，并在其退出后释放并发槽。
 - **成品库**。音频与字幕伴随 `outputs/index.json` 保存。单声道 PCM WAV 的 360 个波形区间缓存由文件大小、修改时间和状态变更时间标识。音频 Range 和批量 ZIP 按块读取。裁剪按采样帧复制 PCM16，添加边缘淡入淡出，并截取、平移 SRT，另存为新记录。就地校对只写当前成品的 SRT 文件。
 - **AI 导演**。编辑器在工程目录保存文稿、分镜、剧组与最近三版单镜录音。本地对白识别先解析整组引语，再按长度拆镜，镜头排序保留稳定 ID。章节导入/导出通过共享事件交接。质检先返回差异预览，应用后可撤销；成片使用当前有效的锁定或最新 Take。
 - **拖拽与任务**。全局入口避开已有局部拖放框。文档和音色包只经内置解析器在本机读取；任务中心结合渲染器事件与后台轮询。通知在主进程做前台判断与节流，只显示固定文案，不含稿件、音色、路径或密钥。
+- **变声队列**。录音控件与快速配音共享。源音频转为 24 kHz WAV 后依次送推理；A/B 同步依赖各自时长归一化后的播放进度，而非把原件裁成同长。完成即归档，已完成的音频不受后续取消影响。
+- **专辑与备份**。整本 EPUB 优先走 OPF/Spine 章节；其他格式可按标题或固定前缀拆分。专辑只接收已完成任务 ID，在 Worker 逐章渲染，以样本偏移合并字幕并流式打包 ZIP。`.vtbak` 的 STORE 条目只允许白名单内 JSON，校验文件与展开体积各不超过 16 MiB、最多 512 条，且匹配预览后才恢复；恢复失败时回滚，已有 Take 的冲突工程另存。备份排除凭据、权重、音频和无对应媒体的 Take 引用，但仍可能含私人文稿。
 - **本地诊断**。结构化事件只接受预设字段，写入 `logs/app.log`。文件约 2 MiB 时轮转，保留两份历史。用户可从帮助面板复制包含环境和事件的报告。

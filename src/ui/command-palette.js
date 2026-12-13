@@ -14,7 +14,40 @@ function bindCommandPalette({ switchTab }) {
   };
   const primary = { chapter: 'chapter-go', longform: 'b-go', design: 'd-go', clone: 'c-go', direct: 'r-go',
     convert: 'v-go', 'plugin:ai-director': 'aid-auto-all' };
+  function pluginFocus(id, control) {
+    const field = document.getElementById(control);
+    if (!field) return $('plugins-open').click();
+    switchTab('plugin:' + id);
+    if (control === 'vdp-batch-mode') {
+      field.value = 'matrix';
+      field.dispatchEvent(new Event('change'));
+    }
+    if (control === 'els-dictation' && !field.checked) field.click();
+    field.focus();
+  }
   const commands = [
+    ['导出工作室配置备份', 'beifen daochu backup export vtbak', 'backup-export'],
+    ['导入工作室配置备份', 'beifen daoru huifu backup import restore vtbak', 'backup-import'],
+    ['变声直录与 A/B 对比', 'bian sheng mic convert ab 录音 波形', () => {
+      switchTab('convert');
+      $('v-mic').querySelector('button')?.focus();
+    }],
+    ['整本拆章', 'zhengben chaizhang split book epub docx', () => {
+      switchTab('chapter');
+      $('chapter-book-open').click();
+    }],
+    ['母带 · 柔和去齿音与语音质感', 'quchiyin sibilance deesser tone lufs', () => {
+      let setting = document.querySelector('.tab:not([hidden]) .master-settings');
+      if (!setting || setting.closest('[hidden]')) {
+        switchTab('convert');
+        setting = $('v-master').querySelector('.master-settings');
+      }
+      setting.open = true;
+      setting.querySelector('.master-deesser').focus();
+    }],
+    ['英语听力 · 跟读留白', 'gendu shadowing english', () => pluginFocus('english-listening-studio', 'els-shadow')],
+    ['英语听力 · 挖空听写评分', 'tingxie dictation', () => pluginFocus('english-listening-studio', 'els-dictation')],
+    ['声音实验室 · 2×2 盲测', 'mangce voice lab matrix', () => pluginFocus('voice-director-pro', 'vdp-batch-mode')],
     ['发音词典', 'fayin cidian fycd lexicon dictionary', 'lexicon-open'],
     ['插件中心', 'chajian cj plugins', 'plugins-open'],
     ['模型管理', 'moxing mx models', 'model-open'],

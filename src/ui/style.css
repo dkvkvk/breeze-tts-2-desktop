@@ -734,3 +734,9 @@ input:is([type=checkbox],[type=radio]) { vertical-align:middle; margin-inline-en
 .master-deesser { order:-1; }
 .master-meter:not(:empty) { display:block; padding:4px 0; font-variant-numeric:tabular-nums; }
 @media(max-width:760px) { .master-fields label:has(.master-deesser) { grid-column:1/-1; } }
+.backup-preview { width:min(510px,92vw); max-height:88vh; overflow:auto; padding:24px; }
+.backup-preview table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.backup-preview :is(td,th) { padding:9px 6px; border-bottom:1px solid var(--line); text-align:right; }
+.backup-preview th:first-child { text-align:left; }
+.backup-preview p { line-height:1.6; font-size:13px; overflow-wrap:anywhere; }
+.backup-preview footer { justify-content:flex-end; }
