@@ -128,8 +128,10 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
     linesEl.replaceChildren();
     activeSegIndex = -1;
     pkg.segments.forEach((seg, idx) => {
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.className = 'els-line';
+      row.title = '播放第 ' + (idx + 1) + ' 句';
       row.dataset.idx = String(idx);
       const t = document.createElement('span');
       t.className = 'els-time';
@@ -140,11 +142,16 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
       const txt = document.createElement('span');
       txt.className = 'els-text' + (maskChk.checked ? ' is-masked' : '');
       txt.textContent = seg.display;
+      if (maskChk.checked) txt.setAttribute('aria-hidden', 'true');
       row.append(t, spk, txt);
       row.onclick = () => {
         activeSegIndex = idx;
         highlightLine(idx);
-        if (maskChk.checked) txt.classList.toggle('is-revealed');
+        if (maskChk.checked) {
+          const revealed = txt.classList.toggle('is-revealed');
+          if (revealed) txt.removeAttribute('aria-hidden');
+          else txt.setAttribute('aria-hidden', 'true');
+        }
         audioEl.currentTime = seg.startMs / 1000;
         audioEl.play().catch(() => {});
       };
@@ -155,7 +162,10 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
 
   function highlightLine(idx) {
     for (const el of linesEl.querySelectorAll('.els-line')) {
-      el.classList.toggle('is-active', Number(el.dataset.idx) === idx);
+      const current = Number(el.dataset.idx) === idx;
+      el.classList.toggle('is-active', current);
+      if (current) el.setAttribute('aria-current', 'true');
+      else el.removeAttribute('aria-current');
     }
   }
 
@@ -180,6 +190,8 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
     for (const el of linesEl.querySelectorAll('.els-text')) {
       el.classList.toggle('is-masked', maskChk.checked);
       el.classList.remove('is-revealed');
+      if (maskChk.checked) el.setAttribute('aria-hidden', 'true');
+      else el.removeAttribute('aria-hidden');
     }
   };
 

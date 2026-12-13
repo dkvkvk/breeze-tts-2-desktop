@@ -191,7 +191,8 @@
     activeTour = null;
     els().layer.hidden = true;
     $('app').inert = false;
-    previousFocus?.focus({ preventScroll: true });
+    if (previousFocus?.isConnected && isVisible(previousFocus)) previousFocus.focus({ preventScroll: true });
+    else $('help-open')?.focus({ preventScroll: true });
     if (completed && typeof doneCb === 'function') doneCb();
   }
 
@@ -199,7 +200,7 @@
     if (!tour || !tour.steps || !tour.steps.length) return;
     // Close any open modal before spotlighting the workspace
     for (const dialog of document.querySelectorAll('dialog.modal[open]')) VoiceTrackCore.modal.close(dialog);
-    previousFocus = document.activeElement;
+    if (!activeTour) previousFocus = document.activeElement;
     $('app').inert = true;
     activeTour = tour;
     renderStep(0);
@@ -216,14 +217,14 @@
         {
           selector: '#model-open',
           side: 'bottom',
-          title: '① 模型与加速开关',
+          title: '模型与加速开关',
           desc: '首次启动可以下载模型或选择已有的 GGUF 文件。点这里可切换模型，或在 GPU 与仅 CPU 之间切换。'
         },
         {
           selector: '#d-inst',
           side: 'bottom',
           before: function () { switchTab('design'); },
-          title: '② 用一句话“捏”出音色',
+          title: '用一句话“捏”出音色',
           desc: '不需要录音，直接写下想要的性别、年龄、语气或中英口音；下方可把喜欢的描述存为预设。',
           actionLabel: '填入示例音色与台词',
           onAction: function () {
@@ -238,39 +239,66 @@
           selector: '#d-events',
           side: 'bottom',
           before: function () { switchTab('design'); },
-          title: '③ 点一下插入笑声与叹气',
+          title: '点一下插入笑声与叹气',
           desc: '点击 [叹气]、[笑]、(sigh) 等标签可插入台词光标处，并自动拉高引导强度，让模型真正演出来。'
         },
         {
           selector: '#d-go',
           side: 'top',
           before: function () { switchTab('design'); },
-          title: '④ 边算边听，满意一键存为音色',
+          title: '边算边听，满意一键存为音色',
           desc: '点击「生成语音」即可流式试听；生成完后可直接点「存为音色」，后续在长文和章节里反复用同一个声音。'
         },
         {
           selector: '[data-tab="chapter"]',
           side: 'right',
-          title: '⑤ 整篇配音（多角色章节 + 单音色长文）',
+          title: '整篇配音（多角色章节 + 单音色长文）',
           desc: '一个入口搞定整篇文章：可按需切换「多角色章节」自动识别对白，或「单音色长文」断点续跑，支持 WAV / MP3 / 分轨 / SRT。'
         },
         {
           selector: '#subtabs',
           side: 'bottom',
           before: function () { switchTab('clone'); },
-          title: '⑥ 快速配音三合一：捏声 · 表演 · 克隆',
-          desc: '顶部子模式条一键切换「文字捏声」「选音色表演」和「录音克隆」，6 秒录音就能克隆专属人声并永久存入音色库。'
+          title: '快速配音三合一：捏声 · 表演 · 克隆',
+          desc: '顶部可切换「文字捏声」「选音色表演」「录音克隆」。已有录音或参考音色时，不必重新捏声。'
         },
         {
-          selector: '[data-tab="outputs"]',
+          selector: '#clone-mic button',
+          side: 'bottom',
+          before: function () {
+            switchTab('clone');
+            document.querySelector('#c-src [data-mode="upload"]')?.click();
+          },
+          title: '麦克风直录',
+          desc: '选「上传 / 直录」，点击「麦克风直录」。建议录 3–15 秒清晰人声；先回听，满意后填逐字稿，可立即克隆或存进音色库。'
+        },
+        {
+          selector: '.lib-tools',
+          side: 'bottom',
+          before: function () { switchTab('library'); },
+          title: '音色库：收藏、标签与两种试听',
+          desc: '收藏让常用音色置顶，也可用标签和关键词筛选。带参考录音的音色可直接听原声；点「试听合成」可以试听自选短句。'
+        },
+        {
+          selector: '#lexicon-open',
+          side: 'bottom',
+          title: '发音词典：改读法，不改字幕',
+          desc: '人名或多音字读错时，打开「发音词典」添加词条。预览可分别检查原文和朗读文本，字幕仍使用原句。'
+        },
+        {
+          selector: function () {
+            var trim = $('out-trim-toggle');
+            return isVisible(trim) ? trim : document.querySelector('[data-tab="outputs"]');
+          },
           side: 'right',
-          title: '⑦ 成品库：自动归档不怕丢',
-          desc: '在这里回听或下载已归档的作品和字幕。声音实验室的试音需另点「存为音色」或「下载 WAV」。'
+          before: function () { switchTab('outputs'); },
+          title: '成品库：裁剪波形、校对字幕',
+          desc: '打开一条 WAV 成品，再点「开启区间裁剪」拖选或填起止时间。试听后另存，原音频与字幕不动。双击字幕或按 F2 可改字，Enter 保存。'
         },
         {
           selector: '#plugins-open',
           side: 'bottom',
-          title: '⑧ 插件中心：按需装高阶玩法',
+          title: '插件中心：按需装高阶玩法',
           desc: '在插件中心点「安装」或「启用」，从侧栏打开插件。每个插件都有使用指南，按 F1 也能查看。'
         }
       ]
@@ -344,7 +372,14 @@
     window.addEventListener('scroll', schedulePosition, true);
     document.addEventListener('keydown', function (e) {
       if (!activeTour) return;
-      if (e.key === 'Escape') { e.preventDefault(); stop(false); }
+      if (e.key === 'Tab') {
+        const buttons = Array.from(u.pop.querySelectorAll('button')).filter(button => !button.hidden && !button.disabled);
+        const index = buttons.indexOf(document.activeElement);
+        if (buttons.length && (index < 0 || index === (e.shiftKey ? 0 : buttons.length - 1))) {
+          e.preventDefault();
+          buttons[e.shiftKey ? buttons.length - 1 : 0].focus();
+        }
+      } else if (e.key === 'Escape') { e.preventDefault(); stop(false); }
       else if (e.key === 'ArrowRight' || (e.key === 'Enter' && e.target.tagName !== 'BUTTON')) {
         e.preventDefault();
         if (activeIndex >= activeTour.steps.length - 1) stop(true);

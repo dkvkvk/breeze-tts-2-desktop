@@ -1,10 +1,10 @@
 <div class="vdp-wrap">
   <div class="vdp-grid">
     <div class="field">
-      <label class="label">试音方式</label>
-      <div class="seg vdp-seg">
-        <button type="button" class="is-on" data-vdp-mode="design">文字捏声</button>
-        <button type="button" data-vdp-mode="voice">已有音色</button>
+      <span class="label" id="vdp-mode-label">试音方式</span>
+      <div class="seg vdp-seg" role="group" aria-labelledby="vdp-mode-label">
+        <button type="button" class="is-on" data-vdp-mode="design" aria-pressed="true">文字捏声</button>
+        <button type="button" data-vdp-mode="voice" aria-pressed="false">已有音色</button>
       </div>
     </div>
     <div class="field" data-vdp-box="voice" hidden>
@@ -45,7 +45,7 @@
   <div class="vdp-actions">
     <button type="button" class="btn btn-primary" id="vdp-run">批量生成对比</button>
     <button type="button" class="btn btn-ghost" id="vdp-stop" disabled>停止</button>
-    <span class="vdp-status" id="vdp-status"></span>
+    <span class="vdp-status" id="vdp-status" role="status"></span>
   </div>
 
   <div class="vdp-results" id="vdp-results"></div>

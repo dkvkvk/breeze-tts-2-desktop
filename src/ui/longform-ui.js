@@ -64,7 +64,7 @@ function bindLongform() {
   let importing = false;
   let pollTimer = null;
   const { clear: clearPlayer, listen } = generatedAudio(player);
-  let name = 'breeze-长文配音';
+  let name = 'breeze-单音色长文';
 
   const isBusy = () => Boolean(job && (job.state === 'queued' || job.state === 'running'));
 
@@ -301,7 +301,7 @@ function bindLongform() {
       if (role.voiceId && Array.from(voice.options).some(o => o.value === role.voiceId)) {
         voice.value = role.voiceId;
       }
-      name = meta?.title || record.title || 'breeze-长文配音';
+      name = meta?.title || record.title || 'breeze-单音色长文';
       job = record;
       jobKey = settingsKey();
       makeRows(spec.segments.map(s => s.text));
@@ -392,7 +392,7 @@ function bindLongform() {
         if (!BreezeLongform.splitScript(value).length) throw new Error('TXT 中没有可合成的台词。');
         text.value = value;
       }
-      name = script.name.replace(/(?:\.breeze-project)?\.json$|\.txt$/i, '').trim() || 'breeze-长文配音';
+      name = script.name.replace(/(?:\.breeze-project)?\.json$|\.txt$/i, '').trim() || 'breeze-单音色长文';
     } catch (error) {
       toast(error.message);
     } finally {
@@ -431,7 +431,7 @@ function bindLongform() {
 
   async function downloadOutput(ext) {
     if (!job) return;
-    const safeName = (name || 'breeze-长文配音').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'breeze-长文配音';
+    const safeName = (name || 'breeze-单音色长文').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'breeze-单音色长文';
     try {
       const blob = await exportOutput(ext);
       downloadBlob(blob, safeName + '.' + ext);

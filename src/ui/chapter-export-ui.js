@@ -23,7 +23,7 @@ function createChapterExports({ view, request, jobPath, getJob, getTitle, dirty,
   }
 
   async function download(ext) {
-    const filename = (getTitle().trim() || getJob().title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '章节配音';
+    const filename = (getTitle().trim() || getJob().title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '多角色章节';
     try { downloadBlob(await exportOutput(ext), filename + '.' + ext); }
     catch (error) { toast(error.message); }
   }
@@ -51,7 +51,7 @@ function createChapterExports({ view, request, jobPath, getJob, getTitle, dirty,
   }
 
   async function downloadStems() {
-    const filename = (getTitle().trim() || getJob().title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '章节配音';
+    const filename = (getTitle().trim() || getJob().title).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || '多角色章节';
     const btn = view('stems');
     if (btn) btn.disabled = true;
     try {

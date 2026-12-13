@@ -45,15 +45,15 @@
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-wav" disabled>下载 WAV</button>
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-srt" disabled>下载 SRT</button>
     <button type="button" class="btn btn-sm btn-ghost" id="els-dl-json" disabled>导出时间轴 JSON</button>
-    <span class="els-status" id="els-status"></span>
+    <span class="els-status" id="els-status" role="status"></span>
   </div>
 
   <div class="els-player-box" id="els-player-box" hidden>
     <div class="els-player-top">
-      <audio id="els-audio" controls></audio>
+      <audio id="els-audio" aria-label="试听听力材料" controls></audio>
       <label class="els-toggle"><input type="checkbox" id="els-loop"> 单句循环</label>
       <label class="els-toggle"><input type="checkbox" id="els-mask"> 遮罩盲听</label>
     </div>
-    <div class="els-lines" id="els-lines"></div>
+    <div class="els-lines" id="els-lines" role="group" aria-label="逐句播放列表"></div>
   </div>
 </div>

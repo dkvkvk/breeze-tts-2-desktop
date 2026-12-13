@@ -59,7 +59,7 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     const ready = usable(idx);
     const isExpanded = expandedSet.has(idx);
     const fingerprint = JSON.stringify([idx, total, selection.has(shot.id), ready, info?.error, info?.durSec, isExpanded, idx === playingIdx,
-      shot.speaker, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), cast]);
+      shot.speaker, storyboard.shots[idx + 1]?.speaker, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), cast]);
     const cached = prior.get(shot.id);
     const expected = previous ? previous.nextSibling : target.firstChild;
     if (cached?.fingerprint === fingerprint && cached.shot === shot) {
@@ -100,30 +100,38 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
 
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
-    playBtn.className = 'aid-icon-btn' + (playingIdx === idx ? ' is-playing' : '');
+    playBtn.className = 'aid-icon-btn aid-shot-listen' + (playingIdx === idx ? ' is-playing' : '');
     playBtn.append(window.VoiceTrackCore.icon(playingIdx === idx ? 'pause' : 'play'));
-    playBtn.title = ready ? '试听本镜' : '生成并试听本镜';
+    playBtn.title = playingIdx === idx ? '停止试听本镜' : ready ? '试听本镜' : '生成并试听本镜';
     playBtn.onclick = e => {
       e.stopPropagation();
-      if (usable(idx)) playShotInline(idx);
-      else synthesizeOne(idx, playBtn);
+      if (usable(idx)) {
+        const restoreFocus = document.activeElement === playBtn;
+        playShotInline(idx);
+        if (restoreFocus) shotsEl.querySelector('[data-shot-idx="' + idx + '"] .aid-shot-listen')?.focus();
+      } else synthesizeOne(idx, playBtn);
     };
 
     const expBtn = document.createElement('button');
     expBtn.type = 'button';
-    expBtn.className = 'aid-icon-btn';
+    expBtn.className = 'aid-icon-btn aid-shot-toggle';
+    expBtn.title = isExpanded ? '收起镜头设置' : '展开镜头设置';
+    expBtn.setAttribute('aria-label', expBtn.title + ' ' + (idx + 1));
     expBtn.textContent = isExpanded ? '收起 ▴' : '精调 ▾';
     expBtn.onclick = e => {
       e.stopPropagation();
       if (expandedSet.has(idx)) expandedSet.delete(idx);
       else expandedSet.add(idx);
+      const restoreFocus = document.activeElement === expBtn;
       renderShots();
+      if (restoreFocus) shotsEl.querySelector('[data-shot-idx="' + idx + '"] .aid-shot-toggle')?.focus();
     };
 
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.checked = selection.has(shot.id);
-    check.setAttribute('aria-label', '选择镜头 ' + (idx + 1));
+    check.title = '选择镜头 ' + (idx + 1);
+    check.setAttribute('aria-label', check.title);
     check.onclick = event => event.stopPropagation();
     check.onchange = () => {
       if (check.checked) selection.add(shot.id);
@@ -138,6 +146,8 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     // 展开后的精细调整区
     const detail = document.createElement('div');
     detail.className = 'aid-shot-detail';
+    detail.id = 'aid-shot-detail-' + shot.id;
+    expBtn.setAttribute('aria-controls', detail.id);
     detail.hidden = !isExpanded;
 
     if (isExpanded) {
@@ -147,24 +157,28 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       const spkSel = document.createElement('select');
       for (const c of storyboard.cast) spkSel.add(new Option(c.name, c.name));
       spkSel.value = shot.speaker;
+      spkSel.setAttribute('aria-label', '本镜说话人');
       spkSel.onchange = () => { shot.speaker = spkSel.value; changed(); renderShots(); rebuildFinalMix(); };
 
       const sceneIn = document.createElement('input');
       sceneIn.type = 'text';
       sceneIn.value = shot.scene || '';
       sceneIn.placeholder = '分镜场景备注';
+      sceneIn.setAttribute('aria-label', sceneIn.placeholder);
       sceneIn.oninput = () => { shot.scene = sceneIn.value; changed(); };
 
       const instIn = document.createElement('input');
       instIn.type = 'text';
       instIn.value = shot.instruction || '';
       instIn.placeholder = '表演语气指令（如：低沉缓慢、略带焦急）';
+      instIn.setAttribute('aria-label', '本镜表演语气指令');
       instIn.oninput = () => { shot.instruction = instIn.value; changed(); };
 
       g.append(spkSel, sceneIn, instIn);
 
       const ta = document.createElement('textarea');
       ta.rows = 2;
+      ta.setAttribute('aria-label', '第 ' + (idx + 1) + ' 镜台词');
       ta.value = shot.text;
       ta.maxLength = 1000;
       ta.oninput = () => { shot.text = ta.value; prev.textContent = ta.value || '（空台词）'; changed(); clearFinal(); };
@@ -176,13 +190,15 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       const cfgLbl = document.createElement('span'); cfgLbl.className = 'aid-hint'; cfgLbl.textContent = '引导';
       const cfgIn = document.createElement('input');
       cfgIn.className = 'aid-detail-num'; cfgIn.type = 'number'; cfgIn.step = '0.1'; cfgIn.min = '1.0'; cfgIn.max = '3.0';
-      cfgIn.value = String(shot.cfgScale || 1.6);
+      cfgIn.value = String(shot.cfgScale ?? 1.6);
+      cfgIn.setAttribute('aria-label', '本镜引导强度');
       cfgIn.oninput = () => { shot.cfgScale = Math.min(3, Math.max(1, Number(cfgIn.value) || 1.6)); changed(); };
 
-      const pLbl = document.createElement('span'); pLbl.className = 'aid-hint'; pLbl.textContent = '停顿ms';
+      const pLbl = document.createElement('span'); pLbl.className = 'aid-hint'; pLbl.textContent = '停顿（毫秒）';
       const pauseIn = document.createElement('input');
-      pauseIn.className = 'aid-detail-num'; pauseIn.type = 'number'; pauseIn.step = '50'; pauseIn.min = '100'; pauseIn.max = '3000';
-      pauseIn.value = String(shot.pauseMs || 550);
+      pauseIn.className = 'aid-detail-num'; pauseIn.type = 'number'; pauseIn.step = '50'; pauseIn.min = '0'; pauseIn.max = '3000';
+      pauseIn.value = String(shot.pauseMs ?? 550);
+      pauseIn.setAttribute('aria-label', '本镜结束后停顿毫秒');
       pauseIn.oninput = () => { shot.pauseMs = Math.min(3000, Math.max(0, Number(pauseIn.value) || 0)); changed(); };
       pauseIn.onchange = rebuildFinalMix;
 
@@ -199,12 +215,13 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       tools.className = 'aid-actions';
       for (const [action, title, disabled] of [
         ['up', '上移', !idx], ['down', '下移', idx === total - 1],
-        ['insert', '下方插入'], ['split', '按光标拆分'], ['merge', '合并下一镜', idx === total - 1]
+        ['insert', '下方插入'], ['split', '按光标拆分'], ['merge', '合并下一镜', idx === total - 1 || storyboard.shots[idx + 1]?.speaker !== shot.speaker]
       ]) {
         const button = document.createElement('button');
         button.className = 'btn btn-sm';
         button.type = 'button';
         button.textContent = title;
+        button.title = action === 'merge' ? '合并相邻的同一角色镜头' : action === 'split' ? '在台词光标处拆分' : title;
         button.disabled = Boolean(disabled);
         button.onclick = () => editShot(idx, action, ta.selectionStart);
         tools.append(button);

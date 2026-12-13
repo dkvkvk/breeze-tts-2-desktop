@@ -4,15 +4,15 @@
     <label>当前名称 <input id="aid-project-title" type="text" maxlength="80" aria-label="工程名称" placeholder="输入名称，自动保存"></label>
     <button type="button" class="btn btn-sm" id="aid-project-new" disabled>新建空白工程</button>
     <button type="button" class="btn btn-sm btn-ghost" id="aid-project-delete" disabled>删除当前工程</button>
-    <span class="aid-hint" id="aid-project-status" role="status"></span>
+    <span class="aid-hint" id="aid-project-status" role="status" role="status"></span>
   </div>
   <!-- Agent 4 阶段流水线进度条 -->
   <div class="aid-stepper" id="aid-stepper">
-    <div class="aid-step is-active" data-step="input"><i>1</i><span>导入文稿</span></div>
+    <div class="aid-step is-active" data-step="input" aria-current="step"><i>1</i><span>导入文稿</span></div>
     <div class="aid-step" data-step="plan"><i>2</i><span>AI 分镜编排</span></div>
     <div class="aid-step" data-step="synth"><i>3</i><span>全自动配音</span></div>
     <div class="aid-step" data-step="export"><i>4</i><span>成片导出</span></div>
-    <div class="aid-step-progress" id="aid-step-progress"></div>
+    <div class="aid-step-progress" id="aid-step-progress" role="status"></div>
   </div>
 
   <!-- 宽屏左右分栏 / 窄屏自动单栏 -->
@@ -56,7 +56,7 @@
           </div>
           <div class="aid-model-drawer" id="aid-model-drawer" hidden>
             <div class="aid-model-bar">
-              <input id="aid-model-filter" type="text" placeholder="筛选模型名…">
+              <input id="aid-model-filter" type="text" aria-label="筛选模型名" placeholder="筛选模型名…">
               <label class="aid-chk"><input type="checkbox" id="aid-model-free"> 仅看免费</label>
               <span class="aid-hint" id="aid-model-count"></span>
               <button type="button" class="btn btn-sm btn-ghost" id="aid-model-close">收起</button>
@@ -80,7 +80,7 @@
         </div>
         <div class="aid-drop-hint">支持拖拽或导入：TXT / MD / Word(.docx) / EPUB / SRT / VTT / ASS / HTML / JSON / CSV / RTF（自动识别 GBK/UTF-8）</div>
 
-        <textarea id="aid-article" rows="8" maxlength="300000" placeholder="粘贴或拖入任意文本文档，长文自动分段连贯编排…"></textarea>
+        <textarea id="aid-article" aria-label="导入或编辑原始文稿" rows="8" maxlength="300000" placeholder="粘贴或拖入任意文本文档，长文自动分段连贯编排…"></textarea>
 
         <div class="aid-style-row">
           <select id="aid-style" aria-label="制作风格">
@@ -98,7 +98,7 @@
           <button type="button" class="btn btn-sm" id="aid-plan-llm">仅 AI 分镜</button>
           <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" hidden disabled>停止</button>
         </div>
-        <div class="aid-status" id="aid-status"></div>
+        <div class="aid-status" id="aid-status" role="status"></div>
         <div class="aid-actions" id="aid-qa" hidden>
           <button type="button" class="btn btn-sm" id="aid-critic" disabled>AI 质检修复</button>
           <label class="aid-chk"><input type="checkbox" id="aid-critic-model"> 使用已配置的 AI 模型</label>
@@ -136,10 +136,10 @@
             </div>
           </div>
 
-          <div class="aid-prog-bar" id="aid-prog-wrap" hidden><i id="aid-prog-fill"></i></div>
+          <div class="aid-prog-bar" id="aid-prog-wrap" role="progressbar" aria-label="全篇配音进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i id="aid-prog-fill"></i></div>
 
           <div class="aid-result" id="aid-result" hidden>
-            <audio id="aid-player" controls></audio>
+            <audio id="aid-player" aria-label="试听 AI 导演成片" controls></audio>
             <div id="aid-master"></div>
             <div class="aid-actions">
               <button type="button" class="btn btn-sm btn-primary" id="aid-dl-wav">导出 WAV</button>

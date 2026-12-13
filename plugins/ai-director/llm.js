@@ -141,6 +141,8 @@ const cue = '([\\p{Script=Han}·]{2,8}?)\\s*' + modifier + verb;
 const leading = new RegExp('(?:^|[。！？!?；;，,\\n])\\s*' + cue + '\\s*[：:，,]?\\s*$', 'u');
 const following = new RegExp('^[，, \\t]*' + cue + '[ \\t]*(?:[。！？，,!?.]|(?=\\n|$))', 'u');
 const labelBefore = /(?:^|[。！？!?；;，,\n])\s*([\p{L}\p{N}·._-]{1,16})[：:]\s*$/u;
+const bareCue = new RegExp('^' + modifier + verb + '$', 'u');
+const isNamedCue = name => name && !/^(?:[他她它你我咱]|有人|那人|两人|众人|对方|接着|忽然|突然)/u.test(name);
 const closers = { '“': '”', '「': '」', '『': '』', '"': '"' };
 
 function* localDialogueParts(source) {
@@ -152,17 +154,22 @@ function* localDialogueParts(source) {
     const close = source.indexOf(closers[opening[0]], quotes.lastIndex);
     if (close < 0) continue;
     const before = source.slice(cursor, opening.index);
-    const lead = leading.exec(before) || labelBefore.exec(before);
-    const after = !lead && following.exec(source.slice(close + 1, close + 65));
+    const potential = leading.exec(before);
+    const cueText = potential?.[0].replace(/^[。！？!?；;，,\s]+|[：:，,\s]+$/gu, '');
+    // A stand-alone speaking cue ("急切地问") and an unnamed pronoun ("她轻声说")
+    // are narration, not names. Don't reclassify them as explicit labels.
+    const lead = potential ? isNamedCue(potential[1]) && !bareCue.test(cueText) ? potential : null : labelBefore.exec(before);
+    const followingCue = following.exec(source.slice(close + 1, close + 65));
+    const after = isNamedCue(followingCue?.[1]) && (!lead || lead[1] === followingCue[1]) ? followingCue : null;
     const speaker = lead?.[1] || after?.[1] || (recent.length === 2 && !before.trim() ? recent[0] : '');
     const text = source.slice(quotes.lastIndex, close).trim();
     quotes.lastIndex = close + 1;
-    if (!text || !speaker) continue;
+    if (!text) continue;
     yield { text: lead ? before.slice(0, lead.index + lead[0].indexOf(lead[1])) : before };
-    yield { text, speaker };
+    yield { text, speaker, quoted: true };
     cursor = close + 1 + (after?.[0]?.length || 0);
     quotes.lastIndex = cursor;
-    if (recent.at(-1) !== speaker) {
+    if (speaker && recent.at(-1) !== speaker) {
       recent.push(speaker);
       if (recent.length > 2) recent.shift();
     }
@@ -189,7 +196,7 @@ function heuristicStoryboard(article, style, voices = []) {
   cast.set('旁白', { name: '旁白', voiceId: firstVoice, voiceDesign: '沉稳清澈的纪录片旁白声线，节奏从容' });
 
   for (const chunk of localDialogueParts(source)) {
-    const parts = chunk.speaker ? dialogueShots(chunk.text)
+    const parts = chunk.quoted ? dialogueShots(chunk.text)
       : chunk.text.split(/\n+/).flatMap(line => line.match(/[^。！？!?]+[。！？!?]+[”"」』]?|[^。！？!?]+/g) || []);
     for (const rawPart of parts) {
       const part = rawPart.trim();
@@ -201,7 +208,7 @@ function heuristicStoryboard(article, style, voices = []) {
       let pauseMs = 550;
 
       if (!chunk.speaker) {
-        const label = roleLabel.exec(part);
+        const label = !chunk.quoted && roleLabel.exec(part);
         if (label) { speaker = label[1]; text = label[2].trim(); }
         else if (style === 'podcast') { speaker = shots.length % 2 === 0 ? '主播A' : '嘉宾B'; }
       }

@@ -56,6 +56,7 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
       mode = btn.dataset.vdpMode;
       for (const b of root.querySelectorAll('[data-vdp-mode]')) {
         b.classList.toggle('is-on', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
       }
       modeBoxVoice.hidden = mode !== 'voice';
       modeBoxDesign.querySelector('label').textContent = mode === 'voice'
@@ -165,6 +166,7 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
 
         const audio = document.createElement('audio');
         audio.controls = true;
+        audio.setAttribute('aria-label', '试听 ' + v.label);
         samples.set(audio, blob);
         attachSample(audio, blob);
 
@@ -174,12 +176,14 @@ VoiceTrackPlugins.register('voice-director-pro', function (root, api) {
         dlBtn.type = 'button';
         dlBtn.className = 'btn btn-sm btn-ghost';
         dlBtn.textContent = '下载 WAV';
+        dlBtn.title = '下载 ' + v.label + ' WAV';
         dlBtn.onclick = () => api.downloadBlob(blob, 'lab-' + (i + 1) + '.wav');
 
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
         saveBtn.className = 'btn btn-sm';
         saveBtn.textContent = '存为音色';
+        saveBtn.title = '将 ' + v.label + ' 保存到音色库';
         saveBtn.onclick = () => saveAsVoice(blob, text, v.inst).catch(e => api.toast(e.message));
 
         foot.append(dlBtn, saveBtn);

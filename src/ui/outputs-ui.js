@@ -121,7 +121,11 @@
       row.classList.toggle('is-playing', active);
       const button = row.querySelector('.out-play-btn');
       const icon = active && !paused ? 'pause' : 'play';
-      if (button.dataset.icon !== icon) { button.replaceChildren(VoiceTrackCore.icon(icon)); button.dataset.icon = icon; }
+      if (button.dataset.icon !== icon) {
+        button.replaceChildren(VoiceTrackCore.icon(icon));
+        button.dataset.icon = icon;
+        VoiceTrackCore.labelIconButton(button, icon === 'pause' ? '暂停播放' : '播放成品');
+      }
     }
   }
 
@@ -238,7 +242,7 @@
       playBtn.type = 'button';
       playBtn.className = 'btn btn-sm out-play-btn' + (playingId === item.id ? ' btn-primary' : '');
       playBtn.textContent = '▶';
-      playBtn.title = '播放 / 暂停';
+      VoiceTrackCore.labelIconButton(playBtn, '播放成品');
       playBtn.onclick = () => playItem(item);
 
       const main = document.createElement('div');
@@ -258,7 +262,7 @@
       star.type = 'button';
       star.className = 'btn btn-sm btn-ghost';
       star.append(VoiceTrackCore.icon('star'));
-      star.setAttribute('aria-label', item.favorite ? '取消星标' : '添加星标');
+      VoiceTrackCore.labelIconButton(star, item.favorite ? '取消星标' : '添加星标');
       star.setAttribute('aria-pressed', String(item.favorite));
       star.onclick = () => update(item, { favorite: !item.favorite }).catch(error => toast(error.message));
       head.append(star, title, badge, meta);
@@ -314,7 +318,7 @@
       delBtn.type = 'button';
       delBtn.className = 'btn btn-sm btn-ghost';
       delBtn.append(VoiceTrackCore.icon('trash'));
-      delBtn.setAttribute('aria-label', '删除成品');
+      VoiceTrackCore.labelIconButton(delBtn, '删除成品');
       delBtn.onclick = async () => {
         if (!await VoiceTrackCore.confirmDialog({ message: '删除成品「' + item.title + '」及其音频和字幕？', danger: true })) return;
         try {

@@ -22,8 +22,12 @@ export function bindProvider(root, q, api, setStatus) {
   }
 
   for (const chip of root.querySelectorAll('#aid-presets .aid-pill')) {
+    chip.setAttribute('aria-pressed', 'false');
     chip.onclick = () => {
-      for (const c of root.querySelectorAll('#aid-presets .aid-pill')) c.classList.toggle('is-on', c === chip);
+      for (const c of root.querySelectorAll('#aid-presets .aid-pill')) {
+        c.setAttribute('aria-pressed', String(c === chip));
+        c.classList.toggle('is-on', c === chip);
+      }
       urlEl.value = chip.dataset.url || '';
       modelEl.value = chip.dataset.model || '';
       if (/openrouter\.ai/i.test(urlEl.value) && !keyEl.value.trim()) {
@@ -88,6 +92,8 @@ export function bindProvider(root, q, api, setStatus) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'aid-model-item' + (m.id === cur ? ' is-selected' : '');
+      item.title = m.id;
+      item.setAttribute('aria-pressed', String(m.id === cur));
       const left = document.createElement('span');
       left.className = 'aid-model-id';
       left.textContent = m.id;

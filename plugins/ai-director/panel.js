@@ -265,6 +265,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       const k = el.dataset.step;
       const i = order.indexOf(k);
       el.classList.toggle('is-active', i === idx);
+      if (i === idx) el.setAttribute('aria-current', 'step');
+      else el.removeAttribute('aria-current');
       el.classList.toggle('is-done', i < idx);
     }
     if (progressText !== undefined) stepProg.textContent = progressText;
@@ -297,10 +299,15 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     playingIdx = -1;
   }
 
+  function setProgress(percent) {
+    progFill.style.width = percent + '%';
+    progWrap.setAttribute('aria-valuenow', String(percent));
+  }
+
   function clearShotUrls() {
     stopPreview();
     progWrap.hidden = true;
-    progFill.style.width = '0%';
+    setProgress(0);
     shotClips = [];
     expandedSet.clear();
     selection.clear();
@@ -396,6 +403,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       head.textContent = role.name;
 
       const sel = document.createElement('select');
+      sel.setAttribute('aria-label', role.name + '的参考音色');
       sel.add(new Option('按声线描述捏声（首句锁定）', ''));
       for (const v of voices) {
         sel.add(new Option((v.metadata && v.metadata.display_name) || v.id, v.id));
@@ -407,6 +415,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       desc.type = 'text';
       desc.value = role.voiceDesign || '';
       desc.placeholder = '角色声线描述';
+      desc.setAttribute('aria-label', role.name + '的声线描述');
       desc.oninput = () => { role.voiceDesign = desc.value; changed(); };
 
       card.append(head, sel, desc);
@@ -688,7 +697,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       for (let i = 0; i < total; i++) {
         if (onlyMissing && usable(i)) continue;
         const pct = Math.round((i / total) * 100);
-        progFill.style.width = pct + '%';
+        setProgress(pct);
         setStage('synth', (i + 1) + ' / ' + total + ' 镜');
         setStatus('全自动配音：第 ' + (i + 1) + ' / ' + total + ' 镜（' + storyboard.shots[i].speaker + '）…', false);
         const row = shotsEl.querySelector('[data-shot-idx="' + i + '"]');
@@ -704,7 +713,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
         renderShots();
       }
       rebuildFinalMix();
-      progFill.style.width = '100%';
+      setProgress(100);
       setStage('export', failed ? ('完成（' + failed + ' 镜失败可重试）') : '全篇已完成');
       let saved = false;
       if (!failed && finalWav && typeof api.saveOutput === 'function') {

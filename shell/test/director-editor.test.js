@@ -43,3 +43,15 @@ test('insert, split and merge preserve speaker, content and unique IDs', async (
   assert.throws(() => arrange(shots, 0, 'merge'));
   assert.throws(() => arrange(shots, 0, 'split', 0));
 });
+
+test('unresolved speech cues never create adverb or pronoun voices and keep complete quoted text', () => {
+  const result = heuristicStoryboard('苏晴冲进门来，急切地问：“你好。还营业吗？”\n“先看看。”她轻声说。', 'audiobook');
+  assert.deepEqual(result.cast.map(role => role.name), ['旁白']);
+  assert.ok(result.shots.some(shot => shot.text === '你好。还营业吗？'));
+  assert.ok(result.shots.some(shot => shot.text === '先看看。'));
+});
+
+test('a matching trailing speech cue is consumed but does not split or alter a named quote', () => {
+  assert.deepEqual(parse('店主说：“开了。进来吧。”店主说道。'),
+    [['店主', '开了。进来吧。']]);
+});

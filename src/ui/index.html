@@ -466,7 +466,7 @@
               <button id="chapter-line-inst" type="button" hidden>语气</button>
               <button id="chapter-preview-mark" type="button" hidden>试听</button>
               <button id="chapter-rerun-mark" type="button" hidden>重录</button>
-              <button id="chapter-dismiss-tools" type="button" aria-label="关闭批注工具">×</button>
+              <button id="chapter-dismiss-tools" type="button" aria-label="关闭批注工具" title="关闭批注工具">×</button>
             </div>
             <form id="chapter-inst-form" class="chapter-selection-panel" hidden>
               <label class="field"><span class="label">单句表演指令（留空沿用角色默认）</span>
@@ -815,16 +815,16 @@
   </div>
 </dialog>
 
-<div id="tour-layer" class="tour-layer" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
-  <div id="tour-ring" class="tour-ring"></div>
+<div id="tour-layer" class="tour-layer" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-desc">
+  <div id="tour-ring" class="tour-ring" aria-hidden="true"></div>
   <div id="tour-pop" class="tour-pop">
-    <div id="tour-arrow" class="tour-arrow"></div>
+    <div id="tour-arrow" class="tour-arrow" aria-hidden="true"></div>
     <div class="tour-head">
       <div class="tour-progress">
-        <span id="tour-step-num" class="tour-step-num">1 / 7</span>
-        <span id="tour-dots" class="tour-dots"></span>
+        <span id="tour-step-num" class="tour-step-num" aria-live="polite"></span>
+        <span id="tour-dots" class="tour-dots" aria-hidden="true"></span>
       </div>
-      <button id="tour-close" class="tour-close" type="button" aria-label="退出引导">×</button>
+      <button id="tour-close" class="tour-close" type="button" aria-label="退出引导" title="退出引导">×</button>
     </div>
     <h3 id="tour-title" class="tour-title"></h3>
     <p id="tour-desc" class="tour-desc"></p>

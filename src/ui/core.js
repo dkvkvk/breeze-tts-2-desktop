@@ -61,6 +61,12 @@ const VoiceTrackCore = (() => {
     return node;
   }
 
+  function labelIconButton(button, label) {
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+    return button;
+  }
+
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
@@ -170,7 +176,7 @@ const VoiceTrackCore = (() => {
     };
   }
 
-  return { api, bus, el, esc, icon, toast, confirmDialog, blobRegistry, debounce, modal };
+  return { api, bus, el, esc, icon, labelIconButton, toast, confirmDialog, blobRegistry, debounce, modal };
 })();
 if (typeof window !== 'undefined') window.VoiceTrackCore = VoiceTrackCore;
 if (typeof module === 'object' && module.exports) module.exports = VoiceTrackCore;

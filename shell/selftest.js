@@ -121,20 +121,32 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     window.addEventListener('error', event => studioPageErrors.push(event.message));
     window.addEventListener('unhandledrejection', event => studioPageErrors.push(String(event.reason)));
   })()`);
+  if (hasDirector) await js(`(async () => {
+    const api = VoiceTrackCore.api.json;
+    const { installed } = await api('/local/plugins?catalog=0');
+    for (const id of ['english-listening-studio', 'text-normalizer', 'voice-director-pro']) {
+      if (!installed.some(item => item.id === id)) await api('/local/plugins/install', { method: 'POST', json: { id } });
+    }
+    await VoiceTrackPlugins.refreshPlugins(false);
+  })()`);
   for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
     w.setContentSize(width, height);
     await delay(150);
     const result = await js(`(async () => {
-      const pages = ['chapter', 'design', 'library', 'outputs', 'convert'${hasDirector ? ", 'plugin:ai-director'" : ''}];
+      const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert'];
+      if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer', 'plugin:voice-director-pro');
       const issues = [];
       let total = 0;
       for (const theme of ['paper', 'dark']) {
         VoiceTrackTheme.set(theme);
         for (const page of pages) {
-          document.querySelector('[data-tab="' + page + '"]').click();
+          switchTab(page);
           await new Promise(resolve => requestAnimationFrame(resolve));
           const panel = document.querySelector('[data-panel="' + page + '"]');
           const main = document.querySelector('.main');
+          const unnamed = [...document.querySelectorAll('button:has(svg)')].filter(button =>
+            !button.textContent.trim() && button.getClientRects().length && (!button.title || !button.getAttribute('aria-label')));
+          if (unnamed.length) issues.push({ page, theme, icons: unnamed.map(button => button.id || button.className) });
           if (!panel || panel.hidden || document.documentElement.dataset.theme !== theme ||
               document.documentElement.scrollWidth > innerWidth + 1 || main.scrollWidth > main.clientWidth + 1) {
             issues.push({ page, theme, width: document.documentElement.scrollWidth, main: [main.clientWidth, main.scrollWidth] });
@@ -144,7 +156,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       }
       return { width: innerWidth, height: innerHeight, total, issues };
     })()`);
-    check(width + '×' + height + ' 双主题核心页与 AI 导演无横向溢出',
+    check(width + '×' + height + ' 双主题全部工作模式与插件无横向溢出，图标按钮具名',
       !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
   }
 
