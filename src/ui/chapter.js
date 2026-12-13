@@ -74,8 +74,8 @@ const VoiceTrackChapter = (longform => {
     return chapter;
   }
 
-  const cueModifiers = '(?:轻声|低声|小声|大声|笑着|冷冷地?|急忙|连忙|缓缓|淡淡地?|轻轻|沉声|高声|柔声|平静地?)?';
-  const cueVerbs = '(?:说道|说|问道|问|回答|答道|答|回应|喊道|喊|叫道|笑道|笑着说|叹道|叹气道|冷笑道|怒道|骂道|轻叹|低语道|嘟囔道|追问道|反问道|提醒道|补充道|插话道|感叹道|喃喃道)';
+  const cueModifiers = '(?:急切地?|轻声|低声|小声|大声|笑着|冷冷地?|急忙|连忙|缓缓|淡淡地?|轻轻|沉声|高声|柔声|平静地?)?';
+  const cueVerbs = '(?:说道|说|问道|问|回答|答道|答|回应|喊道|喊|叫道|笑道|笑着说|叹道|叹气道|冷笑道|怒道|骂道|轻叹|低语道|嘟囔道|追问道|反问道|提醒道|补充道|插话道|感叹道|喃喃道|道)';
   const speechCue = new RegExp('^(?:[，,。！？…\\s]*)([\\p{Script=Han}·]{2,8}?)' + cueModifiers + cueVerbs + '\\s*[。！？!?]?$', 'u');
   const beforeQuote = new RegExp('(?:^|[。！？；;，,]\\s*)([\\p{Script=Han}·]{2,8}?)' + cueModifiers + cueVerbs + '\\s*[：:，,]\\s*$', 'u');
 

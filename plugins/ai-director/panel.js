@@ -5,7 +5,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     return;
   }
   const load = name => import(api.apiBase.replace(/\/api$/, '/assets/') + name + '.js?v=' + encodeURIComponent(api.version || '3.1.0'));
-  const [{ bindProvider }, { paintShots }, { bindExport }, { createSynthesis }, { projectRequests }, { bindReview }] =
+  const [{ bindProvider }, { paintShots, arrange }, { bindExport }, { createSynthesis }, { projectRequests }, { bindReview }] =
     await Promise.all(['provider', 'shots', 'export', 'synthesis', 'projects', 'review'].map(load));
   const core = api.core;
   const q = sel => root.querySelector(sel);
@@ -48,6 +48,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   let storyboard = null;
   let shotClips = []; // { clip, blob, durSec, error }
   const expandedSet = new Set();
+  const selection = new Set();
   let finalWav = null;
   let finalSrt = '';
   let finalTracks = [];
@@ -285,7 +286,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     projectSelect.disabled = busy || !project;
     projectTitle.disabled = articleEl.disabled = styleEl.disabled = autoLockEl.disabled = busy;
     boardEl.inert = busy;
-    stopBtn.disabled = !abortCtrl;
+    stopBtn.disabled = stopBtn.hidden = !abortCtrl;
+    syncControls();
   }
 
   function stopPreview() {
@@ -301,6 +303,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     progFill.style.width = '0%';
     shotClips = [];
     expandedSet.clear();
+    selection.clear();
     sessionLockedVoices.clear();
   }
 
@@ -496,13 +499,68 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     return controls;
   }
 
+  function syncControls() {
+    q('#aid-qa').hidden = !storyboard?.shots.length;
+    q('#aid-critic').disabled = busy || !storyboard?.shots.length;
+    q('#aid-to-chapter').disabled = !storyboard?.shots.length;
+  }
+
+  function refreshBatch() {
+    q('#aid-batch').hidden = !selection.size;
+    q('#aid-count').textContent = '已选 ' + selection.size + ' 镜';
+  }
+  q('#aid-unselect').onclick = () => { selection.clear(); renderShots(); };
+  q('#aid-apply').onclick = () => {
+    const gap = q('#aid-batch-gap'), speaker = q('#aid-batch-role').value;
+    if (gap.validity.badInput || (gap.value && (!Number.isInteger(+gap.value) || +gap.value < 0 || +gap.value > 3000))) {
+      return api.toast('停顿应为 0–3000 毫秒的整数。');
+    }
+    if (!gap.value && !speaker) return api.toast('请选择说话人或填写停顿。');
+    storyboard.shots = storyboard.shots.map(shot => !selection.has(shot.id) ? shot : {
+      ...shot, speaker: speaker || shot.speaker, pauseMs: gap.value ? +gap.value : shot.pauseMs
+    });
+    q('#aid-batch-role').value = gap.value = '';
+    stopPreview();
+    selection.clear();
+    changed();
+    renderShots();
+    rebuildFinalMix();
+  };
+
+  async function editShot(i, action, offset) {
+    try {
+      const old = storyboard.shots;
+      const next = arrange(old, i, action, offset);
+      const removed = action === 'merge' ? old[i + 1] : action === 'delete' ? old[i] : null;
+      if (removed && takes[removed.id]?.takes.length && !await core.confirmDialog('此操作会移除镜头 #' + removed.index + ' 的录音，继续？')) return;
+      if (busy || storyboard.shots !== old) return;
+      stopPreview();
+      if (removed) selection.delete(removed.id);
+      const open = new Set([...expandedSet].map(index => old[index]?.id));
+      const clips = new Map(old.map((shot, index) => [shot.id, shotClips[index]]));
+      storyboard.shots = next;
+      shotClips = next.map(shot => clips.get(shot.id));
+      expandedSet.clear();
+      next.forEach((shot, index) => { if (open.has(shot.id)) expandedSet.add(index); });
+      const inserted = action === 'insert' || action === 'split';
+      if (inserted) expandedSet.add(i + 1);
+      changed();
+      renderShots();
+      rebuildFinalMix();
+      if (inserted) shotsEl.querySelector('[data-shot-idx="' + (i + 1) + '"] textarea')?.focus();
+    } catch (error) { api.toast(error.message); }
+  }
+
   function renderShots() {
-    paintShots({ storyboard, shotClips, expandedSet, playingIdx, shotsEl, boardTitle, boardMeta, resumeBtn, toggleAllBtn, usable, fmtSec, playShotInline, synthesizeOne, changed, renderShots, rebuildFinalMix, clearFinal, takes, takeControls });
+    syncControls();
+    refreshBatch();
+    paintShots({ storyboard, shotClips, expandedSet, playingIdx, shotsEl, boardTitle, boardMeta, resumeBtn, toggleAllBtn, usable, fmtSec, playShotInline, synthesizeOne, changed, renderShots, rebuildFinalMix, clearFinal, takes, takeControls, selection, refreshBatch, editShot });
   }
 
   function renderBoard() {
     emptyEl.hidden = true;
     boardEl.hidden = false;
+    q('#aid-batch-role').replaceChildren(new Option('不改说话人', ''), ...storyboard.cast.map(c => new Option(c.name, c.name)));
     renderCast();
     renderShots();
   }
@@ -713,7 +771,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
   };
   q('#aid-to-chapter').onclick = () => {
     if (!storyboard) return;
-    api.sendToChapter(storyboard.shots.map(s => s.speaker + '：' + s.text).join('\n'), storyboard.title);
+    if (storyboard.shots.some(s => !s.text.trim())) return api.toast('请先补齐空镜头。');
+    core.bus.emit('chapter:from-director', structuredClone({ ...storyboard, title: projectTitle.value || storyboard.title }));
   };
 
   const provider = bindProvider(root, q, api, setStatus);
@@ -726,6 +785,23 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     getBoard: () => storyboard, getPrevious: () => previousReview,
     setBoard: board => { storyboard = board; }, setPrevious: board => { previousReview = board; },
     articleEl, q, api, projectAction, projectRequest, changed, flush, loadBoard, setStatus, reviewBox, undoReview
+  });
+  const reverse = document.getElementById('chapter-director');
+  if (reverse) reverse.hidden = false;
+  const offChapter = core.bus.on('director:from-chapter', spec => {
+    if (busy) return api.toast('请等当前导演任务完成。');
+    projectAction(async () => {
+      const cast = spec.roles.map(r => ({ name: r.name, voiceId: r.voiceId, voiceDesign: r.instruction }));
+      if (cast.some(c => c.voiceId.length > 128 || c.voiceDesign.length > 2000) || spec.segments.some(s => s.text.length > 1000)) {
+        throw new Error('角色或台词超出导演工程限制，请缩短描述并将长段拆到 1000 字以内。');
+      }
+      const shots = spec.segments.map(s => ({ ...s, speaker: spec.roles.find(r => r.id === s.speakerId)?.name || '旁白', pauseMs: spec.pauseMs }));
+      const record = await projectRequest('/projects', 'POST', {
+        title: spec.title || '整篇配音', article: spec.source, board: freshIds({ title: spec.title || '整篇配音', cast, shots })
+      });
+      await history(record.id);
+      api.switchTab('plugin:ai-director');
+    })();
   });
   const unsubscribe = core.bus.on('page:changed', page => {
     if (page === 'plugin:ai-director') { attachFinalPlayer(); renderShots(); }
@@ -744,6 +820,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     dispose() {
       dead = true;
       unsubscribe();
+      offChapter();
+      if (reverse) reverse.hidden = true;
       core.blobRegistry.clear(root);
       clearTimeout(saveTimer);
       abortCtrl?.abort();

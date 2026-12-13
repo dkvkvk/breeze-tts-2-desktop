@@ -1,8 +1,38 @@
 'use strict';
 
+export function arrange(shots, index, action, offset) {
+  const list = shots.map(shot => ({ ...shot }));
+  const shot = list[index], next = list[index + 1];
+  if (!shot) throw new Error('镜头不存在。');
+  if (action === 'up' || action === 'down') {
+    const dest = index + (action === 'up' ? -1 : 1);
+    if (list[dest]) [list[index], list[dest]] = [list[dest], list[index]];
+  } else if (action === 'merge') {
+    if (!next || next.speaker !== shot.speaker) throw new Error('请选择相邻的同一角色镜头。');
+    const separator = /[a-z0-9.!?]$/i.test(shot.text) && /^[a-z0-9]/i.test(next.text) ? ' ' : '';
+    shot.text += separator + next.text;
+    if (shot.text.length > 1000) throw new Error('合并后不能超过 1000 字。');
+    shot.pauseMs = next.pauseMs;
+    list.splice(index + 1, 1);
+  } else if (action === 'delete') {
+    list.splice(index, 1);
+  } else if (action === 'insert' || action === 'split') {
+    if (list.length >= 1000) throw new Error('单个工程最多 1000 镜。');
+    const inserted = { ...shot, id: crypto.randomUUID(), text: '' };
+    if (action === 'split') {
+      if (!Number.isInteger(offset) || !shot.text.slice(0, offset).trim() || !shot.text.slice(offset).trim() ||
+          /[\uDC00-\uDFFF]/.test(shot.text[offset])) throw new Error('请把光标移到台词的拆分位置。');
+      inserted.text = shot.text.slice(offset);
+      shot.text = shot.text.slice(0, offset);
+    }
+    list.splice(index + 1, 0, inserted);
+  } else throw new Error('不支持的镜头操作。');
+  return list.map((item, i) => ({ ...item, index: i + 1 }));
+}
+
 const rendered = new WeakMap();
 
-export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, shotsEl, boardTitle, boardMeta, resumeBtn, toggleAllBtn, usable, fmtSec, playShotInline, synthesizeOne, changed, renderShots, rebuildFinalMix, clearFinal, takes, takeControls }) {
+export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, shotsEl, boardTitle, boardMeta, resumeBtn, toggleAllBtn, usable, fmtSec, playShotInline, synthesizeOne, changed, renderShots, rebuildFinalMix, clearFinal, takes, takeControls, selection, refreshBatch, editShot }) {
   if (!storyboard) { rendered.delete(shotsEl); shotsEl.replaceChildren(); return; }
   const prior = rendered.get(shotsEl) || new Map();
   const next = new Map();
@@ -28,7 +58,7 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
     const info = shotClips[idx];
     const ready = usable(idx);
     const isExpanded = expandedSet.has(idx);
-    const fingerprint = JSON.stringify([idx, ready, info?.error, info?.durSec, isExpanded, idx === playingIdx,
+    const fingerprint = JSON.stringify([idx, total, selection.has(shot.id), ready, info?.error, info?.durSec, isExpanded, idx === playingIdx,
       shot.speaker, takes[shot.id]?.locked, takes[shot.id]?.takes.map(take => take.id), cast]);
     const cached = prior.get(shot.id);
     const expected = previous ? previous.nextSibling : target.firstChild;
@@ -90,7 +120,19 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       renderShots();
     };
 
-    row.append(num, spk, prev, st, playBtn, expBtn);
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = selection.has(shot.id);
+    check.setAttribute('aria-label', '选择镜头 ' + (idx + 1));
+    check.onclick = event => event.stopPropagation();
+    check.onchange = () => {
+      if (check.checked) selection.add(shot.id);
+      else selection.delete(shot.id);
+      refreshBatch();
+    };
+    playBtn.setAttribute('aria-label', playBtn.title);
+    expBtn.setAttribute('aria-expanded', String(isExpanded));
+    row.append(check, num, spk, prev, st, playBtn, expBtn);
     card.appendChild(row);
 
     // 展开后的精细调整区
@@ -152,15 +194,21 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
       const delBtn = document.createElement('button');
       delBtn.type = 'button'; delBtn.className = 'btn btn-sm btn-ghost';
       delBtn.textContent = '删除';
-      delBtn.onclick = () => {
-        storyboard.shots.splice(idx, 1);
-        shotClips.splice(idx, 1);
-        delete takes[shot.id];
-        expandedSet.clear();
-        changed();
-        renderShots();
-        rebuildFinalMix();
-      };
+      delBtn.onclick = () => editShot(idx, 'delete');
+      const tools = document.createElement('div');
+      tools.className = 'aid-actions';
+      for (const [action, title, disabled] of [
+        ['up', '上移', !idx], ['down', '下移', idx === total - 1],
+        ['insert', '下方插入'], ['split', '按光标拆分'], ['merge', '合并下一镜', idx === total - 1]
+      ]) {
+        const button = document.createElement('button');
+        button.className = 'btn btn-sm';
+        button.type = 'button';
+        button.textContent = title;
+        button.disabled = Boolean(disabled);
+        button.onclick = () => editShot(idx, action, ta.selectionStart);
+        tools.append(button);
+      }
 
       foot.append(cfgLbl, cfgIn, pLbl, pauseIn, rerunBtn, delBtn);
       if (info && info.error) {
@@ -169,7 +217,7 @@ export function paintShots({ storyboard, shotClips, expandedSet, playingIdx, sho
         errLine.textContent = '失败原因：' + info.error;
         detail.append(errLine);
       }
-      detail.append(g, ta, foot, takeControls(shot, idx));
+      detail.append(g, ta, tools, foot, takeControls(shot, idx));
     }
 
     card.appendChild(detail);

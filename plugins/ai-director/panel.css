@@ -227,7 +227,7 @@
 
 .aid-shot-row {
   display: grid;
-  grid-template-columns: 32px 72px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 16px 32px 72px minmax(0, 1fr) auto auto auto;
   gap: 8px;
   align-items: center;
   padding: 8px 10px;
@@ -268,7 +268,7 @@
 
 @media (max-width: 680px) {
   .aid-grid2, .aid-detail-grid { grid-template-columns: 1fr; }
-  .aid-shot-row { grid-template-columns: 28px 64px minmax(0, 1fr) auto auto; }
+  .aid-shot-row { grid-template-columns: 16px 28px 64px minmax(0, 1fr) auto auto; }
   .aid-shot-state { display: none; }
 }
 .aid-project-bar { margin: 0; padding: 8px 12px; border: 1px solid var(--line, var(--line)); border-radius: 6px; background: var(--surface); align-items: center; }
@@ -283,3 +283,7 @@
 .aid-take .btn { border-color:transparent; border-radius:999px; }
 .aid-take.is-locked { background:var(--accent-soft); border-color:var(--accent); }
 .aid-take.is-locked small { padding-inline:5px; color:var(--fg-secondary); }
+.aid-shot-row input[type=checkbox] { width: 15px; margin: 0; }
+#aid-batch > :is(select,input) { width: auto; max-width: 130px; }
+#aid-stop:not(:disabled) { color: var(--danger); border-color: currentColor; }
+.aid-shots-head { flex-wrap: wrap; gap: 6px; }

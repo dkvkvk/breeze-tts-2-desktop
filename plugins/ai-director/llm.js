@@ -80,7 +80,7 @@ function normalizeStoryboard(raw, availableVoices = []) {
   }
 
   const shots = [];
-  for (const s of rawShots.slice(0, 300)) {
+  for (const s of rawShots.slice(0, 1000)) {
     const text = String(s?.text || '').trim();
     if (!text) continue;
     if (/^[（(【\[][^）)】\]]+[）)】\]]$/.test(text) && !/^\[(?:叹气|笑)\]$/.test(text)) continue;
@@ -134,38 +134,63 @@ function splitArticleChunks(article, maxChars = 1600) {
 }
 
 const roleLabel = /^([^：:，。！？；,\s“"「『]{1,10})[：:]\s*(.+)$/u;
-const dialogueLead = /(^|[。！？!?；;，,]\s*)([^：:，,。！？!?；;“”"「」『』]{1,32}?)\s*([：:，,])?\s*$/u;
-const dialogueCue = /^([\p{Script=Han}·]{2,10}?)\s*(?:轻声|低声|小声|大声|平静地|笑着|慢慢地)?(?:追问道|反问道|补充道|回答道|问道|说道|答道|喊道|叫道|笑道|叹道|冷笑|追问|反问|回答|回应|问|说|道|喊|笑|叹|答)$/u;
+// Downloaded plugins run separately: mirror chapter.readDocument speech cues.
+const modifier = '(?:急切地?|轻声|低声|小声|大声|笑着|冷冷地?|急忙|连忙|缓缓|淡淡地?|轻轻|沉声|高声|柔声|平静地?|慢慢地?|压低声音)?';
+const verb = '(?:说道|问道|回答道?|答道|回应|喊道|叫道|笑道|叹道|叹气道|冷笑道?|怒道|骂道|轻叹|低语道|嘟囔道|追问道?|反问道?|提醒道|补充道|插话道|感叹道|喃喃道|问|答|说|喊|笑|叹|道)';
+const cue = '([\\p{Script=Han}·]{2,8}?)\\s*' + modifier + verb;
+const leading = new RegExp('(?:^|[。！？!?；;，,\\n])\\s*' + cue + '\\s*[：:，,]?\\s*$', 'u');
+const following = new RegExp('^[，, \\t]*' + cue + '[ \\t]*(?:[。！？，,!?.]|(?=\\n|$))', 'u');
+const labelBefore = /(?:^|[。！？!?；;，,\n])\s*([\p{L}\p{N}·._-]{1,16})[：:]\s*$/u;
+const closers = { '“': '”', '「': '」', '『': '』', '"': '"' };
 
-function* localDialogueParts(line) {
+function* localDialogueParts(source) {
   let cursor = 0;
-  for (const quote of line.matchAll(/“([^”]*)”|「([^」]*)」|『([^』]*)』|"([^"]*)"/gu)) {
-    const before = line.slice(cursor, quote.index);
-    const lead = dialogueLead.exec(before);
-    if (!lead) continue;
-    const quoted = (quote[1] ?? quote[2] ?? quote[3] ?? quote[4]).trim();
-    const name = lead[2].trim();
-    const cue = dialogueCue.exec(name);
-    const label = /^[：:]$/u.test(lead[3]) && /^\S{1,10}$/u.test(name) ? name : '';
-    const speaker = cue?.[1] || label;
-    if (!speaker || !quoted) continue;
-    yield { text: before.slice(0, lead.index + lead[1].length) };
-    yield { text: quoted, speaker };
-    cursor = quote.index + quote[0].length;
+  const recent = [];
+  const quotes = /[“「『"]/gu;
+  let opening;
+  while ((opening = quotes.exec(source))) {
+    const close = source.indexOf(closers[opening[0]], quotes.lastIndex);
+    if (close < 0) continue;
+    const before = source.slice(cursor, opening.index);
+    const lead = leading.exec(before) || labelBefore.exec(before);
+    const after = !lead && following.exec(source.slice(close + 1, close + 65));
+    const speaker = lead?.[1] || after?.[1] || (recent.length === 2 && !before.trim() ? recent[0] : '');
+    const text = source.slice(quotes.lastIndex, close).trim();
+    quotes.lastIndex = close + 1;
+    if (!text || !speaker) continue;
+    yield { text: lead ? before.slice(0, lead.index + lead[0].indexOf(lead[1])) : before };
+    yield { text, speaker };
+    cursor = close + 1 + (after?.[0]?.length || 0);
+    quotes.lastIndex = cursor;
+    if (recent.at(-1) !== speaker) {
+      recent.push(speaker);
+      if (recent.length > 2) recent.shift();
+    }
   }
-  yield { text: line.slice(cursor) };
+  yield { text: source.slice(cursor) };
+}
+
+function* dialogueShots(text) {
+  while (text.length > 120) {
+    const end = text.slice(0, 120).search(/[。！？!?.](?![\s\S]*[。！？!?.])/u);
+    const cut = end >= 0 ? end + 1 : (/[\uD800-\uDBFF]/.test(text[119]) ? 119 : 120);
+    yield text.slice(0, cut);
+    text = text.slice(cut);
+  }
+  yield text;
 }
 
 function heuristicStoryboard(article, style, voices = []) {
-  const lines = String(article || '').split(/\r?\n+/).map(l => l.trim()).filter(Boolean);
+  const source = String(article || '').replace(/\r\n?/g, '\n').trim();
   const shots = [];
   const cast = new Map();
   const firstVoice = voices[0]?.id || '';
   const secondVoice = voices[1]?.id || '';
   cast.set('旁白', { name: '旁白', voiceId: firstVoice, voiceDesign: '沉稳清澈的纪录片旁白声线，节奏从容' });
 
-  for (const chunk of lines.flatMap(line => [...localDialogueParts(line)])) {
-    const parts = chunk.text.match(/[^。！？!?]+[。！？!?][”"」』]?|[^。！？!?]+/g) || [];
+  for (const chunk of localDialogueParts(source)) {
+    const parts = chunk.speaker ? dialogueShots(chunk.text)
+      : chunk.text.split(/\n+/).flatMap(line => line.match(/[^。！？!?]+[。！？!?]+[”"」』]?|[^。！？!?]+/g) || []);
     for (const rawPart of parts) {
       const part = rawPart.trim();
       if (!part || /^[”"」』….,，。！？!?\s]+$/.test(part)) continue;
@@ -195,6 +220,7 @@ function heuristicStoryboard(article, style, voices = []) {
       shots.push({ index: shots.length + 1, scene: '分镜 ' + (shots.length + 1), speaker, text, instruction, cfgScale, pauseMs });
     }
   }
+  if (shots.length > 1000 || cast.size > 100) throw new Error('单个工程限 1000 镜、100 个角色，请分章。');
   return normalizeStoryboard({ title: '本地规则快速分镜', cast: [...cast.values()], shots }, voices);
 }
 

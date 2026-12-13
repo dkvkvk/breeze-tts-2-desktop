@@ -176,6 +176,39 @@ function bindChapter() {
     return chapter ? dirty() : Boolean(source.value.trim() || title.value.trim());
   }
 
+  view('director').onclick = () => {
+    if (!chapter || submitting || busy()) return toast('请等待当前任务完成。');
+    if (chapter.segments.some(s => !s.speakerId)) return toast('请先确认全部说话人。');
+    VoiceTrackCore.bus.emit('director:from-chapter', payload());
+  };
+  VoiceTrackCore.bus.on('chapter:from-director', async board => {
+    if (submitting || busy()) return toast('请先等待章节任务完成。');
+    try {
+      const roles = board.cast.map((c, i) => ({
+        id: c.name === '旁白' ? VoiceTrackChapter.narratorId : 'role-' + i,
+        name: c.name, voiceId: c.voiceId || '', instruction: c.voiceDesign || ''
+      }));
+      if (!roles.some(r => r.id === VoiceTrackChapter.narratorId)) roles.unshift({
+        id: VoiceTrackChapter.narratorId, name: '旁白', voiceId: '', instruction: ''
+      });
+      const segments = board.shots.map(s => ({
+        text: s.text, speakerId: roles.find(r => r.name === s.speaker)?.id, cfgScale: s.cfgScale, instruction: s.instruction
+      }));
+      const spec = { roles, pauseMs: 500, mode: 'script', ...VoiceTrackChapter.restoreDocument('', segments) };
+      VoiceTrackChapter.validate(spec);
+      if (hasUnsavedChanges() && !await VoiceTrackCore.confirmDialog('整篇配音有未保存的修改。替换为新的分镜草稿？')) return;
+      source.value = spec.source;
+      title.value = board.title;
+      gap.value = '500';
+      mode.value = spec.mode;
+      history.value = '';
+      showProject(spec);
+      switchTab('chapter');
+      await submit(true);
+      toast(job ? '已另存为章节草稿，保留剧组与表演指令。章节统一停顿 500 ms。' : '草稿尚未保存，请在整篇配音中检查。');
+    } catch (error) { toast(error.message); }
+  });
+
   view('parse').onclick = async () => {
     try {
       if (chapter && chapter.source === source.value && chapter.mode === mode.value) {

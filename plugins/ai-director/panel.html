@@ -96,11 +96,13 @@
           <button type="button" class="btn btn-sm btn-primary" id="aid-plan-local">本地分镜（免 Key）</button>
           <button type="button" class="btn btn-sm" id="aid-auto-all">一键全自动成片</button>
           <button type="button" class="btn btn-sm" id="aid-plan-llm">仅 AI 分镜</button>
-          <button type="button" class="btn btn-sm" id="aid-critic">AI 质检修复</button>
-          <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" disabled>停止</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="aid-stop" hidden disabled>停止</button>
         </div>
         <div class="aid-status" id="aid-status"></div>
-        <label class="aid-chk"><input type="checkbox" id="aid-critic-model"> 质检时也用已配置的 AI 模型</label>
+        <div class="aid-actions" id="aid-qa" hidden>
+          <button type="button" class="btn btn-sm" id="aid-critic" disabled>AI 质检修复</button>
+          <label class="aid-chk"><input type="checkbox" id="aid-critic-model"> 使用已配置的 AI 模型</label>
+        </div>
         <div id="aid-review" class="aid-review" hidden>
           <p id="aid-review-summary" role="status"></p>
           <ul id="aid-review-examples"></ul>
@@ -145,7 +147,6 @@
               <button type="button" class="btn btn-sm" id="aid-dl-stems" hidden>分轨 ZIP</button>
               <button type="button" class="btn btn-sm" id="aid-dl-srt">导出 SRT</button>
               <button type="button" class="btn btn-sm btn-ghost" id="aid-export-json">分镜 JSON</button>
-              <button type="button" class="btn btn-sm btn-ghost" id="aid-to-chapter">发往章节配音</button>
             </div>
           </div>
         </div>
@@ -162,8 +163,15 @@
 
         <!-- 紧凑 1 行可展开分镜列表 -->
         <div class="aid-shots-head">
-          <span class="aid-hint">点击任意镜头行展开语气/停顿精调，点 ▶ 直接试听单镜</span>
+          <button type="button" class="btn btn-sm" id="aid-to-chapter">发送到整篇配音</button>
+          <span class="aid-hint">勾选可批量修改，展开可拆分或排序</span>
           <button type="button" class="btn btn-sm btn-ghost" id="aid-toggle-all">全部展开</button>
+        </div>
+        <div class="aid-actions" id="aid-batch" hidden>
+          <span id="aid-count"></span><select id="aid-batch-role" aria-label="统一说话人"></select>
+          <input type="number" min="0" max="3000" step="50" id="aid-batch-gap" placeholder="停顿 ms" aria-label="统一停顿毫秒">
+          <button type="button" class="btn btn-sm" id="aid-apply">应用</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="aid-unselect">取消选择</button>
         </div>
         <div class="aid-shots" id="aid-shots"></div>
       </section>
