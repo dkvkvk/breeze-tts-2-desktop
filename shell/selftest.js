@@ -75,7 +75,10 @@ async function captureStudioScreenshots(w, directory) {
       if (document.activeElement?.blur) document.activeElement.blur();
       window.scrollTo(0, 0);
       document.getElementById('toast').replaceChildren();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 100);
+        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+      });
     })()`);
     await delay(220);
     const image = await w.webContents.capturePage();
@@ -950,7 +953,10 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
           getSelection().removeAllRanges();
           getSelection().addRange(selection);
           dialog.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await new Promise(resolve => {
+        const timer = setTimeout(resolve, 100);
+        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+      });
           if (document.querySelector('[data-panel="chapter"]').hidden || el('chapter-selection-tools').hidden) {
             throw new Error('章节工作台演示页未渲染。');
           }

@@ -236,31 +236,54 @@
     </section>
 
     <section class="tab" data-panel="convert" hidden>
-      <label class="field">
-        <span class="label">源录音<em>必填 · 支持常见音频，自动转 24kHz WAV</em></span>
-        <input type="file" id="v-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg">
-      </label>
-      <label class="field">
-        <span class="label">目标音色</span>
-        <select id="v-voice"></select>
-      </label>
-      <label class="field">
-        <span class="label">源录音逐字稿<em>可选，填了更准</em></span>
-        <textarea id="v-text" rows="2" placeholder="留空则自动生成一段等长填充文本。"></textarea>
-      </label>
-      <details class="adv">
-        <summary>高级参数</summary>
-        <div class="grid3">
-          <label class="field"><span class="label">保留原声细节</span><input type="number" id="v-keep" value="0" min="0" max="15"></label>
-          <label class="field"><span class="label">温度</span><input type="number" id="v-temp" value="0.3" step="0.1" min="0" max="2"></label>
-          <label class="field"><span class="label">随机种子</span><input type="number" id="v-seed" value="42"></label>
+      <div class="v-deck">
+        <div class="card">
+          <label class="field" id="v-drop">
+            <span class="label">源录音<em>选择或拖入最多 20 条，每条 ≤ 120 秒、32 MiB</em></span>
+            <input type="file" id="v-file" multiple accept=".wav,.mp3,.m4a,.flac,.ogg">
+          </label>
+          <div id="v-mic" class="vt-mic"></div>
         </div>
-      </details>
+        <div class="card">
+          <label class="field"><span class="label">目标音色</span><select id="v-voice"></select></label>
+          <fieldset id="v-options">
+            <div id="v-presets" role="group" aria-label="变声质感预设">
+              <button type="button" class="btn btn-sm" data-style="rhythm">忠实原韵律</button>
+              <button type="button" class="btn btn-sm" data-style="balanced">平衡自然</button>
+              <button type="button" class="btn btn-sm" data-style="transform">彻底换声</button>
+            </div>
+            <details class="adv">
+              <summary>高级参数与逐字稿</summary>
+              <div class="grid3">
+                <label class="field"><span class="label">保留原声细节</span><input type="number" id="v-keep" required value="6" min="0" max="15"></label>
+                <label class="field"><span class="label">温度</span><input type="number" id="v-temp" required value="0.3" step="0.1" min="0" max="2"></label>
+                <label class="field"><span class="label">随机种子</span><input type="number" id="v-seed" required min="0" max="2147483647" value="42"></label>
+              </div>
+              <label class="field"><span class="label">单条录音逐字稿</span><textarea id="v-text" rows="2" maxlength="4000" placeholder="可选，填写与录音一致的文字。"></textarea></label>
+            </details>
+          </fieldset>
+        </div>
+      </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="v-go">开始变声</button>
         <button class="btn btn-ghost" id="v-stop" disabled>停止</button>
+        <button class="btn" id="v-zip" disabled>下载全部 ZIP</button>
+        <span id="v-status" role="status">支持 WAV / MP3 / M4A / FLAC / OGG，完成后逐条归档。</span>
       </div>
-      <div class="out" id="v-out"></div>
+      <div class="card" id="v-out" hidden>
+        <div class="v-ab"><strong id="v-title"></strong>
+          <button class="btn btn-sm" id="v-original">A · 原录音</button>
+          <button class="btn btn-sm" id="v-converted">B · 变声成品</button>
+          <button class="btn btn-sm" id="v-download">下载 WAV</button>
+        </div>
+        <div class="v-wave">A<canvas id="v-wave-a" width="960" height="90" role="img" aria-label="原声波形"></canvas></div>
+        <div class="v-wave">B<canvas id="v-wave-b" width="960" height="90" role="img" aria-label="变声波形"></canvas></div>
+        <audio id="v-a" controls preload="auto" aria-label="原录音"></audio>
+        <audio id="v-b" controls preload="auto" aria-label="变声成品"></audio>
+        <div id="v-master"></div>
+        <button class="btn btn-sm" id="v-save">母带另存为新成品</button>
+      </div>
+      <ol id="v-queue" aria-label="变声队列"></ol>
     </section>
 
     <section class="tab" data-panel="library" hidden>

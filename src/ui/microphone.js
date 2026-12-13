@@ -38,7 +38,7 @@
     return (await offline.startRendering()).getChannelData(0);
   }
 
-  function bind(container, onAccept) {
+  function bind(container, onAccept, { source = false } = {}) {
     const { el, blobRegistry, bus } = global.VoiceTrackCore;
     const button = (label, onclick) => el('button', { type: 'button', class: 'btn btn-sm', onclick }, label);
     const start = button('麦克风直录', begin);
@@ -109,7 +109,7 @@
       sync();
       try {
         onAccept(recorded);
-        status.textContent = '已填入参考音频，请填写与录音一致的逐字稿。';
+        status.textContent = source ? '已选用这段录音，选择目标音色即可变声。' : '已填入参考音频，请填写与录音一致的逐字稿。';
       } catch (error) {
         status.textContent = error.message || '录音未能填入，请重试。';
       }

@@ -10,7 +10,7 @@
     const result = { documents: [], audio: [], rejected: 0 };
     let bytes = 0;
     for (const file of files) {
-      if (!file || !file.size || bytes + file.size > 64 * mib || result.documents.length + result.audio.length >= 16) result.rejected++;
+      if (!file || !file.size || bytes + file.size > 64 * mib || result.documents.length + result.audio.length >= 20) result.rejected++;
       else if (documents.test(file.name) && file.size <= 10 * mib) { result.documents.push(file); bytes += file.size; }
       else if (audio.test(file.name) && file.size <= (pack.test(file.name) ? 10 : 32) * mib) { result.audio.push(file); bytes += file.size; }
       else result.rejected++;
@@ -28,7 +28,7 @@
     let hideTimer;
 
     const hide = () => { overlay.hidden = true; clearTimeout(hideTimer); };
-    const native = target => target instanceof Element && target.closest('#imp-drop, #aid-dropzone, input[type=file]');
+    const native = target => target instanceof Element && target.closest('#imp-drop, #aid-dropzone, #v-drop, input[type=file]');
     const transfersFiles = event => event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
 
     const drag = event => {
@@ -152,9 +152,13 @@
           el('div', { class: 'drop-actions' },
             act(clips.length === 1 ? '导入音色库' : '全部导入音色库（' + clips.length + '）', () => library(clips)),
             act('用于录音克隆', () => useAudio(clip.file(), 'clone')),
-            act('用于变声转换', () => useAudio(clip.file(), 'convert'))));
+            act('用于变声转换', () => useAudio(clip.file(), 'convert')),
+            clips.length > 1 && !clips.some(file => pack.test(file.name)) ? act('全部用于变声转换', () => {
+              switchTab('convert');
+              bus.emit('convert:files', clips);
+            }) : null));
       }
-      if (rejected) nodes.push(el('p', { class: 'drop-hint' }, '跳过 ' + rejected + ' 个文件：格式、体积不符合要求，或超过单次 16 个文件 / 64 MiB 的限制。'));
+      if (rejected) nodes.push(el('p', { class: 'drop-hint' }, '跳过 ' + rejected + ' 个文件：格式、体积不符合要求，或超过单次 20 个文件 / 64 MiB 的限制。'));
       nodes.push(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => modal.close(choice) }, '取消'));
       choice.replaceChildren(...nodes);
       modal.open(choice);
