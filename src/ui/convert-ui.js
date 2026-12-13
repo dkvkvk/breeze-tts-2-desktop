@@ -175,6 +175,7 @@ function bindConvertUI({ $, toast, speech }) {
     const voice = get('voice').value;
     if (!voice) return toast('请先选择目标音色。');
     if (['keep', 'temp', 'seed'].some(key => !get(key).checkValidity())) return toast('请检查高级参数的填写范围。');
+    const displayVoice = state.voices.find(v => v.id === voice)?.metadata?.display_name || voice;
     const text = files.length === 1 ? get('text').value.trim() : '';
     const fields = { voice_id: voice, keep_acoustic: get('keep').value, temperature: get('temp').value, seed: get('seed').value };
     if (text) fields.text = text;
@@ -199,7 +200,7 @@ function bindConvertUI({ $, toast, speech }) {
       const clip = await BreezeLongform.readPcm(response, 120 * 24000, signal);
       const audio = BreezeLongform.wav([{ ...clip, start: 0 }], 0);
       const peaks = await Promise.all([original.blob, audio].map(async blob => VoiceConversion.waveform(await blob.arrayBuffer())));
-      return { name, source: original.blob, audio, peaks, seconds: clip.samples / 24000, voice, text };
+      return { name, source: original.blob, audio, peaks, seconds: clip.samples / 24000, voice: displayVoice, text };
     }
     function progress(index, label, result) {
       status.textContent = '第 ' + (index + 1) + ' / ' + files.length + ' 条 · ' + label;

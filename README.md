@@ -22,7 +22,15 @@
 ![AI 导演工作台：本地分镜、角色音色、批量编排与章节草稿](docs/screenshots/ai-director-workbench.png)
 
 <details>
-<summary>查看更多界面截图（快速配音 / 成品库 / 插件中心 / 章节正文批注）</summary>
+<summary>查看更多界面截图（变声、听力、声音实验室、快速配音、成品库与插件中心）</summary>
+
+![变声转换：同一播放进度下对比原声、变声双波形，按条归档](docs/screenshots/convert-studio.png)
+
+![英语听力：角色独立锁音与句后跟读](docs/screenshots/listening-studio.png)
+
+![听写评分：错题显示正确拼写，支持单独重听](docs/screenshots/listening-dictation.png)
+
+![声音实验室：揭晓四张盲听卡的引导强度、温度和实测读数](docs/screenshots/voice-lab.png)
 
 ![快速配音：5 入口精简侧栏 + 文字捏声 / 选音色表演 / 录音克隆三合一](docs/screenshots/voice-design.png)
 

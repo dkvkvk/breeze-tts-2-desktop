@@ -60,12 +60,26 @@ function offlineUpdate(root) {
   };
 }
 
+// Windows can acknowledge setContentSize before a hidden renderer receives resize.
+// Read the renderer's own dimensions before measuring layout; never skip a size.
+async function awaitViewport(w, width, height) {
+  const started = performance.now();
+  w.setContentSize(width, height);
+  let actual;
+  do {
+    await delay(35);
+    actual = await w.webContents.executeJavaScript('[window.innerWidth, window.innerHeight]');
+    if (actual[0] === width && actual[1] === height) return;
+  } while (performance.now() - started < 2000);
+  throw new Error('视口未就绪：需要 ' + width + '×' + height + '，实际 ' + actual.join('×'));
+}
+
 async function captureStudioScreenshots(w, directory) {
-  w.setContentSize(1440, 860);
+  await awaitViewport(w, 1440, 860);
   w.showInactive();
   const style = await w.webContents.insertCSS('*, *::before, *::after { transition: none !important; animation: none !important; }');
   const js = source => w.webContents.executeJavaScript(source);
-  const capture = async (name, prepare) => {
+  const capture = async (name, prepare, focus = '') => {
     w.webContents.sendInputEvent({ type: 'mouseMove', x: 1400, y: 840 });
     await js(`(async () => {
       ${prepare}
@@ -73,7 +87,10 @@ async function captureStudioScreenshots(w, directory) {
       document.getElementById('sideMeta').textContent = '本机工作区';
       document.getElementById('onboard-bar').hidden = true;
       if (document.activeElement?.blur) document.activeElement.blur();
-      window.scrollTo(0, 0);
+      const target = document.getElementById(${JSON.stringify(focus)});
+      if (target) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      else window.scrollTo(0, 0);
+      if (target?.id === 'els-dictate-panel') window.scrollBy(0, -80);
       document.getElementById('toast').replaceChildren();
       await new Promise(resolve => {
         const timer = setTimeout(resolve, 100);
@@ -86,6 +103,29 @@ async function captureStudioScreenshots(w, directory) {
     if (image.isEmpty() || width !== 1440 || height !== 860) throw new Error('截图尺寸无效：' + width + '×' + height);
     fs.writeFileSync(path.join(directory, name + '.png'), image.toPNG());
   };
+  await capture('convert-studio', `
+    VoiceTrackTheme.set('paper');
+    switchTab('convert');
+    if ($('v-out').hidden || !$('v-queue').children.length) throw new Error('没有可对比的录音');
+    $('v-b').currentTime = 2;
+    $('v-master').querySelector('details').open = false;
+    document.querySelector('.main').scrollTop = 0;
+  `);
+  await capture('voice-lab', `
+    VoiceTrackTheme.set('dark');
+    switchTab('plugin:voice-director-pro');
+    if ($('vdp-results').children.length !== 4) throw new Error('试音矩阵未就绪');
+    document.querySelector('.main').scrollTop = 0;
+  `, 'vdp-results');
+  await capture('listening-studio', `
+    VoiceTrackTheme.set('paper');
+    switchTab('plugin:english-listening-studio');
+    if (!$('els-dictate-score').textContent) throw new Error('听写练习未就绪');
+    document.querySelector('.main').scrollTop = 0;
+  `);
+  await capture('listening-dictation', `
+    switchTab('plugin:english-listening-studio');
+  `, 'els-dictate-panel');
   await capture('voice-design', `
     VoiceTrackTheme.set('paper');
     document.querySelector('[data-tab="design"]').click();
@@ -232,7 +272,7 @@ async function exerciseStudio() {
   const media = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
   let calls = 0, plays = 0, invokedAt;
   try {
-    const voices = [{ id: 'fixture-reader', saved: true }, { id: 'fixture-host', saved: true }];
+    const voices = [{ id: 'fixture-reader', saved: true }, { id: 'fixture-host', saved: true, seconds: 8.2 }];
     window.fetch = async (url, options) => {
       if (url === '/api/voices') return Response.json(voices);
       if (url !== '/api/speech') return original(url, options);
@@ -289,7 +329,88 @@ async function exerciseStudio() {
     await wait(() => !mic.disabled);
     verify('麦克风拒绝授权提示可改用上传', !mic.disabled && $('lib-mic').textContent.includes('未获授权') &&
       $('lib-mic').textContent.includes('上传文件'));
-  } catch (error) { verify('音色库操作', false, error.stack); }
+
+    switchTab('convert');
+    const convertMic = $('v-mic').querySelector('button');
+    convertMic.click();
+    await wait(() => !convertMic.disabled);
+    verify('变声直录使用同一授权回退', $('v-mic').textContent.includes('未获授权'));
+    const choose = (input, files) => {
+      const data = new DataTransfer();
+      files.forEach(file => data.items.add(file));
+      input.files = data.files;
+      return input.onchange({ target: input });
+    };
+    // One deterministic, artificial voice-like amplitude envelope at two different lengths.
+    const signal = (samples, rate) => Float32Array.from({ length: samples }, (_, i) => {
+      const t = i / 24000;
+      const envelope = (0.45 + 0.25 * Math.sin(5 * t) + 0.16 * Math.cos(t * 8)) *
+        Math.pow(Math.sin(11 * t + Math.sin(t * rate)), 2);
+      return Math.sin(i / rate) * envelope;
+    });
+    const source = BreezeAudio.encodeWav(signal(96000, 19));
+    const target = Int16Array.from(signal(120000, 16), n => Math.round(n * 32767));
+    const passthrough = window.fetch;
+    const sent = [];
+    window.fetch = (url, options) => {
+      if (url !== '/api/convert') return passthrough(url, options);
+      sent.push(['keep_acoustic', 'temperature', 'voice_id'].map(name => options.body.get(name)).join('/'));
+      return Promise.resolve(new Response(target, { headers: { 'Content-Type': 'audio/pcm' } }));
+    };
+    const selected = $('v-voice');
+    selected.value = 'fixture-host';
+    $('v-presets').querySelector('[data-style="rhythm"]').click();
+    const originals = ['雨停了 · 开场', '旧书店 · 问候'].map(name => new File([source], name + '.wav', { type: 'audio/wav' }));
+    await choose($('v-file'), originals);
+    const count = async () => (await api('/local/outputs')).items.filter(item => item.source === '变声转换').length;
+    const prior = await count();
+    const off = VoiceTrackCore.bus.on('task:progress', entry => {
+      if (entry.id === 'convert' && entry.count === '2/2 条') $('v-stop').click();
+    });
+    try { await $('v-go').onclick(); } finally { off(); }
+    verify('变声预设参数联动、任务中心停止保留首条归档',
+      sent.length === 1 && sent[0] === '12/0.2/fixture-host' && $('v-status').textContent.includes('已停止') &&
+      await count() === prior + 1 && !$('v-zip').disabled, { sent, status: $('v-status').textContent });
+    await $('v-go').onclick();
+    verify('变声队列逐条归档与 ZIP 入口', await count() === prior + 3 &&
+      $('v-queue').querySelectorAll('button').length === 2 && !$('v-zip').disabled, $('v-status').textContent);
+    const a = $('v-a'), b = $('v-b');
+    const ready = await wait(() => !$('v-original').disabled && a.duration > 0 && b.duration > 0);
+    b.currentTime = 2;
+    $('v-original').click();
+    const matched = !a.hidden && b.hidden && Math.abs(a.currentTime / a.duration - 0.4) < 0.001;
+    $('v-converted').click();
+    const painted = ['a', 'b'].every(id => {
+      const canvas = $('v-wave-' + id);
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(n => n > 0);
+    });
+    verify('双波形与 A/B 按相对进度切换', ready && matched && painted && a.hidden && !b.hidden &&
+      Math.abs(b.currentTime - 2) < 0.001, { ready, matched, painted, a: a.currentTime, b: b.currentTime });
+    const fields = $('v-master').querySelectorAll('select');
+    fields[0].value = 'audiobook';
+    fields[0].dispatchEvent(new Event('change'));
+    fields[1].value = 'warm';
+    $('v-master').querySelector('.master-deesser').checked = true;
+    await $('v-save').onclick();
+    const reading = $('v-master').querySelector('.master-meter').textContent;
+    verify('去齿音与温暖近讲另存并显示实测响度和峰值', /-18\.0 LUFS.*dBTP/.test(reading) &&
+      await count() === prior + 4, reading);
+
+    switchTab('chapter');
+    await choose($('chapter-book-file'), [new File(['第一章 雨停了\n书店亮了灯。\n第二章 来客\n门铃响了。'], '书店.txt')]);
+    const book = $('chapter-book-dialog');
+    const two = book.open && $('chapter-book-list').children.length === 2;
+    book.querySelector('[data-flip]').click();
+    const none = !book.querySelector('.book-choices input:checked');
+    book.querySelector('[data-range-input]').value = '2';
+    book.querySelector('[data-range]').click();
+    const checks = [...book.querySelectorAll('.book-choices input:checked')].map(box => box.value);
+    await $('chapter-book-drafts').onclick();
+    const chapters = await api('/api/v1/jobs');
+    verify('整本拆章弹窗反选、按范围只存第二章草稿', two && none && checks.join() === '1' &&
+      chapters.some(job => job.state === 'draft' && job.title.includes('来客')) &&
+      !chapters.some(job => job.title.includes('第一章 雨停了')), { two, none, checks, jobs: chapters.map(j => [j.title, j.state]) });
+  } catch (error) { verify('音色库、变声与拆章', false, error.stack); }
   finally {
     window.fetch = original;
     HTMLMediaElement.prototype.play = play;
@@ -323,8 +444,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     await VoiceTrackPlugins.refreshPlugins(false);
   })()`);
   for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
-    w.setContentSize(width, height);
-    await delay(150);
+    await awaitViewport(w, width, height);
     const result = await js(`(async () => {
       const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert'];
       if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer', 'plugin:voice-director-pro');
@@ -371,6 +491,14 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     return !dialog.open && !document.querySelector('[data-panel="outputs"]').hidden;
   })()`);
   check('Ctrl+K 打开、拼音过滤、Enter 跳转', shortcut);
+  const commands = await js(`(() => {
+    $('command-open').click();
+    const names = [...$('command-results').querySelectorAll('button')].map(button => button.textContent);
+    $('command-close').click();
+    return ['导出工作室配置备份', '导入工作室配置备份', '变声直录', '柔和去齿音', '整本拆章', '挖空听写', '跟读留白', '2×2']
+      .filter(title => !names.some(name => name.includes(title)));
+  })()`);
+  check('Ctrl+K 收录配置迁移与创作流程', !commands.length, JSON.stringify(commands));
   const wave = await js(`(() => {
     const canvas = document.getElementById('out-wave');
     const frame = () => new Promise(resolve => {
@@ -517,9 +645,17 @@ async function exercisePlugins(offline) {
   const api = VoiceTrackCore.api.json;
   const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro'];
   try {
-    if (offline) window.fetch = (url, options) => url === '/api/speech'
-      ? Promise.resolve(new Response(new Uint8Array(96000), { headers: { 'Content-Type': 'audio/pcm' } }))
-      : original(url, options);
+    const sentVoices = [];
+    if (offline) window.fetch = (url, options) => {
+      if (url === '/api/voices') return Promise.resolve(Response.json([
+        { id: 'fixture-host', saved: true, seconds: 8.2 },
+        { id: 'fixture-reader', saved: true, seconds: 7.4, metadata: { display_name: '周明' } }
+      ]));
+      if (url !== '/api/speech') return original(url, options);
+      sentVoices.push(options.body.get('voice_id'));
+      const clip = Int16Array.from({ length: 48000 }, (_, i) => 14000 * Math.sin(i / 16) * Math.sin(i / 3700) ** 2);
+      return Promise.resolve(new Response(clip, { headers: { 'Content-Type': 'audio/pcm' } }));
+    };
     URL.createObjectURL = blob => {
       const url = createUrl.call(URL, blob);
       blobs.set(url, blob);
@@ -530,6 +666,14 @@ async function exercisePlugins(offline) {
       downloads[this.download] = blobs.get(this.href);
     };
     VoiceTrackCore.modal.close($('model-modal'));
+    if (offline && !$('v-zip').disabled) {
+      await invoke('v-zip');
+      const zip = await downloads['变声成品.zip'].arrayBuffer();
+      const files = await BreezeAudio.zipEntries(zip);
+      verify('变声 ZIP 含两条顺序编号的完整 WAV', files.length === 2 &&
+        files.every((item, i) => item.name.startsWith('0' + (i + 1) + '_') && item.csize === 240044 &&
+          new DataView(zip).getUint32(item.dataStart) === 0x52494646), JSON.stringify(files.map(file => file.name)));
+    }
     const { installed } = await api('/local/plugins?catalog=0');
     for (const id of ids) {
       if (!installed.some(item => item.id === id)) await api('/local/plugins/install', { method: 'POST', json: { id } });
@@ -618,9 +762,88 @@ async function exercisePlugins(offline) {
       $('els-status').textContent);
     $('els-mask').click();
     verify('英语听力遮罩与逐句列表', document.querySelectorAll('.els-text.is-masked').length === 2);
+
+    if (offline) {
+      const assign = (control, value) => {
+        control.value = value;
+        control.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      $('els-script').value = 'Ann: Room 304. || Room three oh four.\nBob: Welcome back.';
+      await loadVoices();
+      assign($('els-voice'), 'fixture-host');
+      assign($('els-speakers').querySelector('[data-speaker="Bob"] select'), 'fixture-reader');
+      assign($('els-shadow'), 'fixed');
+      sentVoices.length = 0;
+      await invoke('els-go');
+      for (const type of ['wav', 'srt', 'json']) await invoke('els-dl-' + type);
+      const practice = JSON.parse(await downloads['listening-timeline.json'].text());
+      const transcript = await downloads['listening.srt'].text();
+      verify('两位说话人独立锁音、跟读尾部留白与字幕时间轴对齐',
+        sentVoices.join() === 'fixture-host,fixture-reader' && practice.segments.every(row => row.gapAfterMs === 2000) &&
+        practice.totalDurationMs === 8000 && downloads['listening.wav'].size === 8 * 48000 + 44 &&
+        transcript.includes('00:00:04,000 --> 00:00:06,000'), JSON.stringify({ sentVoices, duration: practice.totalDurationMs }));
+      $('els-dictation').click();
+      const answers = [...$('els-dictate-list').querySelectorAll('input')];
+      if (answers.length === 2) {
+        answers[0].value = '304';
+        answers[1].value = 'welcom';
+      }
+      $('els-dictate-grade').click();
+      verify('挖空听写即时判分、标错与错句重听入口', answers.length === 2 &&
+        $('els-dictate-score').textContent.includes('50%') && !$('els-dictate-retry').disabled &&
+        answers[1].getAttribute('aria-invalid') === 'true', $('els-dictate-score').textContent);
+    }
     open('voice-director-pro');
     verify('返回试音页恢复音频', samples.length === 3 && [...samples].every(audio => audio.src));
 
+
+    if (offline) {
+      $('vdp-inst').value = '温暖克制，句尾清晰，像在向朋友讲故事。';
+      $('vdp-batch-mode').value = 'matrix';
+      $('vdp-batch-mode').dispatchEvent(new Event('change'));
+      await invoke('vdp-run');
+      const cards = [...document.querySelectorAll('#vdp-results .vdp-card')];
+      const blind = cards.length === 4 && cards.every(card =>
+        card.querySelector('.vdp-card-title').textContent.startsWith('盲听') &&
+        card.querySelector('canvas.vdp-wave') && /-?\d+\.\d LUFS.*dBTP/.test(card.querySelector('.vdp-card-meta').textContent));
+      $('vdp-reveal').click();
+      const titles = cards.map(card => card.querySelector('.vdp-card-title').textContent);
+      verify('声音实验室 2×2 盲听、实测读数和参数揭晓', blind && new Set(titles).size === 4 &&
+        titles.every(title => title.includes('CFG') && title.includes('温度')), JSON.stringify(titles));
+
+      const saving = cards[0].querySelector('.vdp-save-preset').onclick();
+      for (let i = 0; i < 40 && !document.querySelector('.core-dialog[open] input'); i++) await sleep(15);
+      const dialog = document.querySelector('.core-dialog[open]');
+      const name = '雨后旁白-' + crypto.randomUUID().slice(0, 8);
+      dialog.querySelector('input').value = name;
+      dialog.querySelector('[value="confirm"]').click();
+      await saving;
+      const saved = (await api('/local/design-presets')).find(item => item.name === name);
+      $('d-text').value = $('d-inst').value = '';
+      await cards[0].querySelector('.vdp-send-quick').onclick();
+      verify('试音卡存为预设、快速配音复现原参数', saved && !$('d-text').closest('.tab').hidden &&
+        $('d-text').value === $('vdp-text').value && $('d-inst').value === saved.instruction &&
+        $('d-cfg').valueAsNumber === saved.cfgScale && $('d-seed').valueAsNumber === saved.seed &&
+        $('d-temp').valueAsNumber === saved.temperature, JSON.stringify(saved));
+
+      $('help-open').click();
+      await invoke('backup-export');
+      const archive = Object.entries(downloads).find(([key]) => key.endsWith('.vtbak'))?.[1];
+      verify('帮助页导出本地配置备份', archive?.size > 50 && archive.size <= 16 * 1048576, String(archive?.size));
+      if (!archive) throw new Error('未收到工作室备份。');
+      await api('/local/design-presets?name=' + encodeURIComponent(name), { method: 'DELETE' });
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([archive], '自测.vtbak'));
+      $('backup-file').files = transfer.files;
+      await $('backup-file').onchange();
+      const preview = $('backup-preview').open && $('backup-counts').textContent.includes('文字捏声预设') &&
+        !(await api('/local/design-presets')).some(item => item.name === name);
+      await invoke('backup-confirm');
+      const restored = (await api('/local/design-presets')).find(item => item.name === name);
+      verify('备份差异预览不写入、确认后恢复试音参数', preview && !$('backup-preview').open &&
+        restored?.cfgScale === saved.cfgScale && restored?.temperature === saved.temperature && restored?.seed === saved.seed,
+        $('backup-status').textContent);
+    }
     open('text-normalizer');
     for (const [mode, input] of [['zh', '增长 18.5%'], ['en', 'Room 304']]) {
       $('tn-mode').value = mode;
@@ -631,11 +854,6 @@ async function exercisePlugins(offline) {
     $('b-text').value = '';
     $('tn-send-long').click();
     verify('规范化结果转入长文', $('b-text').value === $('tn-out').value && !$('b-text').closest('.tab').hidden);
-    for (const enabled of [false, true]) {
-      for (const id of ids) await api('/local/plugins/toggle', { method: 'POST', json: { id, enabled } });
-      await VoiceTrackPlugins.refreshPlugins(false);
-      verify(enabled ? '重新启用四款插件' : '停用四款插件', document.querySelectorAll('.plugin-tab[data-ready]').length === (enabled ? 4 : 0));
-    }
   } catch (error) {
     verify('插件操作异常', false, error.stack || error.message);
   } finally {
@@ -646,9 +864,60 @@ async function exercisePlugins(offline) {
   return results;
 }
 
+async function checkLoadedStudio(w, check) {
+  const js = source => w.webContents.executeJavaScript(source);
+  for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
+    await awaitViewport(w, width, height);
+    const state = await js(`(async () => {
+      const issues = [];
+      const pages = ['convert', 'plugin:english-listening-studio', 'plugin:voice-director-pro'];
+      const fields = document.querySelector('#v-master details');
+      fields.open = true;
+      for (const theme of ['paper', 'dark']) {
+        VoiceTrackTheme.set(theme);
+        for (const page of pages) {
+          switchTab(page);
+          await new Promise(resolve => {
+            const timer = setTimeout(resolve, 35);
+            requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+          });
+          const main = document.querySelector('.main');
+          const panel = document.querySelector('[data-panel="' + page + '"]');
+          if (!panel || panel.hidden || main.scrollWidth > main.clientWidth + 1 ||
+              document.documentElement.scrollWidth > innerWidth + 1 || panel.scrollWidth > panel.clientWidth + 1) {
+            issues.push({ page, theme, width: panel && [panel.clientWidth, panel.scrollWidth] });
+          }
+        }
+      }
+      fields.open = false;
+      return { width: innerWidth, height: innerHeight, issues };
+    })()`);
+    check(width + '×' + height + ' 实际队列与双波形、听写评分、四卡矩阵双主题无溢出',
+      state.width === width && state.height === height && !state.issues.length, JSON.stringify(state));
+  }
+  const errors = await js('window.studioPageErrors || []');
+  check('完成插件与配置迁移后无未捕获异常', !errors.length, errors.join(' | '));
+}
+
 async function checkPluginWorkflows(w, check, offline) {
   const results = await w.webContents.executeJavaScript('(' + exercisePlugins.toString() + ')(' + offline + ')');
   for (const row of results) check(...row);
+  if (offline && !process.env.VOICETRACK_SELFTEST_SCREENSHOT) {
+    await checkLoadedStudio(w, check);
+    if (process.env.VOICETRACK_DOC_SCREENSHOTS) {
+      await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
+      check('实机截图尺寸 1440×860', true, '8 张');
+    }
+  }
+  for (const enabled of [false, true]) {
+    const count = await w.webContents.executeJavaScript(`(async () => {
+      const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro'];
+      for (const id of ids) await VoiceTrackCore.api.json('/local/plugins/toggle', { method: 'POST', json: { id, enabled: ${enabled} } });
+      await VoiceTrackPlugins.refreshPlugins(false);
+      return document.querySelectorAll('.plugin-tab[data-ready]').length;
+    })()`);
+    check(enabled ? '重新启用四款插件' : '停用四款插件', count === (enabled ? 4 : 0));
+  }
 }
 
 /* ---------------- 自测：不需要显示器也能跑 ---------------- */
@@ -1009,10 +1278,6 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       check('1000 句正文单句换角色只更新目标节点，改语气不重绘正文',
         largeChapter.ok && largeChapter.parseMs < 300 && largeChapter.editMs < 125, JSON.stringify(largeChapter));
       if (!process.env.VOICETRACK_SELFTEST_SCREENSHOT) await checkRenderer(w, check, paths.dataRoot, localDirector);
-      if (process.env.VOICETRACK_DOC_SCREENSHOTS) {
-        await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
-        check('实机截图尺寸 1440×860', true, '4 张');
-      }
       if (localDirector) await checkPluginWorkflows(w, check, true);
       await updateTest.run(w, check);
       check('Electron 控制台无 Error', rendererErrors.length === 0, rendererErrors.join(' | '));

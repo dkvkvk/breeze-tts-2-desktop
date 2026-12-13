@@ -82,6 +82,7 @@ function bindStudioBackup() {
       return;
     } finally { setBusy(false); }
     pending = null;
+    status.textContent = '已合并工作室配置。';
     modal.close(preview);
     modal.close($('diagnostics-modal'));
     modal.close($('help-modal'));
