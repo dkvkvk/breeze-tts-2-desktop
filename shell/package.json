@@ -38,6 +38,8 @@
       "routes/**/*.js",
       "selftest.js",
       "agent-api.js",
+      "book-splitter.js",
+      "book-album.js",
       "audio-export.js",
       "chapter-ai.js",
       "chapter-jobs.js",

@@ -269,8 +269,8 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     }
   }
 
-  function canQueue() {
-    if ([...jobs.values()].filter(job => job.state === 'queued').length >= 20) {
+  function canQueue(limit = 20) {
+    if ([...jobs.values()].filter(job => job.state === 'queued').length >= limit) {
       throw new JobError(429, 'queue_full', '队列已满，请稍后再试。');
     }
   }
@@ -293,7 +293,7 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
         return describe(existing);
       }
     }
-    if (!draft) canQueue();
+    if (!draft) canQueue(origin === 'desktop' && input.bookBatch === true ? 200 : 20);
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     const record = {

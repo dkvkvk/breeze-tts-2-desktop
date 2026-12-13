@@ -720,3 +720,13 @@ input:is([type=checkbox],[type=radio]) { vertical-align:middle; margin-inline-en
 #v-queue li { padding:10px 0; border-bottom:1px solid var(--line); }
 #v-title,#v-queue span { flex:1; min-width:90px; overflow-wrap:anywhere; }
 #v-queue small { max-width:65%; }
+.book-dialog fieldset { min-width:0; border:0; }
+.book-dialog p,.book-dialog small,.book-dialog [role=status] { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.book-dialog .chapter-actions :is(input,select) { max-width:100%; height:var(--ctrl-h); padding-block:3px; }
+.book-dialog .chapter-actions input[type=text] { width:140px; }
+.book-choices { list-style:decimal inside; max-height:min(32vh,340px); overflow:auto; counter-reset:chapter; }
+.book-choices li { display:flex; align-items:center; gap:6px; padding:7px 4px; border-bottom:1px solid var(--line); counter-increment:chapter; }
+.book-choices li::before { content:counter(chapter); font:12px var(--mono); color:var(--muted); min-width:2em; }
+.book-choices li:has(:checked) { background:var(--accent-soft); }
+.book-choices label { display:flex; align-items:center; gap:8px; flex:1; min-width:0; cursor:pointer; }
+.book-choices span { flex:1; overflow-wrap:anywhere; }

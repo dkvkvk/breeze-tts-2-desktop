@@ -427,7 +427,15 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       return json(res, { code: 'request_failed', error: '本机服务无法处理请求。' }, 500);
     }
   }
-  return { handle, taskStatus: () => jobs?.taskStatus() || [], isBusy: () => jobs?.isBusy() ?? false };
+  async function getChapter(id) {
+    init();
+    const job = jobs.status(id);
+    if (job.state !== 'complete') throw new JobError(409, 'not_ready', '请仅选择已完成的章节。');
+    const [wav, srt] = await Promise.all([jobs.artifactFile(id, 'chapter.wav'), jobs.artifactFile(id, 'chapter.srt')]);
+    return { title: job.title, wav, srt };
+  }
+
+  return { handle, getChapter, taskStatus: () => jobs?.taskStatus() || [], isBusy: () => jobs?.isBusy() ?? false };
 }
 
 module.exports = { createAgentApi };

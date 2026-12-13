@@ -104,6 +104,7 @@ function bindChapter() {
     if (redoBtn) redoBtn.disabled = locked || !redoStack.length;
     const batchBtn = view('batch-btn');
     if (batchBtn) batchBtn.disabled = submitting;
+    view('book-open').disabled = view('album-open').disabled = submitting;
     const castList = view('cast-list');
     if (castList) {
       castList.disabled = locked || !hasSheets();
@@ -258,12 +259,12 @@ function bindChapter() {
     if (!selectedFile) return;
     file.disabled = true;
     try {
-      if (!/\.txt$/i.test(selectedFile.name) || selectedFile.size > 4 * VoiceTrackChapter.maxChars + 3) {
-        throw new Error('请选择符合长度限制的 UTF-8 TXT 文件。');
-      }
-      const raw = await selectedFile.arrayBuffer();
-      source.value = new TextDecoder('utf-8', { fatal: true }).decode(raw);
-      if (!title.value.trim()) title.value = selectedFile.name.replace(/\.txt$/i, '').slice(0, 100);
+      const params = new URLSearchParams({ filename: selectedFile.name, rule: 'single' });
+      const response = await request('/local/book/split?' + params, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: selectedFile
+      });
+      source.value = (await response.json()).chapters[0].text;
+      if (!title.value.trim()) title.value = selectedFile.name.replace(/\.[^.]+$/u, '').slice(0, 100);
       refresh();
     } catch (error) { toast(error.message); }
     finally {

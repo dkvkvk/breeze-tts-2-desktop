@@ -431,8 +431,11 @@
         <button id="chapter-delete-history" class="btn btn-sm btn-ghost" type="button" disabled>删除项目</button>
         <button id="chapter-refresh-history" class="btn btn-sm btn-ghost" type="button">刷新历史</button>
         <button id="chapter-new" class="btn btn-sm btn-ghost" type="button">新建章节</button>
-        <button id="chapter-batch-btn" class="btn btn-sm" type="button" title="一次导入多章 TXT 自动配音色并排队生成">批量导入多章</button>
-        <input id="chapter-batch-files" type="file" accept=".txt,text/plain" multiple hidden>
+        <button id="chapter-batch-btn" class="btn btn-sm" type="button" title="一次导入多份 TXT、Markdown 或 DOCX，预览并选择剧组表">批量导入多章</button>
+        <input id="chapter-batch-files" type="file" accept=".txt,.md,.docx" multiple hidden>
+        <button id="chapter-book-open" class="btn btn-sm" type="button" title="导入 TXT、Markdown、EPUB 或 DOCX，单本最多 15 MiB">整本拆章</button>
+        <input id="chapter-book-file" type="file" accept=".txt,.md,.epub,.docx" hidden>
+        <button id="chapter-album-open" class="btn btn-sm" type="button">打包导出多章专辑</button>
       </div>
       <fieldset id="chapter-editor" class="chapter-editor">
         <label class="field"><span class="label">章节名称</span>
@@ -443,8 +446,8 @@
             <label class="field"><span class="label">章节格式</span>
               <select id="chapter-mode"><option value="novel">自动识别对白</option><option value="script">带角色名的剧本</option></select>
             </label>
-            <label class="field"><span class="label">导入章节 <em>UTF-8 TXT</em></span>
-              <input id="chapter-file" type="file" accept=".txt,text/plain">
+            <label class="field"><span class="label">导入章节 <em>TXT / Markdown / DOCX</em></span>
+              <input id="chapter-file" type="file" accept=".txt,.md,.docx">
             </label>
           </div>
           <label class="field"><span class="label">章节正文</span>
@@ -862,6 +865,55 @@
   </div>
 </div>
 
+<dialog id="chapter-book-dialog" class="panel book-dialog" aria-label="拆章预览">
+  <h2>拆章预览</h2>
+  <div id="chapter-book-rules" class="chapter-actions">
+    <select id="chapter-book-rule" aria-label="拆章规则">
+      <option value="auto">自动识别（EPUB 优先按目录）</option><option value="zh">中文章 / 节 / 回 / 卷</option>
+      <option value="en">英文 Chapter</option><option value="md">Markdown 标题</option><option value="prefix">自定义行首文字</option>
+    </select>
+    <input type="text" maxlength="40" id="chapter-book-prefix" aria-label="章节标题开头" placeholder="例如：故事 " hidden>
+    <button class="btn btn-sm" type="button" id="chapter-book-resplit">重新拆章</button>
+  </div>
+  <p id="chapter-book-status" role="status"></p>
+  <div class="chapter-actions">
+      <button type="button" class="btn btn-sm" data-all>全选</button>
+      <button type="button" class="btn btn-sm" data-flip>反选</button>
+      <input type="text" maxlength="12" aria-label="章节范围" placeholder="例如 1–10">
+      <button type="button" class="btn btn-sm" data-range>按范围选择</button>
+      <span id="chapter-book-count" role="status"></span>
+    </div>
+    <ol id="chapter-book-list" class="book-choices"></ol>
+  <div class="chapter-actions">
+    <select id="chapter-book-mode" aria-label="章节格式"><option value="novel">自动识别对白</option><option value="script">带角色名的剧本</option></select>
+    <select id="chapter-book-cast" aria-label="套用跨章剧组表"></select>
+  </div>
+  <p>缺少音色、角色待核对或引擎忙时，改存草稿。单章限 10 万字、1000 段。</p>
+  <div class="chapter-actions"><button id="chapter-book-close" type="button" class="btn">取消</button>
+    <button id="chapter-book-drafts" type="button" class="btn">存为草稿</button>
+    <button id="chapter-book-queue" type="button" class="btn btn-primary">所选章节入队</button></div>
+</dialog>
+<dialog id="chapter-album-dialog" class="panel book-dialog" aria-label="打包导出多章专辑">
+  <h2>打包导出多章专辑</h2>
+  <p id="chapter-album-status" role="status"></p>
+  <fieldset id="chapter-album-fields">
+    <div class="chapter-actions">
+      <button type="button" class="btn btn-sm" data-all>全选</button>
+      <button type="button" class="btn btn-sm" data-flip>反选</button>
+      <input type="text" maxlength="12" aria-label="章节范围" placeholder="例如 1–10">
+      <button type="button" class="btn btn-sm" data-range>按范围选择</button>
+      <span id="chapter-album-count" role="status"></span>
+    </div>
+    <ol id="chapter-album-list" class="book-choices"></ol>
+    <div class="chapter-actions">
+      <select id="chapter-album-mode" aria-label="专辑模式"><option value="split">分章音频 + 字幕 + 章节表</option><option value="merged">合并音频 + 字幕 + 时间戳</option></select>
+      <select id="chapter-album-preset" aria-label="统一响度"><option value="audiobook">有声书 −18 LUFS</option><option value="podcast">播客 −16 LUFS</option></select>
+      <select id="chapter-album-format" aria-label="专辑音频格式"><option value="wav">WAV</option><option value="mp3">MP3</option></select>
+      <button id="chapter-album-export" class="btn btn-primary" type="button">下载专辑 ZIP</button>
+    </div>
+  </fieldset>
+  <button id="chapter-album-close" type="button" class="btn">关闭</button>
+</dialog>
 <dialog id="command-dialog" class="panel command-dialog" aria-label="命令面板" hidden>
   <header class="command-head"><input id="command-search" type="search" aria-label="搜索命令" placeholder="查找页面、工具或操作" aria-controls="command-results"><button class="btn btn-sm" type="button" id="command-close">关闭</button></header>
   <div id="command-results" class="command-results"></div>

@@ -65,6 +65,10 @@ function start(opts) {
   const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/book\/split$/, require('./book-splitter').createSplitRoute({
+      repoPluginsDir: opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins')
+    })],
+    [/^\/local\/book\/album$/, require('./book-album').createBookAlbum({ getChapter: agentApi.getChapter, renderLock })],
     [/^\/local\/document-import$/, require('./routes/documents')({
       repoPluginsDir: opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins')
     })],
