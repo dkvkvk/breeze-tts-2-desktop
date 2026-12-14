@@ -41,13 +41,27 @@ function directory(input, reserved) {
   const forbidden = value => protectedDirs.some(d => d && (inside(d, value) || inside(value, d)));
   if (forbidden(resolved)) throw unsafe();
   try {
-    let cursor = resolved;
-    while (!same(cursor, root)) {
-      if (!fs.lstatSync(cursor).isDirectory()) throw unsafe();
-      cursor = path.dirname(cursor);
-    }
+    const checkChain = target => {
+      const targetRoot = path.parse(target).root;
+      if (same(targetRoot, target)) throw unsafe();
+      let cursor = target;
+      while (!same(cursor, targetRoot)) {
+        const info = fs.lstatSync(cursor);
+        if (!info.isDirectory() || info.isSymbolicLink()) throw unsafe();
+        cursor = path.dirname(cursor);
+      }
+    };
+    checkChain(resolved);
     const actual = fs.realpathSync.native(resolved);
-    if (!same(actual, resolved) || forbidden(actual)) throw unsafe();
+    if (forbidden(actual)) throw unsafe();
+    if (!same(actual, resolved)) {
+      // On Windows, 8.3 short names (e.g. RUNNER~1) and letter casing expand in realpath without any symlink.
+      if (process.platform !== 'win32') throw unsafe();
+      checkChain(actual);
+      const a = fs.lstatSync(resolved);
+      const b = fs.lstatSync(actual);
+      if (a.dev !== b.dev || a.ino !== b.ino) throw unsafe();
+    }
     return actual;
   } catch (error) { throw error instanceof WatchError ? error : unavailable(); }
 }
