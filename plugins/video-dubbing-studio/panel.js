@@ -1,7 +1,7 @@
 'use strict';
 VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
   const load = name => import(api.apiBase.replace(/\/api$/, '/assets/') + name + '.js?v=' + encodeURIComponent(api.version));
-  const [{ HZ, MAX_SAMPLES, parseCaptions, plan }, { monitor }, { editor }, render, assist] =
+  const [{ HZ, MAX_SAMPLES, parseCaptions, plan, makeSrt }, { monitor }, { editor }, render, assist] =
     await Promise.all(['cues', 'monitor', 'editor', 'render', 'assist'].map(load));
   const { bus } = api.core;
   const get = id => root.querySelector('#vd-' + id);
@@ -131,7 +131,17 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
     rows.paint(i, plans[i]);
   }
 
+  const delivery = api.core.subtitleMenu?.(() => makeSrt(cues.map(c => ({
+    ...c, text: c.role ? '[' + c.role + '] ' + c.text : c.text
+  })), plans, get('sub-mode').value === 'bilingual'), 'video-dubbing');
+  const refine = api.core.el('button', { class: 'btn btn-sm', onclick: async () => {
+    try { await api.core.handoff.send('outputs', { id: get('status').dataset.outputId }); }
+    catch (err) { message(err.message, true); }
+  } }, '在成品库精修');
+  if (delivery) get('export').after(api.core.el('div', { class: 'vd-bar' }, delivery, refine));
   function controls() {
+    if (delivery) delivery.disabled = busy() || !cues.length;
+    refine.hidden = !get('status').dataset.outputId;
     assist.draw(get('timeline'), cues, plans, movieSamples / 24, i => {
       player.seek(cues[i].startMs / 1000);
       rows.reveal(i);

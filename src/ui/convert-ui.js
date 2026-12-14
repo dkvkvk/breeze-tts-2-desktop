@@ -161,6 +161,10 @@ function bindConvertUI({ $, toast, speech }) {
     event.preventDefault();
     try { accept([...event.dataTransfer.files]); } catch (error) { toast(error.message); }
   };
+  VoiceTrackCore.handoff.receive('convert', files => {
+    accept(files);
+    switchTab('convert');
+  });
   bus.on('convert:files', files => { try { accept(files); } catch (error) { toast(error.message); } });
   const archive = result => VoiceTrackOutputs.save({ source: '变声转换', title: result.name, voice: result.voice,
     durationSec: result.seconds, text: result.text, audioBlob: result.audio });

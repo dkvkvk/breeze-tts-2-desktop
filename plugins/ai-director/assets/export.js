@@ -37,6 +37,22 @@ export function bindExport(q, api, master, current) {
       api.toast(error.message);
     }
   }
+  if (api.core?.subtitleMenu) {
+    function labelled() {
+      const { finalTracks } = current();
+      return api.longform.srt(finalTracks.map(clip => ({ ...clip, text: '[' + clip.speaker + '] ' + clip.text })));
+    }
+    q('#aid-dl-stems').after(api.core.subtitleMenu(() => master?.enabled()
+      ? master.exportAudio('srt', { srt: labelled }) : labelled(), 'ai-director', [
+      ['mix', '在场景混音台打开分轨', async () => {
+        const { finalWav, finalTracks, finalSamples } = current();
+        if (!finalWav) throw Error('请先完成合成。');
+        const blob = await master.exportAudio('zip', { wav: () => finalWav, srt: labelled,
+          stems: () => makeStems(finalTracks, finalSamples) });
+        await api.core.handoff.send('plugin:soundscape-mixer', [new File([blob], 'director.zip')]);
+      }]
+    ]));
+  }
   for (const [format, button] of [['wav', 'wav'], ['srt', 'srt'], ['mp3', 'mp3'], ['zip', 'stems']]) {
     const element = q('#aid-dl-' + button);
     if (!element) continue;

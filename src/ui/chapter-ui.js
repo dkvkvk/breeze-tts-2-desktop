@@ -120,6 +120,7 @@ function bindChapter() {
     const hasAudio = unchanged && job.hasPrefix;
     view('play').disabled = view('wav').disabled = view('srt').disabled = !hasAudio;
     if (view('mp3')) view('mp3').disabled = !hasAudio;
+    view('srt').nextElementSibling.disabled = !hasAudio;
     if (view('stems')) view('stems').disabled = !hasAudio;
     view('play').textContent = job?.state === 'complete' ? '试听整章' : '试听已生成片段';
     view('stop').disabled = submitting || !active;

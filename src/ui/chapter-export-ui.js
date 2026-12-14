@@ -60,5 +60,17 @@ function createChapterExports({ view, request, jobPath, getJob, getTitle, dirty,
     finally { refresh(); }
   }
 
+  const menu = VoiceTrackCore.subtitleMenu(async () => {
+    const target = new URL(partial('srt'), location.href);
+    target.searchParams.set('speakers', '1');
+    target.searchParams.delete('maxChars');
+    const srt = () => request(target.href).then(res => res.text());
+    return master.enabled() ? master.exportAudio('srt', { srt }) : srt();
+  }, 'chapter', [['mix', '在场景混音台打开分轨', async () => {
+    const blob = await exportOutput('zip');
+    await VoiceTrackCore.handoff.send('plugin:soundscape-mixer', [new File([blob], 'chapter.zip')]);
+  }]]);
+  menu.id = 'chapter-deliver';
+  view('srt').after(menu);
   return { player, play, partial, download, downloadStems };
 }

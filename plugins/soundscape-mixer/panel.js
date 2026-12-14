@@ -139,6 +139,11 @@
     const id = 'soundscape-mixer', page = 'plugin:' + id;
     const pageSize = 32;
     let tracks = [], markers = [], cues = [], cuePage = 0, srt = '', effect = null;
+    const menu = api.core.subtitleMenu?.(() => srt, 'soundscape');
+    if (menu) {
+      menu.hidden = !srt;
+      $('srt-download').after(menu);
+    }
     let job, monitor, playerUrl, disposed = false, library = [], lookup;
     const message = (text, error = false) => {
       status.textContent = text;
@@ -182,6 +187,7 @@
       }
     }
     function ready() {
+      if (menu) menu.hidden = !srt;
       $('clear').disabled = !(tracks.length || markers.length || srt || effect);
       $('preview').disabled = $('export').disabled = !tracks.length;
       $('import').disabled = !value('library');
@@ -566,6 +572,11 @@
     }
     $('preview').onclick = () => mix(true);
     $('export').onclick = () => mix(false);
+    const offReceive = api.core.handoff?.receive(page, files => {
+      if (job || disposed) throw Error('请先完成当前混音任务。');
+      api.switchTab(page);
+      return task('正在接收分轨', signal => importFiles(files, signal));
+    });
     const off = bus.on('page:changed', current => {
       if (current === page) refresh();
       else {
@@ -578,6 +589,7 @@
       dispose() {
         disposed = true;
         off();
+        offReceive?.();
         lookup?.abort();
         stop();
         resetPlayback();

@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "3.2.3",
+      "version": "3.2.4",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -25,8 +25,8 @@
         },
         {
           "path": "assets/export.js",
-          "bytes": 1923,
-          "sha256": "591bd135ea6f45a9919b675a93863b144944ec78fe19e368dd8aa43607456659"
+          "bytes": 2770,
+          "sha256": "dae2dd6006d4306f51d0949ede43ad9d4860fa2406b68237d5b6d048cc306971"
         },
         {
           "path": "assets/projects.js",
@@ -91,7 +91,7 @@
         {
           "path": "plugin.json",
           "bytes": 572,
-          "sha256": "cadd208d3fe76e079224ebcd61c565c52ac73a24c88d640492e026f0454b1e0b"
+          "sha256": "c670a1e1a16f530ab6362027c30385df88388ec4d328c446f830b7ab8546af09"
         },
         {
           "path": "projects.js",
@@ -150,7 +150,7 @@
     {
       "id": "soundscape-mixer",
       "name": "场景混音台",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "声音创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "场景混音台",
@@ -180,13 +180,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 26574,
-          "sha256": "cc0f28651de729cfa866832f22cc22fd5d1fa0d067d2e1f21751cf46fd60940c"
+          "bytes": 27043,
+          "sha256": "923ba7d02d177cd48a6608293ef776fdb2e5c96a19d5c319905ae49156784abf"
         },
         {
           "path": "plugin.json",
           "bytes": 580,
-          "sha256": "dc386eaf829d004e2b4c2bbea3e7023bb7d621c0f975fc05ae126c2467f37b8e"
+          "sha256": "e1e53aae2c50a61f21eac2846781383bd78a364f4d147719e046898d71046c7f"
         },
         {
           "path": "server.js",
@@ -246,7 +246,7 @@
     {
       "id": "video-dubbing-studio",
       "name": "视频对轨配音工作台",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "category": "视频创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "视频对轨配音",
@@ -296,13 +296,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 14514,
-          "sha256": "83645cab5473664e072c43bcbb32ce824ec74914a545153f3dd01643b99782d5"
+          "bytes": 15198,
+          "sha256": "3876aedffd5c74f13fa0c95f90126dcf587869bb34b23b2cee9103a6c26a81f3"
         },
         {
           "path": "plugin.json",
           "bytes": 547,
-          "sha256": "f0b09a442622f5e350b83f395711855dba14b9d2e0e54451f655fe43768bc5a5"
+          "sha256": "1d65ac29ea7f6302c4b1d2a1d27404ebf6855ba47e04069619490297c7b4e968"
         },
         {
           "path": "server.js",

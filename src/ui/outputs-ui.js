@@ -298,6 +298,17 @@
         actions.appendChild(dlSrt);
       }
 
+      const route = outputRoute(item.id);
+      async function send(page) {
+        if (item.bytes > 128 * 1048576) throw Error('请先裁剪到 128 MiB 以内。');
+        const body = await (await VoiceTrackCore.api(route + '/audio')).blob();
+        const files = [new File([body], item.title + '.' + item.format, { type: body.type })];
+        if (page !== 'convert' && item.srtFile) files.push(new File([await (await VoiceTrackCore.api(route + '/srt')).blob()], 'chapter.srt'));
+        await VoiceTrackCore.handoff.send(page, files);
+      }
+      actions.append(VoiceTrackCore.subtitleMenu(item.srtFile ? () => VoiceTrackCore.api(route + '/srt').then(r => r.text()) : null,
+        item.title, [['mix', '送入场景混音台', () => send('plugin:soundscape-mixer')],
+          ['convert', '送入变声转换', () => send('convert')]]));
       const renBtn = document.createElement('button');
       renBtn.type = 'button';
       renBtn.className = 'btn btn-sm btn-ghost';
@@ -366,6 +377,15 @@
     const host = $('out-master');
     const remaster = VoiceTrackMaster.bind(host);
     host.querySelector('summary').textContent = '母带 / 配乐精修';
+    VoiceTrackCore.handoff.receive('outputs', async ({ id }) => {
+      await load();
+      const item = cached.items.find(entry => entry.id === id);
+      if (!item) throw Error('该作品已不存在。');
+      switchTab('outputs');
+      playItem(item);
+      host.querySelector('details').open = true;
+      host.scrollIntoView({ block: 'nearest' });
+    });
     const save = VoiceTrackCore.el('button', { type: 'button', class: 'btn btn-primary btn-sm' }, '母带另存为新成品');
     host.querySelector('details').append(save);
     save.onclick = async () => {

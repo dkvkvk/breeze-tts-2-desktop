@@ -176,7 +176,48 @@ const VoiceTrackCore = (() => {
     };
   }
 
-  return { api, bus, el, esc, icon, labelIconButton, toast, confirmDialog, blobRegistry, debounce, modal };
+  // No persistent queue or global Blob URLs. Each receiver is scoped to one mounted workbench.
+  const receivers = new Map(), delivering = new Set();
+  const handoff = {
+    receive(page, handler) {
+      receivers.set(page, handler);
+      return () => { if (receivers.get(page) === handler) receivers.delete(page); };
+    },
+    async send(page, payload) {
+      if (!receivers.has(page)) throw Error('请先在插件中心启用目标工作台。');
+      if (delivering.has(page)) throw Error('请等待上一项接力完成。');
+      if (Array.isArray(payload)) {
+        if (!payload.length || payload.length > 33 || payload.some(f => !(f instanceof Blob)) ||
+            payload.reduce((n, f) => n + f.size, 0) > 160 * 1048576) throw Error('接力文件数量或体积超出限制。');
+      } else if (page !== 'outputs' || !/^[a-z0-9-]{8,48}$/.test(payload?.id || '')) throw Error('接力内容无效。');
+      delivering.add(page);
+      try { await receivers.get(page)(payload); }
+      finally { delivering.delete(page); }
+    }
+  };
+  function subtitleMenu(source, name, extra = []) {
+    const formats = [['ass', 'ASS 角色配色'], ['vtt', 'WebVTT'], ['lrc', 'LRC 歌词'], ['txt', 'Audacity 标签'],
+      ...[25, 24, 30].map(fps => ['edl-' + fps, 'CMX 标记 · ' + fps + ' fps'])];
+    const menu = el('select', { class: 'delivery-menu btn btn-sm', 'aria-label': name + ' · 交付与接力' },
+      new Option(extra.length ? '接力 / 交付' : '专业字幕', ''),
+      ...extra.map(([id, text]) => new Option(text, id)),
+      ...(source ? formats.map(([id, text]) => new Option(text, id)) : []));
+    menu.onchange = async () => {
+      const selected = menu.value;
+      if (!selected) return;
+      menu.value = '';
+      const action = extra.find(([id]) => id === selected);
+      try {
+        if (action) return await action[2]();
+        const [format, fps = 25] = selected.split('-');
+        const body = await source();
+        const result = await api('/local/subtitles?format=' + format + '&fps=' + fps, { method: 'POST', body });
+        downloadBlob(await result.blob(), name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') + '.' + format);
+      } catch (err) { toast(err.message); }
+    };
+    return menu;
+  }
+  return { api, bus, el, handoff, subtitleMenu, esc, icon, labelIconButton, toast, confirmDialog, blobRegistry, debounce, modal };
 })();
 if (typeof window !== 'undefined') window.VoiceTrackCore = VoiceTrackCore;
 if (typeof module === 'object' && module.exports) module.exports = VoiceTrackCore;

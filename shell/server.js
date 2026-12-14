@@ -76,6 +76,15 @@ function start(opts) {
   const busy = () => otherBusy() || watch.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/subtitles$/, async (req, res, url) => {
+      if (req.method !== 'POST') return json(res, { error: '请使用 POST。' }, 405);
+      const srt = (await readBody(req, 1024 * 1024)).toString('utf8');
+      try {
+        const body = require('./audio/subtitles').subtitleText(srt, url.searchParams.get('format'), Number(url.searchParams.get('fps') || 25));
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(body);
+      } catch (err) { json(res, { error: err.message }, 400); }
+    }],
     [/^\/local\/video-shorten$/, require('./routes/video-shorten').createShorten({ backend, secureStorage: opts.secureStorage })],
     [/^\/local\/cache\/synth$/, async (req, res) => {
       if (!synthCache) return json(res, { error: '未初始化缓存。' }, 503);
