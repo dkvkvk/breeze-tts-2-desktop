@@ -1,0 +1,11 @@
+{
+  "id": "soundscape-mixer",
+  "name": "场景混音台",
+  "version": "1.0.0",
+  "category": "声音创作",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "场景混音台",
+  "tabDesc": "把对白、环境声与节点音效混成一条立体声广播剧。",
+  "description": "导入成品、分角色 ZIP 或多条人声；为角色摆位，铺上细雨、壁炉、夜风或室内底声，在字幕节点添加音效，导出立体声 WAV / MP3 与 SRT。",
+  "entry": { "html": "panel.html", "js": "panel.js", "css": "panel.css", "server": "server.js" }
+}

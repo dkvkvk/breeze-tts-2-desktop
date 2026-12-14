@@ -1,0 +1,63 @@
+.scm, #scm-desk, .scm-card, .scm-grid, #scm-tracks, #scm-markers {
+  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); min-width: 0;
+}
+.scm { container-type: inline-size; padding-block-end: 16px; }
+.scm [hidden] { display: none !important; }
+#scm-desk { border: 0; margin: 0; padding: 0; }
+.scm-card {
+  padding: 16px; align-content: start;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.scm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.scm-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.scm-line > *, .scm-grid > * { min-width: 0; max-width: 100%; }
+.scm .scm-fill { flex: 1 1 135px; min-width: 0; }
+.scm h3 { margin: 0 auto 0 0; font-size: 15px; color: var(--fg); }
+.scm h3 span {
+  display: inline-block; font: 600 12px var(--mono); color: var(--accent);
+  margin-right: 4px; background: var(--accent-soft); padding: 5px 7px; border-radius: 6px;
+}
+.scm label, .scm p { color: var(--fg-secondary); margin: 0; font-size: 13px; line-height: 1.6; }
+.scm label:not(.scm-line) { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.scm label input[type=number], .scm label select { flex: 1 1 76px; }
+.scm input, .scm select { min-width: 0; max-width: 100%; accent-color: var(--accent); }
+.scm select, .scm input[type=text], .scm input[type=number] {
+  padding: 6px 9px; font-size: 13px; color: var(--fg);
+  border: 1px solid var(--line-strong); border-radius: 7px; background-color: var(--surface-raised);
+}
+.scm select { padding-right: 28px; }
+#scm-preset, #scm-ambience, #scm-sound, #scm-format, #scm-master { width: auto; flex: 0 1 auto; min-width: 0; }
+.scm input[type=range] { width: 100%; padding: 0; }
+.scm .scm-drop {
+  color: var(--accent); border: 1px dashed var(--line-strong); background: var(--surface-subtle);
+  padding: 11px; font-size: 13px; border-radius: 8px; overflow-wrap: anywhere; cursor: pointer;
+}
+.scm-drop:is(:hover, :focus-visible, .scm-over) { border-color: var(--accent); background: var(--accent-soft); }
+.scm-row {
+  display: grid; gap: 12px; align-items: center; padding-top: 10px;
+  border-top: 1px solid var(--line); grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, 1fr)) auto;
+}
+.scm-row > * { min-width: 0; }
+.scm-row strong { font-size: 13px; overflow-wrap: anywhere; }
+.scm-row small { color: var(--muted); font-weight: 400; }
+.scm-row input[type=number] { width: 90px; }
+.scm label.scm-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; }
+.scm-slider output, #scm-db { color: var(--accent); font: 12px var(--mono); }
+.scm .scm-slider input { grid-column: 1 / -1; }
+#scm-tracks:empty { display: none; }
+#scm-cues { overflow: auto; max-height: 148px; }
+#scm-cues .scm-line { flex-wrap: nowrap; border-top: 1px solid var(--line); padding: 5px 2px; }
+#scm-cues span { font-size: 12px; overflow-wrap: anywhere; }
+#scm-cues button { font-size: 12px; flex-shrink: 0; }
+#scm-page, #scm-status { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
+#scm-status.scm-error { color: var(--danger); }
+#scm-audio { width: 100%; height: 38px; }
+@container (max-width: 760px) {
+  #scm-desk > .scm-grid, .scm-card:first-child > .scm-grid { grid-template-columns: minmax(0, 1fr); }
+  .scm-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .scm-row > :first-child { grid-column: 1 / -1; }
+  .scm-card { padding: 12px; }
+}
+@container (max-width: 430px) {
+  .scm-grid, .scm-row { grid-template-columns: minmax(0, 1fr); }
+}

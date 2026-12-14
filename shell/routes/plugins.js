@@ -4,7 +4,7 @@ const path = require('node:path');
 const updater = require('../updater');
 const { MIME, json, readBody, readJson, streamFile } = require('./http-utils');
 
-module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort }) {
+module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort, getOutputs, renderLock }) {
   const updates = opts.updateManager || updater;
   const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));
   const currentVersion = backend?.VERSION || backend?.status?.().version || '0.0.0';
@@ -63,6 +63,11 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
           json,
           readBody
         };
+        // Installed plugins live outside app.asar. Only the official audio tools
+        // need these trusted module paths and the shared local render slot.
+        if (pluginId === 'soundscape-mixer') {
+          Object.assign(pluginCtx, { audioExportPath: require.resolve('../audio-export'), getOutputs, renderLock });
+        }
         const pluginHandler = pm.getBackendHandler(pluginId, pluginCtx);
         if (!pluginHandler || typeof pluginHandler.handle !== 'function') {
           return json(res, { error: '该插件未提供后端接口' }, 404);

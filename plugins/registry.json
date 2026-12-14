@@ -138,6 +138,59 @@
       ]
     },
     {
+      "id": "soundscape-mixer",
+      "name": "场景混音台",
+      "version": "1.0.0",
+      "category": "声音创作",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "场景混音台",
+      "tabDesc": "把对白、环境声与节点音效混成一条立体声广播剧。",
+      "description": "导入成品、分角色 ZIP 或多条人声；为角色摆位，铺上细雨、壁炉、夜风或室内底声，在字幕节点添加音效，导出立体声 WAV / MP3 与 SRT。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css",
+        "server": "server.js"
+      },
+      "files": [
+        {
+          "path": "mix.js",
+          "bytes": 7172,
+          "sha256": "2b7eadabfdd81b06b0b54b0156ce873d04b197c03424ef8a59afc364fb71b2bd"
+        },
+        {
+          "path": "panel.css",
+          "bytes": 3544,
+          "sha256": "2b8ce797d40a1e65a3da8388ecf261c88005760918fc570aad812669c0e7f19f"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 5935,
+          "sha256": "083e0115936996dc4a4c3195f8e4ab11907b14020b0702f046aba42f9e5f0cec"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 25979,
+          "sha256": "b8c39cce0eede586cbbbdc37ba3606d88b6502c043aa801b8b43d34d7810c486"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 562,
+          "sha256": "47b09f7ee4c5132cfd48caecb6e69367a8d00be0d7911cc09ecaabeed2752df1"
+        },
+        {
+          "path": "server.js",
+          "bytes": 6049,
+          "sha256": "97ecfb3b82537ace05eaa58ba3090ba8b0531b1624eee114ce1b5e956c85eee4"
+        },
+        {
+          "path": "synth-ambience.js",
+          "bytes": 4079,
+          "sha256": "91e07923db4000486f8ac466531a7359ec5be813925212aab30778ed00c30024"
+        }
+      ]
+    },
+    {
       "id": "text-normalizer",
       "name": "中英文读音规范化",
       "version": "1.0.3",

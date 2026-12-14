@@ -90,7 +90,8 @@
           "ai-director/**/*",
           "english-listening-studio/**/*",
           "text-normalizer/**/*",
-          "voice-director-pro/**/*"
+          "voice-director-pro/**/*",
+          "soundscape-mixer/**/*"
         ]
       },
       {
