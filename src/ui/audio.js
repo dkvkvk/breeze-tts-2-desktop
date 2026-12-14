@@ -41,10 +41,19 @@
     } else {
       var mono = off.createBuffer(1, buffer.length, buffer.sampleRate);
       var dst = mono.getChannelData(0);
-      for (var i = 0; i < buffer.length; i++) {
-        var sum = 0;
-        for (var c = 0; c < buffer.numberOfChannels; c++) sum += buffer.getChannelData(c)[i];
-        dst[i] = sum / buffer.numberOfChannels;
+      // 每个声道只取一次视图，避免在逐采样循环中反复跨过 Web Audio 接口。
+      var i, count = buffer.numberOfChannels;
+      if (count === 2) {
+        var left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+        for (i = 0; i < dst.length; i++) dst[i] = (left[i] + right[i]) / 2;
+      } else {
+        var channels = [];
+        for (var c = 0; c < count; c++) channels.push(buffer.getChannelData(c));
+        for (i = 0; i < dst.length; i++) {
+          var sum = 0;
+          for (var j = 0; j < count; j++) sum += channels[j][i];
+          dst[i] = sum / count;
+        }
       }
       src.buffer = mono;
     }
@@ -136,14 +145,16 @@
     return (crc ^ 0xffffffff) >>> 0;
   }
 
-  /* 打包无压缩（Store）ZIP，用于导出 .btv 音色包 */
-  function buildZip(files) {
+  /* Store ZIP：默认返回 Blob；Node 导出可直接合并各段，复用相同的文件头与目录。 */
+  function buildZip(files, joinParts) {
+    if (files.length > 0xffff) throw new RangeError('ZIP 文件数超过 65535，请分批导出。');
     var enc = new TextEncoder();
     var locals = [];
     var centrals = [];
     var offset = 0;
     for (var i = 0; i < files.length; i++) {
       var nameBytes = enc.encode(files[i].name);
+      if (nameBytes.length > 0xffff) throw new RangeError('ZIP 文件名超过 65535 字节，请缩短名称。');
       var data = files[i].data instanceof Uint8Array ? files[i].data : new Uint8Array(files[i].data);
       var crc = crc32(data);
       var local = new Uint8Array(30 + nameBytes.length);
@@ -183,7 +194,8 @@
     ev.setUint16(10, files.length, true);
     ev.setUint32(12, cdSize, true);
     ev.setUint32(16, offset, true);
-    return new Blob(locals.concat(centrals, [eocd]), { type: 'application/zip' });
+    var parts = locals.concat(centrals, [eocd]);
+    return typeof joinParts === 'function' ? joinParts(parts) : new Blob(parts, { type: 'application/zip' });
   }
 
   var api = {

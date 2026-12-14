@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>VoiceTrack • 导入性能基准（仅本机合成样本）</title>
+<button id="run">运行 120 秒双声道导入测试</button>
+<pre id="result">不联网、不调用麦克风。1 次预热，7 次测量。</pre>
+<script src="../../src/ui/audio.js"></script>
+<script>
+'use strict';
+
+// Test the same entry point as conversion, not a private copy of the mixing loop.
+function stereoFixture(seconds) {
+  const n = seconds * 48000;
+  const bytes = new ArrayBuffer(44 + n * 4), view = new DataView(bytes);
+  const tag = (at, text) => new Uint8Array(bytes, at, 4).set(new TextEncoder().encode(text));
+  tag(0, 'RIFF'); view.setUint32(4, bytes.byteLength - 8, true); tag(8, 'WAVE');
+  tag(12, 'fmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 2, true); view.setUint32(24, 48000, true);
+  view.setUint32(28, 192000, true); view.setUint16(32, 4, true); view.setUint16(34, 16, true);
+  tag(36, 'data'); view.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) {
+    view.setInt16(44 + i * 4, (i % 240 - 120) * 200, true);
+    view.setInt16(46 + i * 4, (i % 192 - 96) * 300, true);
+  }
+  return new File([bytes], 'fixture.wav', { type: 'audio/wav' });
+}
+
+async function benchmark() {
+  const NativeAudio = window.AudioContext, NativeOffline = window.OfflineAudioContext;
+  const fixture = stereoFixture(120), data = [];
+  let mixMs;
+  // Pin the decoder rate; measure the synchronous interval without instrumenting each sample.
+  window.AudioContext = class extends NativeAudio {
+    constructor() { super({ sampleRate: 48000 }); }
+  };
+  window.OfflineAudioContext = class extends NativeOffline {
+    createBuffer(...args) {
+      const out = super.createBuffer(...args);
+      this.mixStart = performance.now();
+      return out;
+    }
+    startRendering() {
+      mixMs = performance.now() - this.mixStart;
+      return super.startRendering();
+    }
+  };
+  try {
+    await BreezeAudio.prepare(stereoFixture(6), 120);
+    let sha256;
+    for (let trial = 0; trial < 7; trial++) {
+      mixMs = NaN;
+      const start = performance.now();
+      const { blob, seconds, trimmed } = await BreezeAudio.prepare(fixture, 120);
+      data.push({ prepareMs: performance.now() - start, mixMs });
+      if (trimmed || seconds !== 120 || blob.size !== 5760044 || !Number.isFinite(mixMs)) {
+        throw new Error('导入结果或测量条件不符');
+      }
+      const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+      const hash = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+      if (sha256 && sha256 !== hash) throw new Error('两次 WAV 输出不一致');
+      sha256 = hash;
+    }
+    const median = key => data.map(row => row[key]).sort((a, b) => a - b)[3];
+    return { userAgent: navigator.userAgent, sha256, medianMixMs: median('mixMs'),
+      medianPrepareMs: median('prepareMs'), samples: data };
+  } finally {
+    window.AudioContext = NativeAudio;
+    window.OfflineAudioContext = NativeOffline;
+  }
+}
+
+const button = document.querySelector('#run'), result = document.querySelector('#result');
+button.onclick = async () => {
+  button.disabled = true;
+  result.textContent = '运行中…';
+  try { result.textContent = JSON.stringify(await benchmark(), null, 2); }
+  catch (error) { result.textContent = String(error); }
+  finally { button.disabled = false; }
+};
+</script>
