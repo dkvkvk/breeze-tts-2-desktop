@@ -290,16 +290,31 @@ function regular(target, directory) {
   return info;
 }
 
+function checkNoLinks(target) {
+  let cursor = path.parse(target).root;
+  const rootInfo = stat(cursor);
+  if (!rootInfo || rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) throw unsafe();
+  for (const piece of target.slice(cursor.length).split(path.sep).filter(Boolean)) {
+    cursor = path.join(cursor, piece);
+    const info = stat(cursor);
+    if (!info || info.isSymbolicLink() || !info.isDirectory()) throw unsafe();
+  }
+}
+
 function safeRoot(dataRoot) {
   if (!dataRoot || !path.isAbsolute(dataRoot)) throw unsafe();
   const root = path.resolve(dataRoot);
-  let first = path.parse(root).root;
-  if (!regular(first, true)) throw unsafe();
-  for (const piece of root.slice(first.length).split(path.sep).filter(Boolean)) {
-    first = path.join(first, piece);
-    if (!regular(first, true)) throw unsafe();
+  checkNoLinks(root);
+  const actual = path.normalize(fs.realpathSync.native(root));
+  if (!samePath(actual, path.normalize(root))) {
+    // On Windows, 8.3 short path segments (e.g. RUNNER~1) expand in realpath without any symlink.
+    if (process.platform !== 'win32') throw unsafe();
+    checkNoLinks(actual);
+    const a = stat(root);
+    const b = stat(actual);
+    if (!a || !b || a.dev !== b.dev || a.ino !== b.ino) throw unsafe();
   }
-  return root;
+  return actual;
 }
 
 function descend(root, pieces, create = false, created = []) {
