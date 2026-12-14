@@ -38,6 +38,9 @@ async function captureStudioScreenshots(w, directory) {
       });
     })()`);
     await delay(220);
+    // Flush the compositor's previous frame on hidden Windows surfaces before reading the real capture.
+    await w.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
+    await delay(140);
     const image = await w.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
     const { width, height } = image.getSize();
     if (image.isEmpty() || width !== 1440 || height !== 860) throw new Error('截图尺寸无效：' + width + '×' + height);
