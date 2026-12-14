@@ -52,14 +52,17 @@ function createOutputsStore({ dataRoot }) {
     }
   }
 
-  function readIndex() {
+  // Read-only lookups can skip unrelated filesystem checks. Always re-read the
+  // index and validate the selected files; list and mutations need the full set.
+  function readIndex(selectedIds) {
     try {
       if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(indexFile).isFile()) {
         throw new Error('成品库索引路径无效。');
       }
       const list = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
       if (!Array.isArray(list)) throw new Error('成品库索引格式无效。');
-      return list.filter(item => item && typeof item.id === 'string' && ID_RE.test(item.id) &&
+      return list.filter(item => item && typeof item.id === 'string' &&
+        (!selectedIds || selectedIds.has(item.id)) && ID_RE.test(item.id) &&
         item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav') && asset(item.audioFile)).map(item => ({
         ...item,
         srtFile: item.srtFile === item.id + '.srt' && asset(item.srtFile) ? item.srtFile : '',
@@ -188,7 +191,7 @@ function createOutputsStore({ dataRoot }) {
 
   function resolveAudio(id) {
     if (!ID_RE.test(id)) return null;
-    const item = readIndex().find(x => x.id === id);
+    const [item] = readIndex(new Set([id]));
     if (!item) return null;
     const full = asset(item.audioFile);
     if (!full) return null;
@@ -202,7 +205,7 @@ function createOutputsStore({ dataRoot }) {
 
   function resolveSrt(id) {
     if (!ID_RE.test(id)) return null;
-    const item = readIndex().find(x => x.id === id);
+    const [item] = readIndex(new Set([id]));
     if (!item || !item.srtFile) return null;
     const full = asset(item.srtFile);
     if (!full) return null;
@@ -243,10 +246,11 @@ function createOutputsStore({ dataRoot }) {
         ids.some(id => typeof id !== 'string' || !ID_RE.test(id))) {
       throw problem('请选择 1–30 条成品。');
     }
-    const items = new Map(readIndex().map(item => [item.id, item]));
+    const selected = new Set(ids);
+    const items = new Map(readIndex(selected).map(item => [item.id, item]));
     const files = [];
     let bytes = 0;
-    for (const [index, id] of [...new Set(ids)].entries()) {
+    for (const [index, id] of [...selected].entries()) {
       const item = items.get(id);
       if (!item) throw problem('选中的成品已不存在。', 404);
       const base = String(index + 1).padStart(2, '0') + '-' + cleanFileName(item.title, '');

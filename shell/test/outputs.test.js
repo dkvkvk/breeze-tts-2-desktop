@@ -21,6 +21,63 @@ test('SRT cues preserve user text and synchronize at sub-second boundaries', () 
   assert.equal(cueAt(cues, 2.375), -1);
 });
 
+test('playback and batch reads only inspect the selected assets, without narrowing later writes', t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-selection-'));
+  t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+  const store = createOutputsStore({ dataRoot });
+  const audioBuffer = wavFromPcm(Buffer.alloc(48));
+  const first = store.save({ title: '第一', audioBuffer, srtText: '第一句' });
+  const second = store.save({ title: '第二', audioBuffer });
+  const other = store.save({ title: '其余', audioBuffer, srtText: '其余字幕' });
+  const stat = t.mock.method(fs, 'lstatSync');
+  const checked = name => stat.mock.calls.some(call => call.arguments[0] === path.join(store.dir, name));
+
+  assert.equal(store.resolveAudio(first.id).item.title, '第一');
+  assert.equal(store.resolveSrt(first.id).item.title, '第一');
+  assert.equal(checked(first.audioFile), true);
+  assert.equal(checked(first.srtFile), true);
+  assert.equal(checked(second.audioFile), false);
+  assert.deepEqual(store.batchFiles([second.id, first.id, second.id]).map(entry => entry.name),
+    ['01-第二.wav', '02-第一.wav', '02-第一.srt']);
+  assert.equal(checked(other.audioFile), false);
+  assert.equal(checked(other.srtFile), false);
+  stat.mock.restore();
+
+  store.rename(second.id, '新标题');
+  assert.equal(store.resolveAudio(second.id).item.title, '新标题');
+  assert.equal(store.list().items.length, 3);
+});
+
+test('selected lookups revalidate index membership, filenames and missing assets on every request', t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-refresh-'));
+  t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+  const store = createOutputsStore({ dataRoot });
+  const item = store.save({ title: '原始', audioBuffer: wavFromPcm(Buffer.alloc(48)), srtText: '字幕' });
+  const index = path.join(store.dir, 'index.json');
+  assert.equal(store.resolveAudio(item.id).item.title, '原始');
+  assert.ok(store.resolveSrt(item.id));
+  fs.writeFileSync(index, '[]');
+  assert.equal(store.resolveAudio(item.id), null);
+  assert.equal(store.resolveSrt(item.id), null);
+  assert.throws(() => store.batchFiles([item.id]), { status: 404 });
+
+  fs.writeFileSync(path.join(store.dir, 'another-file.wav'), wavFromPcm(Buffer.alloc(48)));
+  fs.writeFileSync(path.join(store.dir, 'another-file.srt'), '不同字幕');
+  fs.writeFileSync(index, JSON.stringify([{ ...item, audioFile: 'another-file.wav' }]));
+  assert.equal(store.resolveAudio(item.id), null);
+  assert.equal(store.resolveSrt(item.id), null);
+  fs.writeFileSync(index, JSON.stringify([{ ...item, srtFile: 'another-file.srt' }]));
+  assert.equal(store.resolveSrt(item.id), null);
+  assert.deepEqual(store.batchFiles([item.id]).map(entry => entry.name), ['01-原始.wav']);
+  fs.writeFileSync(index, JSON.stringify([item]));
+  fs.unlinkSync(path.join(store.dir, item.srtFile));
+  assert.equal(store.resolveSrt(item.id), null);
+  assert.equal(store.resolveAudio(item.id).item.srtFile, '');
+  fs.unlinkSync(path.join(store.dir, item.audioFile));
+  assert.equal(store.resolveAudio(item.id), null);
+  assert.throws(() => store.batchFiles([item.id]), { status: 404 });
+});
+
 test('legacy output metadata loads and corrupt filenames cannot escape the library', t => {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-out-paths-'));
   t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
