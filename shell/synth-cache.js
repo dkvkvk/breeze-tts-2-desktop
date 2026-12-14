@@ -40,7 +40,7 @@ function createSynthCache(root) {
   const dir = path.join(root, 'cache', 'synth');
   const file = key => path.join(dir, key + '.pcm');
   let options = { enabled: true, limitMiB: 256 };
-  let initialized = false, bytes = 0, generation = 0;
+  let initialized = false, bytes = 0, generation = 0, recent;
   const items = new Map();
   try {
     const s = fs.lstatSync(config);
@@ -49,8 +49,9 @@ function createSynthCache(root) {
   } catch (err) { if (err.code !== 'ENOENT') options.enabled = false; }
   function init() {
     for (const parent of [root, path.dirname(dir), dir]) {
-      if (!fs.existsSync(parent)) fs.mkdirSync(parent);
-      if (!fs.lstatSync(parent).isDirectory()) throw new Error('缓存目录不可用。');
+      const info = fs.lstatSync(parent, { throwIfNoEntry: false });
+      if (!info) fs.mkdirSync(parent);
+      else if (!info.isDirectory()) throw new Error('缓存目录不可用。');
     }
     if (initialized) return;
     const files = [];
@@ -87,10 +88,14 @@ function createSynthCache(root) {
       const s = fs.lstatSync(name);
       if (!s.isFile() || s.nlink !== 1 || s.size !== items.get(key) || !s.size || s.size % 2 || s.size > maxEntry) return;
       const data = fs.readFileSync(name);
-      items.delete(key);
-      items.set(key, data.length);
-      const now = new Date();
-      fs.utimesSync(name, now, now);
+      // Replaying the same clip does not change eviction order. Avoid a disk write on every replay.
+      if (recent !== key) {
+        const now = new Date();
+        fs.utimesSync(name, now, now);
+        items.delete(key);
+        items.set(key, data.length);
+        recent = key;
+      }
       return data;
     } catch { return; } // An unavailable cache must never prevent synthesis.
   }
@@ -104,6 +109,7 @@ function createSynthCache(root) {
       write(file(key), data);
       bytes += data.length;
       items.set(key, data.length);
+      recent = key;
       return true;
     } catch { return false; }
   }

@@ -64,6 +64,40 @@ function offlineUpdate(root) {
 // Windows can acknowledge setContentSize before a hidden renderer receives resize.
 // Read the renderer's own dimensions before measuring layout; never skip a size.
 /* ---------------- 自测：不需要显示器也能跑 ---------------- */
+async function offlineCache(uiServer, uiDir, desktopToken, dataRoot, check) {
+  // Separate disposable workspace: an offline diagnostic must never clear real user audio.
+  const root = fs.mkdtempSync(path.join(dataRoot, 'selftest-cache-'));
+  const modelPath = path.join(root, 'fixture.gguf');
+  let calls = 0, local;
+  const engine = require('node:http').createServer((req, res) => {
+    req.resume();
+    req.on('end', () => res.writeHead(200, { 'Content-Type': 'audio/pcm' }).end(Buffer.alloc(4800, ++calls)));
+  });
+  try {
+    fs.writeFileSync(modelPath, 'offline fixture');
+    engine.listen(0, '127.0.0.1');
+    await require('node:events').once(engine, 'listening');
+    const paths = { dataRoot: root, modelPath, srvPort: engine.address().port };
+    local = await uiServer.start({ uiDir, port: 0, desktopToken, backend: { getPaths: () => paths } });
+    const base = 'http://127.0.0.1:' + local.port;
+    const input = new FormData();
+    input.set('text', '测试'); input.set('seed', '17');
+    const speak = () => fetch(base + '/api/speech', { method: 'POST', body: input });
+    const first = await (await speak()).arrayBuffer();
+    const hit = await speak();
+    check('固定种子经 HTTP 复用 PCM', hit.headers.get('X-VoiceTrack-Cache') === 'hit' && calls === 1 &&
+      Buffer.from(first).equals(Buffer.from(await hit.arrayBuffer())));
+    const status = await (await fetch(base + '/local/cache/synth', { method: 'DELETE',
+      headers: { 'X-VoiceTrack-Desktop': desktopToken } })).json();
+    check('清空缓存后重新推理', !status.bytes && !(await speak()).headers.has('X-VoiceTrack-Cache') && calls === 2);
+  } finally {
+    local?.server.close();
+    engine.close();
+    if (path.dirname(root) === dataRoot && /^selftest-cache-[a-z0-9]{6}$/i.test(path.basename(root))) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+}
 async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, repoPluginsDir,
   desktopToken, safeStorage, installDefaultVoices, openWindow, PRODUCT_NAME, OFFLINE_SELFTEST }) {
   const out = [];
@@ -98,6 +132,7 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
     const uiPort = bound.port;
     check('本地服务启动', uiPort > 0, 'port ' + uiPort);
 
+    if (OFFLINE_SELFTEST) await offlineCache(uiServer, uiDir(), desktopToken, paths.dataRoot, check);
     const desktopHeaders = { 'X-VoiceTrack-Desktop': desktopToken };
     const unauthLocal = await fetch('http://127.0.0.1:' + uiPort + '/local/status');
     check('/local 未携带桌面令牌被拒绝', unauthLocal.status === 403, 'status=' + unauthLocal.status);

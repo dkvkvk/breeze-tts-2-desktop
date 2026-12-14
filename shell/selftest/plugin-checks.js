@@ -77,6 +77,11 @@ async function exercisePlugins(offline, makeMovie) {
   try {
     const sentVoices = [];
     if (offline) window.fetch = (url, options) => {
+      if (url === '/local/video-shorten') {
+        const data = JSON.parse(options.body);
+        if (!data.original || data.currentSeconds <= data.targetSeconds) throw Error('错误缩句请求');
+        return Promise.resolve(Response.json({ translation: '见山了吗？' }));
+      }
       if (url === '/api/voices') return Promise.resolve(Response.json([
         { id: 'fixture-host', saved: true, seconds: 8.2 },
         { id: 'fixture-reader', saved: true, seconds: 7.4, metadata: { display_name: '周明' } }
@@ -96,6 +101,14 @@ async function exercisePlugins(offline, makeMovie) {
       downloads[this.download] = blobs.get(this.href);
     };
     VoiceTrackCore.modal.close($('model-modal'));
+    if (offline) {
+      const question = () => new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+      $('aid-article')?.dispatchEvent(question());
+      verify('文本编辑时 ? 不误触', !$('keys-modal').open);
+      document.body.dispatchEvent(question());
+      verify('问号速查弹窗与五组快捷说明', $('keys-modal').open && $('keys-modal').querySelectorAll('dt').length === 5);
+      $('keys-close').click();
+    }
     if (offline && !$('v-zip').disabled) {
       await invoke('v-zip');
       const zip = await downloads['变声成品.zip'].arrayBuffer();
@@ -291,6 +304,31 @@ async function exercisePlugins(offline, makeMovie) {
         const text = await (await VoiceTrackCore.api(base + '/srt')).text();
         return { wav, text };
       };
+      const delivery = document.querySelector('#aid-result .delivery-menu');
+      for (const fmt of ['ass', 'edl-25']) {
+        delivery.value = fmt;
+        await delivery.onchange();
+      }
+      verify('导演面板导出角色 ASS 和剪辑标记 EDL',
+        (await downloads['ai-director.ass']?.text())?.includes('Dialogue:') &&
+        (await downloads['ai-director.edl']?.text())?.includes('|M:'));
+      $('out-filter').value = $('out-search').value = '';
+      $('out-favorites').checked = false;
+      await VoiceTrackOutputs.load();
+      const sourceRow = [...document.querySelectorAll('.out-row')].find(row =>
+        row.textContent.includes('AI 导演') && row.textContent.includes('SRT'));
+      const sendToMix = sourceRow?.querySelector('.delivery-menu');
+      if (!sendToMix) throw Error('未找到可接力的导演成品。');
+      sendToMix.value = 'mix';
+      await sendToMix.onchange();
+      verify('成品库接力到混音台，保留音轨与字幕', $('scm-tracks').children.length === 1 &&
+        $('scm-cues').children.length > 0, $('scm-status').textContent);
+      if ($('scm-tracks').children.length) {
+        const clearing = invoke('scm-clear');
+        await wait(() => document.querySelector('.core-dialog[open] [value="confirm"]'), 'scm-status');
+        document.querySelector('.core-dialog[open] [value="confirm"]').click();
+        await clearing;
+      }
       open('soundscape-mixer');
       // Round-trip the actual AI Director export, not a hand-assembled substitute.
       const zipBlob = downloads['ai-director.zip'];
@@ -335,11 +373,26 @@ async function exercisePlugins(offline, makeMovie) {
       $('scm-master').value = 'audiobook';
       verify('场景混音台导入双轨与字幕并放置定点音效', $('scm-tracks').children.length === 2 &&
         !$('scm-cues').hidden && !$('scm-markers').hidden, $('scm-status').textContent);
+      const trackFx = document.querySelector('#scm-tracks .scm-fx');
+      const markerFx = document.querySelector('#scm-markers .scm-fx');
+      trackFx.value = 'phone'; trackFx.onchange();
+      markerFx.value = 'radio'; markerFx.onchange();
+      $('scm-room').value = 'hall'; $('scm-wet').value = '27';
+      $('scm-wet').dispatchEvent(new Event('input'));
       $('scm-export').click();
       await wait(() => !$('scm-desk').disabled, 'scm-status');
       const mixId = $('scm-status').dataset.outputId;
+      verify('独立戏剧滤镜与空间混响成功导出', !!mixId && $('scm-wet-label').textContent === '27%' &&
+        trackFx.value === 'phone' && markerFx.value === 'radio' && $('scm-room').value === 'hall');
       verify('混音 Worker 完成立体声归档', !!mixId, $('scm-status').textContent);
       if (mixId) {
+        const body = new FormData();
+        body.set('outputId', mixId); body.set('format', 'wav');
+        body.set('options', JSON.stringify({ preset: 'audiobook', fx: 'megaphone' }));
+        const refined = await api('/local/master', { method: 'POST', body });
+        const derived = await archive(refined.item.id);
+        verify('立体声混音另存滤镜版，保留双声道与字幕', refined.item.id !== mixId &&
+          derived.wav.getUint16(22, true) === 2 && derived.text.includes('太阳快下山') && refined.truePeakDbtp <= -1);
         const { wav, text } = await archive(mixId);
         const url = '/local/outputs/' + mixId;
         const { peaks } = await api(url + '/waveform');
@@ -370,6 +423,24 @@ async function exercisePlugins(offline, makeMovie) {
       verify('逐句配音、Worker 不变调微缩及自动对齐', states.join(',') === 'shrunk,fit' &&
         $('vd-review').src.startsWith('blob:') && !$('vd-export').disabled, states.join(',') + ': ' + $('vd-status').textContent);
       if (!$('vd-export').disabled) {
+        await wait(() => $('vd-review').readyState >= 1, 'vd-status');
+        const timeline = $('vd-timeline');
+        const rect = timeline.getBoundingClientRect();
+        timeline.dispatchEvent(new MouseEvent('click', { clientX: rect.left + rect.width * 0.65 }));
+        await wait(() => !video.seeking && Math.abs(video.currentTime - 2.5) < 0.01, 'vd-status');
+        verify('时间轴状态色块点击定位', timeline.getContext('2d').getImageData(1180, 36, 1, 1).data[3] > 0);
+        $('vd-shrink').click();
+        const text = document.querySelector('#vd-list textarea');
+        const before = text.value;
+        await invoke('vd-reduce');
+        verify('超时句仅预览建议，不擅自替换', !$('vd-drafts').hidden && $('vd-drafts').textContent.includes('见山了吗？') &&
+          text.value === before);
+        $('vd-drafts').querySelector('.vd-adopt').click();
+        await wait(() => !$('vd-shrink').disabled, 'vd-status');
+        verify('缩句采用并重录', document.querySelector('#vd-list textarea').value === '见山了吗？' && !$('vd-undo').hidden);
+        $('vd-undo').click();
+        $('vd-shrink').click();
+        verify('撤销恢复原文与已有微缩录音', document.querySelector('#vd-list textarea').value === before && !$('vd-export').disabled);
         await wait(() => $('vd-review').readyState >= 1, 'vd-status');
         document.querySelectorAll('.vd-seek')[1].click();
         await wait(() => !video.seeking && Math.abs(video.currentTime - 2.5) < 0.01, 'vd-status');

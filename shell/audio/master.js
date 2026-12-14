@@ -1,8 +1,8 @@
 'use strict';
 
 const { voiceFx } = require('./effects');
-const { SAMPLE_RATE, TARGETS, mixMaster } = require('./dsp');
-const { pcm24kWav, decodeSamples, encodeSamples, audioMetrics, wavFromPcm } = require('./pcm');
+const { SAMPLE_RATE, TARGETS, mixMaster, masterStereo } = require('./dsp');
+const { pcm24kWav, decodeSamples, encodeSamples, audioMetrics, wavFromPcm, readPcm16, wavFromStereoPcm } = require('./pcm');
 const { alignSrt } = require('./subtitles');
 const { encodeMp3FromTimeline } = require('./encoders');
 // 为 Node 直接拼成最终 Buffer；兼容仅返回 Blob 的旧打包器。
@@ -11,7 +11,25 @@ async function zipBuffer(entries, buildZip) {
   return Buffer.isBuffer(archive) ? archive : Buffer.from(await archive.arrayBuffer());
 }
 
-async function masterExport({ voiceWav, musicWav, options = {}, format, srt, stems, zip, report, onMetrics }) {
+function refineStereo(data, musicWav, options, onMetrics) {
+  const music = musicWav && decodeSamples(pcm24kWav(musicWav));
+  // Feed unquantized channels into one stereo normalization/limiting pass.
+  const stage = { ...options, preset: 'raw', deEsser: false };
+  function channel(offset) {
+    const signal = new Float32Array(data.length / 4);
+    for (let i = 0; i < signal.length; i++) signal[i] = data.readInt16LE(i * 4 + offset) / 32768;
+    return mixMaster(voiceFx(signal, options.fx), music, stage, false, null, true).mix;
+  }
+  const out = masterStereo(channel(0), channel(2), options);
+  onMetrics?.({ measuredLufs: out.measuredLufs, truePeakDbtp: out.truePeakDbtp });
+  return wavFromStereoPcm(out.left, out.right);
+}
+
+async function masterExport({ archived, voiceWav, musicWav, options = {}, format, srt, stems, zip, report, onMetrics }) {
+  if (archived && format === 'wav') {
+    const source = readPcm16(voiceWav);
+    if (source.channels === 2 && source.rate === SAMPLE_RATE) return refineStereo(source.data, musicWav, options, onMetrics);
+  }
   const voice = pcm24kWav(voiceWav);
   const music = musicWav && pcm24kWav(musicWav);
   const isRaw = (!options.fx || options.fx === 'clean') && !Object.hasOwn(TARGETS, options.preset) && !music && options.deEsser !== true &&

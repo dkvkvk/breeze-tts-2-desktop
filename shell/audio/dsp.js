@@ -294,7 +294,7 @@ function masterStereo(left, right, options = {}) {
   };
 }
 
-function mixMaster(voice, music, options = {}, keepMusic = false, report) {
+function mixMaster(voice, music, options = {}, keepMusic = false, report, stereoStage = false) {
   const hasMusic = Boolean(music?.length);
   const leading = hasMusic ? Math.round(bounded(options.introSec, 0, 0, 15) * SAMPLE_RATE) : 0;
   const mix = new Float32Array(leading + voice.length);
@@ -350,6 +350,7 @@ function mixMaster(voice, music, options = {}, keepMusic = false, report) {
     }
   }
   report?.(5);
+  if (stereoStage) return { mix, leading };
   const limitedPeak = target !== undefined || hasMusic || deEss || eq || (options.fx && options.fx !== 'clean') ? limit(mix, musicTrack) : undefined;
   return { mix, musicTrack, leading, limitedPeak };
 }

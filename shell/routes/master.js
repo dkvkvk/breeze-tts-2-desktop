@@ -2,7 +2,13 @@
 
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { alignSrt, pcm24kWav } = require('../audio-export');
+const { alignSrt } = require('../audio-export');
+const { readPcm16 } = require('../audio/pcm');
+function frames(wav) {
+  const { rate, channels, data, frameBytes } = readPcm16(wav);
+  if (rate !== 24000 || channels > 2) throw Error('请使用 24 kHz 单声道或双声道音频。');
+  return data.length / frameBytes;
+}
 const { json, readBody, meterHeaders } = require('./http-utils');
 
 const range = { musicDb: [-42, 0], duckDb: [-36, 0], attackMs: [5, 1000], releaseMs: [30, 5000], introSec: [0, 15], fadeSec: [0, 15] };
@@ -76,7 +82,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
             (tracks !== null && (!(tracks instanceof File) || format !== 'zip'))) {
           return json(res, { error: '音频文件无效或超过大小限制。' }, 400);
         }
-        const originalSamples = existing ? pcm24kWav(existing.audioBuffer).length / 2 : 0;
+        const originalSamples = existing ? frames(existing.audioBuffer) : 0;
         const [voiceWav, musicWav, stems] = await Promise.all([
           existing ? Uint8Array.from(existing.audioBuffer).buffer : voice.arrayBuffer(),
           music?.arrayBuffer(), tracks?.arrayBuffer()
@@ -84,7 +90,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
         if (res.destroyed) return;
         const transferList = [voiceWav, musicWav, stems].filter(Boolean);
         worker = new WorkerType(require.resolve('../audio-export'), {
-          workerData: { reportStages: true, audioExport: { voiceWav, musicWav, stems, srt, options, format, zipPath: path.resolve(uiDir, 'audio.js') } },
+          workerData: { reportStages: true, audioExport: { archived: !!existing, voiceWav, musicWav, stems, srt, options, format, zipPath: path.resolve(uiDir, 'audio.js') } },
           transferList
         });
         const result = await new Promise((resolve, reject) => {
@@ -99,7 +105,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker, getOutputs 
         if (result.error) return json(res, { error: result.error }, 400);
         if (existing) {
           const audioBuffer = Buffer.from(result.bytes);
-          const samples = pcm24kWav(audioBuffer).length / 2;
+          const samples = frames(audioBuffer);
           const leading = Math.max(0, samples - originalSamples);
           const item = outputStore.saveDerived(existing.item, '母带', {
             audioBuffer, srtText: alignSrt(existing.srtText, leading), durationSec: samples / 24000
