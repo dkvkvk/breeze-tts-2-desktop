@@ -1,8 +1,8 @@
 'use strict';
 VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
   const load = name => import(api.apiBase.replace(/\/api$/, '/assets/') + name + '.js?v=' + encodeURIComponent(api.version));
-  const [{ HZ, MAX_SAMPLES, parseCaptions, plan }, { monitor }, { editor }, render] =
-    await Promise.all(['cues', 'monitor', 'editor', 'render'].map(load));
+  const [{ HZ, MAX_SAMPLES, parseCaptions, plan }, { monitor }, { editor }, render, assist] =
+    await Promise.all(['cues', 'monitor', 'editor', 'render', 'assist'].map(load));
   const { bus } = api.core;
   const get = id => root.querySelector('#vd-' + id);
   const page = 'plugin:' + api.id;
@@ -27,11 +27,88 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
     refresh();
   }, message);
 
+  let undo = [];
+  const drafts = get('drafts');
+  function resetSuggestions(clearUndo = true) {
+    drafts.replaceChildren();
+    drafts.hidden = true;
+    if (clearUndo) { undo = []; get('undo').hidden = true; }
+  }
+  function roles() {
+    const names = [...new Set(cues.map(c => c.role).filter(Boolean))];
+    get('roles').hidden = !names.length;
+    get('role').replaceChildren(...names.map(name => new Option(name, name)));
+    get('voice').replaceChildren(new Option('默认音色', ''),
+      ...api.getVoices().map(v => new Option(v.metadata?.display_name || v.id, v.id)));
+  }
+  get('bind').onclick = () => {
+    if (busy()) return;
+    const count = assist.bindRole(cues, get('role').value, get('voice').value, get('style').value.trim());
+    if (!count) return message('音色和语气未改变。');
+    resetSuggestions();
+    invalidate();
+    rows.populate(cues);
+    refresh();
+    message('已绑定 ' + count + ' 句，请点击继续配音。');
+  };
+  get('undo').onclick = () => {
+    if (busy() || !undo.length) return;
+    assist.restore(cues, undo);
+    resetSuggestions();
+    invalidate();
+    rows.populate(cues);
+    refresh();
+    message('已还原译文和原录音。');
+  };
+  get('reduce').onclick = () => shorten(plans.flatMap((plan, i) => plan.state === 'over' ? [i] : []));
+  async function shorten(indices) {
+    if (busy() || !indices.length) return;
+    const suggestions = [];
+    const controller = new AbortController();
+    active = { kind: 'shorten', controller };
+    resetSuggestions(false);
+    lock();
+    try {
+      for (const index of indices) {
+        const cue = cues[index];
+        if (plans[index].state !== 'over') continue;
+        message('正在精简 ' + (suggestions.length + 1) + ' / ' + indices.length + '…');
+        const result = await api.core.api.json('/local/video-shorten', {
+          method: 'POST', signal: controller.signal,
+          json: { original: cue.original, translation: cue.text, targetSeconds: plans[index].target / HZ, currentSeconds: cue.raw.length / HZ }
+        });
+        controller.signal.throwIfAborted();
+        suggestions.push({ index, before: cue.text, after: result.translation });
+      }
+      const { el } = api.core;
+      const apply = el('button', { class: 'btn btn-sm vd-adopt', onclick: async () => {
+        if (busy()) return;
+        undo = assist.adopt(cues, suggestions);
+        get('undo').hidden = false;
+        resetSuggestions(false);
+        invalidate();
+        rows.populate(cues);
+        refresh();
+        await record(suggestions.map(s => s.index));
+      } }, suggestions.length > 1 ? '全部采用并重录' : '采用并重录');
+      drafts.append(apply, el('button', { class: 'btn btn-sm', onclick: () => resetSuggestions(false) }, '放弃'));
+      for (const { index, before, after } of suggestions) {
+        drafts.append(el('div', {}, el('p', {}, (index + 1) + ' · 原译文：' + before), el('p', {}, '建议译文：' + after)));
+      }
+      drafts.hidden = false;
+      message('先对比建议，采用后才会重录。');
+    } catch (error) {
+      resetSuggestions(false);
+      message(controller.signal.aborted ? '已停止，未改动译文。' : error.message, true);
+    } finally { active = null; if (!disposed) lock(); }
+  }
   const rows = editor(root, api, {
+    shorten,
     seek: seconds => player.seek(seconds),
     rerecord: index => record(index),
     edit(index, name, value) {
       if (busy() || cues[index][name] === value) return;
+      resetSuggestions();
       Object.assign(cues[index], { [name]: value, raw: null, fitted: null });
       invalidate();
       updatePlan(index);
@@ -55,11 +132,16 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
   }
 
   function controls() {
+    assist.draw(get('timeline'), cues, plans, movieSamples / 24, i => {
+      player.seek(cues[i].startMs / 1000);
+      rows.reveal(i);
+    });
+    get('reduce').disabled = busy() || !plans.some(plan => plan.state === 'over');
     const count = plans.filter(p => p.pcm).length;
     get('count').textContent = count + ' / ' + cues.length + ' 句';
     get('run').disabled = busy() || !cues.length || !validDuration() || complete();
     get('run').textContent = cues.some(c => c.raw) && !complete() ? '继续对轨配音' : '全片对轨配音';
-    get('pause').disabled = active?.kind !== 'speech';
+    get('pause').disabled = !['speech', 'shorten'].includes(active?.kind);
     get('export').disabled = busy() || !track || !complete();
   }
 
@@ -67,6 +149,8 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
     for (const id of ['file', 'subs', 'paste', 'import', 'open', 'open-subs', 'close', 'shrink', 'borrow', 'format', 'master', 'sub-mode']) {
       get(id).disabled = busy();
     }
+    get('roles').inert = drafts.inert = busy();
+    get('undo').disabled = busy();
     rows.lock(busy());
     controls();
   }
@@ -101,8 +185,9 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
   async function record(single) {
     if (busy() || !cues.length) return;
     if (!validDuration()) return refresh();
-    const queue = single == null ? cues.map((_, i) => i).filter(i => !cues[i].raw || plans[i].state === 'shrink') : [single];
+    const queue = Array.isArray(single) ? single : single == null ? cues.map((_, i) => i).filter(i => !cues[i].raw || plans[i].state === 'shrink') : [single];
     if (!queue.length) return refresh();
+    resetSuggestions(false);
     const controller = new AbortController();
     const { signal } = controller;
     active = { controller, kind: 'speech' };
@@ -174,7 +259,9 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
       if (disposed) return;
       if (next) {
         invalidate();
-        cues = next;
+        resetSuggestions();
+        cues = next.map(assist.prepare);
+        roles();
         plans = [];
         rows.populate(cues);
         showText(false);
@@ -222,7 +309,7 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
     await ingest(videos[0], subtitles[0]);
   };
 
-  get('shrink').onchange = get('borrow').onchange = () => { invalidate(); refresh(); };
+  get('shrink').onchange = get('borrow').onchange = () => { resetSuggestions(false); invalidate(); refresh(); };
   get('run').onclick = async () => record();
   get('pause').onclick = () => active?.controller.abort();
   get('export').onclick = async () => {
@@ -250,7 +337,7 @@ VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
   };
   const unsubscribe = [
     bus.on('page:changed', name => player.show(name === page)),
-    bus.on('voices:changed', rows.voices),
+    bus.on('voices:changed', () => { rows.voices(); roles(); }),
     bus.on('video:from-drop', ({ file, subtitles }) => ingest(file, subtitles))
   ];
   controls();

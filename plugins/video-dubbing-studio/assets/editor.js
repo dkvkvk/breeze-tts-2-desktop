@@ -5,7 +5,7 @@ const statuses = {
   shrunk: '已自动微缩', borrow: '已借位', over: '超时需精简'
 };
 
-export function editor(root, api, { rerecord, edit, seek }) {
+export function editor(root, api, { rerecord, edit, seek, shorten }) {
   const { el } = api.core;
   const list = root.querySelector('#vd-list');
   const fold = root.querySelector('#vd-fold');
@@ -45,11 +45,14 @@ export function editor(root, api, { rerecord, edit, seek }) {
     const instruction = el('input', { class: 'vd-instruction', placeholder: '语气，如轻声', maxlength: 300, 'aria-label': label + '语气提示' });
     const text = el('textarea', { class: 'vd-translation', rows: 2, maxlength: 1000, 'aria-label': label + '配音译文' });
     text.value = cue.text;
+    instruction.value = cue.instruction;
+    const reduce = el('button', { class: 'btn btn-sm vd-shorten', onclick: () => shorten([index]) }, 'AI 缩句贴合');
+    reduce.hidden = true;
     const record = el('button', { class: 'btn btn-sm vd-rerecord', onclick: () => rerecord(index) }, '录制');
     const body = el('div', { class: 'vd-edit' }, cue.original ? el('div', { class: 'vd-reference' }, cue.original) : null,
       text, el('div', { class: 'vd-fields' }, select, instruction, record));
-    const node = el('div', { class: 'vd-row' }, el('div', { class: 'vd-bar' }, jump, badge), toggle, body);
-    const row = { node, toggle, body, select, badge, record, cue };
+    const node = el('div', { class: 'vd-row' }, el('div', { class: 'vd-bar' }, jump, cue.role || '', badge, reduce), toggle, body);
+    const row = { node, toggle, body, select, badge, reduce, record, cue };
     toggle.onclick = () => { seek(cue.startMs / 1000); collapse(row, !body.hidden); };
     select.onchange = () => edit(index, 'voiceId', select.value);
     text.oninput = () => edit(index, 'text', text.value);
@@ -61,6 +64,7 @@ export function editor(root, api, { rerecord, edit, seek }) {
   function paint(index, plan) {
     const { cue, node, badge, record } = rows[index];
     record.textContent = cue.raw ? '重录' : '录制';
+    rows[index].reduce.hidden = plan.state !== 'over';
     node.dataset.state = plan.state;
     badge.textContent = (cue.raw ? (cue.raw.length / HZ).toFixed(2) + 's · ' : '') + statuses[plan.state];
     badge.title = plan.state === 'over' ? '精简台词后重录，或允许借用下一句前的静音。短于 150 ms 的片段不做微缩。' : '';
@@ -80,6 +84,10 @@ export function editor(root, api, { rerecord, edit, seek }) {
 
   return {
     voices, position, paint,
+    reveal(index) {
+      collapse(rows[index], false);
+      rows[index].node.scrollIntoView({ block: 'nearest' });
+    },
     populate(cues) {
       rows = cues.map(rowFor);
       voices();
@@ -88,7 +96,7 @@ export function editor(root, api, { rerecord, edit, seek }) {
       fold.disabled = false;
     },
     lock(busy) {
-      for (const control of list.querySelectorAll('textarea, input, select, .vd-rerecord')) control.disabled = busy;
+      for (const control of list.querySelectorAll('textarea, input, select, .vd-rerecord, .vd-shorten')) control.disabled = busy;
     }
   };
 }

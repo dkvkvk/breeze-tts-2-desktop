@@ -246,7 +246,7 @@
     {
       "id": "video-dubbing-studio",
       "name": "视频对轨配音工作台",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "视频创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "视频对轨配音",
@@ -260,14 +260,19 @@
       },
       "files": [
         {
+          "path": "assets/assist.js",
+          "bytes": 2218,
+          "sha256": "d80575c94dfd61239deeadeb41bee9e8ccb9a2cbb2fb30c54650cc10d81125e9"
+        },
+        {
           "path": "assets/cues.js",
           "bytes": 5606,
           "sha256": "1263e73b16f181a0701bd4e4268bdb6dee68a084f1cffbb5632814e643283890"
         },
         {
           "path": "assets/editor.js",
-          "bytes": 4343,
-          "sha256": "b9ac465a17ed4f5efe2d5ed9df1aaa6fdee1ff3617d9a9c4b5d2917b10fd2d8f"
+          "bytes": 4764,
+          "sha256": "01ec6c208545d1ec470b25043c01b6372772febd4c8a2715370b23dadde57448"
         },
         {
           "path": "assets/monitor.js",
@@ -281,23 +286,23 @@
         },
         {
           "path": "panel.css",
-          "bytes": 4097,
-          "sha256": "cc57af4b64ac1db4fed4741ede34a6f3e46db4472d5649b98e6f9347b6486744"
+          "bytes": 4451,
+          "sha256": "efa469bbda2c71a8a3b0b51759edab0af1622bd1a3e32b10fffd1ba20162d45d"
         },
         {
           "path": "panel.html",
-          "bytes": 3530,
-          "sha256": "1315a6a5efc12bb0356731e6caf39364dde7a2f70b4d50f5a45f27f4ddb5126f"
+          "bytes": 4542,
+          "sha256": "d244b93f4e812b1286d307c4472852cde841c821a58fbe3846446d75a8d30584"
         },
         {
           "path": "panel.js",
-          "bytes": 10667,
-          "sha256": "27051562501827081ff7d105569753261c1c3f685e7865b808b9a1bad807c993"
+          "bytes": 14514,
+          "sha256": "83645cab5473664e072c43bcbb32ce824ec74914a545153f3dd01643b99782d5"
         },
         {
           "path": "plugin.json",
           "bytes": 547,
-          "sha256": "49062404161e3d248ae6c4189a6c24d569e780d3ce1e643361d3b6aa03e6394a"
+          "sha256": "f0b09a442622f5e350b83f395711855dba14b9d2e0e54451f655fe43768bc5a5"
         },
         {
           "path": "server.js",

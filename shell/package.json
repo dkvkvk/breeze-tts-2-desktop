@@ -95,7 +95,8 @@
       "selftest/index.js",
       "synth-cache.js",
       "hardware.js",
-      "audio/effects.js"
+      "audio/effects.js",
+      "routes/video-shorten.js"
     ],
     "extraResources": [
       {

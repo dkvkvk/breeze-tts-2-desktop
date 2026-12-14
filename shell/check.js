@@ -16,6 +16,8 @@ const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
 const buildFiles = pkg.build.files;
 for (const entry of ['wsola.js',
+  'routes/video-shorten.js',
+
   'audio/effects.js',
 
   'audio/dsp.js', 'audio/subtitles.js', 'audio/pcm.js', 'audio/encoders.js', 'audio/master.js', 'selftest/screenshots.js', 'selftest/studio-checks.js', 'selftest/plugin-checks.js', 'selftest/index.js', 'synth-cache.js', 'hardware.js',

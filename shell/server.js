@@ -76,6 +76,7 @@ function start(opts) {
   const busy = () => otherBusy() || watch.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/video-shorten$/, require('./routes/video-shorten').createShorten({ backend, secureStorage: opts.secureStorage })],
     [/^\/local\/cache\/synth$/, async (req, res) => {
       if (!synthCache) return json(res, { error: '未初始化缓存。' }, 503);
       if (req.method === 'GET') return json(res, synthCache.stats());

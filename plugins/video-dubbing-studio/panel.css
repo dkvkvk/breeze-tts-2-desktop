@@ -56,3 +56,9 @@
 @container (max-width: 370px) {
   .vd-fields, .vd-delivery { grid-template-columns: minmax(0, 1fr); }
 }
+
+#vd-timeline { width: 100%; height: 32px; min-width: 0; cursor: pointer; }
+#vd-roles :is(select,input) { min-width: 0; max-width: 100%; }
+#vd-drafts { max-height: 200px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+#vd-drafts p { margin: 5px 0; }
+#vd-drafts p + p { color: var(--accent); }

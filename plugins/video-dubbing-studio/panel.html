@@ -19,6 +19,7 @@
         <div id="vd-placeholder">MP4 · WebM · MOV<br><small>没有视频？导入 SRT / VTT 也能开始配音。</small></div>
         <div id="vd-caption">播放或点击时间码预览双语字幕</div>
       </div>
+      <canvas id="vd-timeline" width="1800" height="90" aria-label="绿色贴合、青色微缩、红色超时；点击定位" hidden></canvas>
       <audio id="vd-review" controls hidden preload="auto" aria-label="配音预览"></audio>
       <div class="vd-faders">
         <label>原片 <output id="vd-original-value">35%</output><input id="vd-original" type="range" min="0" max="100" value="35"></label>
@@ -52,6 +53,21 @@
         <span id="vd-duration">最多 40 分钟 · 1000 句</span>
         <button id="vd-fold" class="btn btn-sm" disabled>全部折叠</button>
       </div>
+      <details id="vd-roles" hidden>
+        <summary>角色批量绑定音色</summary>
+        <div class="vd-bar">
+          <select id="vd-role" aria-label="选择角色"></select>
+          <select id="vd-voice" aria-label="绑定音色"></select>
+          <input id="vd-style" maxlength="300" placeholder="统一语气">
+          <button id="vd-bind" class="btn btn-sm">绑定并标记重录</button>
+        </div>
+      </details>
+      <div class="vd-bar">
+        <button id="vd-reduce" class="btn btn-sm" disabled>批量缩写全部超时句</button>
+        <button id="vd-undo" class="btn btn-sm" hidden>撤销上次缩句</button>
+        <small>点击 AI 缩句会把所选原文、译文和时长发给已配置的模型，不发送音视频。绿：贴合 · 青：微缩 · 红：超时</small>
+      </div>
+      <div id="vd-drafts" hidden></div>
       <div id="vd-list">
         <div class="vd-empty">导入字幕后，点击时间码定位画面。<br>单句可更换角色音色，调整语气并单独重录。</div>
       </div>
