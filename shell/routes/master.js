@@ -9,6 +9,7 @@ const range = { musicDb: [-42, 0], duckDb: [-36, 0], attackMs: [5, 1000], releas
 function validateOutputOptions(options) {
   return Object.entries(options).every(([key, value]) => {
     if (key === 'preset') return true; // Already checked for legacy exports.
+    if (key === 'fx') return ['clean', 'phone', 'radio', 'megaphone'].includes(value);
     if (key === 'tone') return ['raw', 'warm', 'clear'].includes(value);
     if (key === 'deEsser' || key === 'roomGate') return typeof value === 'boolean';
     return Object.hasOwn(range, key) && (value === null ||

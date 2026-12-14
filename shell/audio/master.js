@@ -1,5 +1,6 @@
 'use strict';
 
+const { voiceFx } = require('./effects');
 const { SAMPLE_RATE, TARGETS, mixMaster } = require('./dsp');
 const { pcm24kWav, decodeSamples, encodeSamples, audioMetrics, wavFromPcm } = require('./pcm');
 const { alignSrt } = require('./subtitles');
@@ -13,14 +14,14 @@ async function zipBuffer(entries, buildZip) {
 async function masterExport({ voiceWav, musicWav, options = {}, format, srt, stems, zip, report, onMetrics }) {
   const voice = pcm24kWav(voiceWav);
   const music = musicWav && pcm24kWav(musicWav);
-  const isRaw = !Object.hasOwn(TARGETS, options.preset) && !music && options.deEsser !== true &&
+  const isRaw = (!options.fx || options.fx === 'clean') && !Object.hasOwn(TARGETS, options.preset) && !music && options.deEsser !== true &&
     options.tone !== 'warm' && options.tone !== 'clear';
   report?.(2);
   if (isRaw && format === 'wav') {
     if (onMetrics) onMetrics(audioMetrics(decodeSamples(voice)));
     return voiceWav;
   }
-  const rendered = isRaw ? { leading: 0 } : mixMaster(decodeSamples(voice), music && decodeSamples(music), options, format === 'zip', report);
+  const rendered = isRaw ? { leading: 0 } : mixMaster(voiceFx(decodeSamples(voice), options.fx), music && decodeSamples(music), options, format === 'zip', report);
   report?.(6);
   const pcm = isRaw ? voice : encodeSamples(rendered.mix);
   // Measure the mastered signal before any lossy encoding. Reuse the

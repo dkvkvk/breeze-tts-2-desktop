@@ -6,6 +6,7 @@ const { encodeMp3FromTimeline, encodeStereoMp3 } = require('./audio/encoders');
 const { alignSrt, parseSrtCues } = require('./audio/subtitles');
 const { masterExport, buildStemsZip } = require('./audio/master');
 module.exports = {
+  ...require('./audio/effects'),
   encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, measureWav,
   alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues,
   wavFromStereoPcm, encodeStereoMp3, equalPowerPan, masterStereo

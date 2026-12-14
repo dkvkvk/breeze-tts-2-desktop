@@ -249,6 +249,13 @@
         } else {
           name.append(el('small', {}, ' · ' + item.seconds.toFixed(2) + ' 秒'));
         }
+        const fx = el('select', { 'aria-label': item.name + ' · 戏剧滤镜', class: 'scm-fx' });
+        for (const [key, title] of [['clean', '原声'], ['phone', '电话听筒'], ['radio', '对讲机'], ['megaphone', '广播喇叭']]) {
+          fx.add(new Option(title, key));
+        }
+        fx.value = item.fx || 'clean';
+        fx.onchange = () => { item.fx = fx.value; changed(); };
+        name.append(fx);
         return el('div', { class: 'scm-row' }, name,
           slider(item, 'pan', -100, 100, '声像'), slider(item, 'gain', isSfx ? -36 : -12, 6, '音量'),
           button('移除', () => {
@@ -266,6 +273,7 @@
         '各轨按单声道从 0 秒对齐。最多 32 轨，混音总长 20 分钟，解码后合计 128 MiB。';
       ready();
     }
+    $('wet').addEventListener('input', () => { $('wet-label').textContent = value('wet') + '%'; });
     $('preset').onchange = () => {
       if (!tracks.length) message('请先添加人声，再套用摆位。');
       else if (value('preset')) {
@@ -277,7 +285,7 @@
       $('preset').value = '';
     };
     $('level').oninput = () => { $('db').textContent = value('level') + ' dB'; };
-    for (const key of ['level', 'in', 'out', 'duck', 'seed', 'ambience', 'master', 'deess', 'format', 'title']) {
+    for (const key of ['room', 'wet', 'level', 'in', 'out', 'duck', 'seed', 'ambience', 'master', 'deess', 'format', 'title']) {
       $(key).addEventListener('input', changed);
     }
 
@@ -510,10 +518,10 @@
       task(preview ? '正在混合试听流' : '正在混音并归档', async signal => {
         resetPlayback();
         const o = {
-          tracks: tracks.map(({ pan, gain }) => ({ pan, gain })),
-          markers: markers.map(({ pan, gain, type, time }) => ({ pan, gain, type, time })),
+          tracks: tracks.map(({ pan, gain, fx }) => ({ pan, gain, fx })),
+          markers: markers.map(({ pan, gain, type, time, fx }) => ({ pan, gain, type, time, fx })),
           ambience: value('ambience'), level: numeric('level'), seed: numeric('seed'), duck: +value('duck'),
-          fadeIn: numeric('in'), fadeOut: numeric('out'), format: value('format'), preset: value('master'),
+          room: value('room'), wet: numeric('wet'), fadeIn: numeric('in'), fadeOut: numeric('out'), format: value('format'), preset: value('master'),
           deEsser: $('deess').checked, title: value('title').trim() || '场景混音台', preview
         };
         if (markers.some(m => !Number.isFinite(m.time))) throw new Error('请填写有效的贴片时间。');

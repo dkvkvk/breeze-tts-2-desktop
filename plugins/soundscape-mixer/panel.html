@@ -82,6 +82,11 @@
         <select id="scm-format" aria-label="导出格式">
           <option value="wav">WAV · 24 kHz</option><option value="mp3">MP3 · 24 kHz</option>
         </select>
+        <label>空间<select id="scm-room">
+          <option value="dry">干声</option><option value="studio">小型演播室</option>
+          <option value="living">书店 / 客厅</option><option value="hall">空旷大厅</option>
+        </select></label>
+        <label>湿声<input id="scm-wet" type="range" min="0" max="35" value="15"><output id="scm-wet-label">15%</output></label>
         <select id="scm-master" aria-label="母带预设">
           <option value="raw">保留动态</option><option value="audiobook">有声书 · −18 LUFS</option>
           <option value="podcast">播客 · −16 LUFS</option>

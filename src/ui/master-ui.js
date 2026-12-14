@@ -29,6 +29,10 @@ window.VoiceTrackMaster = (() => {
       tone.add(new Option(title, value));
     }
     label('质感', tone);
+    const fx = label('戏剧滤镜', document.createElement('select'));
+    for (const [id, title] of [['clean', '干声'], ['phone', '电话听筒'], ['radio', '对讲机'], ['megaphone', '广播喇叭']]) {
+      fx.add(new Option(title, id));
+    }
     const deEsser = document.createElement('input');
     deEsser.type = 'checkbox';
     deEsser.className = 'master-deesser';
@@ -91,7 +95,7 @@ window.VoiceTrackMaster = (() => {
       details.setAttribute('aria-busy', 'true');
       try {
         const selected = file.files[0];
-        const options = { preset: preset.value, tone: tone.value, deEsser: deEsser.checked, roomGate: !gate.disabled && gate.checked,
+        const options = { preset: preset.value, fx: fx.value, tone: tone.value, deEsser: deEsser.checked, roomGate: !gate.disabled && gate.checked,
           musicDb: musicDb.valueAsNumber, duckDb: duckDb.valueAsNumber,
           attackMs: attackMs.valueAsNumber, releaseMs: releaseMs.valueAsNumber,
           introSec: selected ? introSec.valueAsNumber : 0, fadeSec: fadeSec.valueAsNumber };
@@ -136,7 +140,7 @@ window.VoiceTrackMaster = (() => {
         details.removeAttribute('aria-busy');
       }
     }
-    return { enabled: () => Boolean(file.files.length) || deEsser.checked || tone.value !== 'raw' || preset.value !== 'raw', exportAudio };
+    return { enabled: () => Boolean(file.files.length) || fx.value !== 'clean' || deEsser.checked || tone.value !== 'raw' || preset.value !== 'raw', exportAudio };
   }
 
   return { bind };

@@ -61,3 +61,5 @@
 @container (max-width: 430px) {
   .scm-grid, .scm-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+.scm-row select.scm-fx { display: block; max-width: 100%; margin-top: 5px; font-weight: normal; }

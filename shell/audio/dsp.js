@@ -350,7 +350,7 @@ function mixMaster(voice, music, options = {}, keepMusic = false, report) {
     }
   }
   report?.(5);
-  const limitedPeak = target !== undefined || hasMusic || deEss || eq ? limit(mix, musicTrack) : undefined;
+  const limitedPeak = target !== undefined || hasMusic || deEss || eq || (options.fx && options.fx !== 'clean') ? limit(mix, musicTrack) : undefined;
   return { mix, musicTrack, leading, limitedPeak };
 }
 

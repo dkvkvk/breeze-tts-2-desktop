@@ -94,7 +94,8 @@
       "selftest/plugin-checks.js",
       "selftest/index.js",
       "synth-cache.js",
-      "hardware.js"
+      "hardware.js",
+      "audio/effects.js"
     ],
     "extraResources": [
       {

@@ -150,7 +150,7 @@
     {
       "id": "soundscape-mixer",
       "name": "场景混音台",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "category": "声音创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "场景混音台",
@@ -165,28 +165,28 @@
       "files": [
         {
           "path": "mix.js",
-          "bytes": 7172,
-          "sha256": "2b7eadabfdd81b06b0b54b0156ce873d04b197c03424ef8a59afc364fb71b2bd"
+          "bytes": 7823,
+          "sha256": "0be57b0600fde94f36c2382cc4332de31b372c309ce7173c6b1f16b960248fa8"
         },
         {
           "path": "panel.css",
-          "bytes": 3544,
-          "sha256": "2b8ce797d40a1e65a3da8388ecf261c88005760918fc570aad812669c0e7f19f"
+          "bytes": 3643,
+          "sha256": "221827bf26fae5d68e0aa3daaf54784d10d1f3f1bbf10fea09a2b0b3c99a0919"
         },
         {
           "path": "panel.html",
-          "bytes": 5935,
-          "sha256": "083e0115936996dc4a4c3195f8e4ab11907b14020b0702f046aba42f9e5f0cec"
+          "bytes": 6328,
+          "sha256": "f3482b3f420976697b72317a03e9cd3830ea5e796007d7961caee4aeb660b25b"
         },
         {
           "path": "panel.js",
-          "bytes": 25979,
-          "sha256": "b8c39cce0eede586cbbbdc37ba3606d88b6502c043aa801b8b43d34d7810c486"
+          "bytes": 26574,
+          "sha256": "cc0f28651de729cfa866832f22cc22fd5d1fa0d067d2e1f21751cf46fd60940c"
         },
         {
           "path": "plugin.json",
-          "bytes": 562,
-          "sha256": "47b09f7ee4c5132cfd48caecb6e69367a8d00be0d7911cc09ecaabeed2752df1"
+          "bytes": 580,
+          "sha256": "dc386eaf829d004e2b4c2bbea3e7023bb7d621c0f975fc05ae126c2467f37b8e"
         },
         {
           "path": "server.js",

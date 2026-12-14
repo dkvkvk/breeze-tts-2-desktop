@@ -18,7 +18,10 @@ function range(value, min, max) {
 }
 function validateOptions(o) {
   fields(o, ['tracks', 'markers', 'ambience', 'seed', 'level', 'duck', 'fadeIn', 'fadeOut',
-    'format', 'preset', 'deEsser', 'title', 'preview']);
+    'room', 'wet', 'format', 'preset', 'deEsser', 'title', 'preview']);
+  check(['dry', 'studio', 'living', 'hall'].includes(o.room ?? 'dry'));
+  range(o.wet ?? 0, 0, 35);
+  const validFx = fx => ['clean', 'phone', 'radio', 'megaphone'].includes(fx ?? 'clean');
   check(typeof o.preview === 'boolean' && typeof o.deEsser === 'boolean');
   check(typeof o.title === 'string' && o.title.length <= 80 && !/[\0-\x1f]/.test(o.title));
   check(['wav', 'mp3'].includes(o.format) && ['raw', 'audiobook', 'podcast'].includes(o.preset));
@@ -32,12 +35,14 @@ function validateOptions(o) {
     '需要 1–32 条人声轨。');
   check(Array.isArray(o.markers) && o.markers.length <= MAX_MARKERS, '最多添加 64 个音效。');
   for (const t of o.tracks) {
-    fields(t, ['pan', 'gain']);
+    fields(t, ['pan', 'gain', 'fx']);
+    check(validFx(t.fx));
     range(t.pan, -1, 1);
     range(t.gain, -12, 6);
   }
   for (const m of o.markers) {
-    fields(m, ['type', 'time', 'pan', 'gain']);
+    fields(m, ['type', 'time', 'pan', 'gain', 'fx']);
+    check(validFx(m.fx));
     check(m.type === 'file' || EFFECTS.includes(m.type));
     range(m.pan, -1, 1);
     range(m.gain, -36, 6);
@@ -77,6 +82,10 @@ async function readForm(form, audio) {
   const tracks = [], markers = [];
   let frames = 0;
   function position(t, pcm, start = 0) {
+    if (t.fx && t.fx !== 'clean') {
+      check(audio.voiceFx, '需升级声轨工坊才能使用戏剧滤镜。');
+      pcm = audio.voiceFx(pcm, t.fx);
+    }
     const [l, r] = audio.equalPowerPan(t.pan);
     const scale = db(t.gain) / (pcm instanceof Int16Array ? 32768 : 1);
     frames = Math.max(frames, start + pcm.length);
@@ -89,12 +98,14 @@ async function readForm(form, audio) {
     markers.push(position(m, pcm, Math.round(m.time * RATE)));
   }
   check(cues.every(cue => cue.end <= 1000 * frames / RATE + 2), '字幕超出人声与音效时长，请核对配套字幕。');
-  return { o, frames, tracks, markers, srt };
+  if (o.room && o.room !== 'dry') check(audio.createRoom, '需升级声轨工坊才能使用空间混响。');
+  return { o, frames, tracks, markers, srt, createRoom: audio.createRoom };
 }
 
 // Yield one second at a time so monitor playback can start before the last
 // samples are mixed. Mastering instead measures the complete stereo programme.
-function* blocks({ o, frames, tracks, markers }) {
+function* blocks({ o, frames, tracks, markers, createRoom }) {
+  const room = createRoom?.(o.room, o.wet);
   const bed = o.ambience !== 'none' && ambienceLoop(o.ambience, o.seed);
   const gain = db(o.level), duck = db(-o.duck);
   const attack = 1 - Math.exp(-1 / (RATE * 0.035));
@@ -126,6 +137,7 @@ function* blocks({ o, frames, tracks, markers }) {
       }
     }
     markers.forEach(add);
+    room?.(left, right);
     yield { left, right, offset };
   }
 }
