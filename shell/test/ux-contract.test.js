@@ -43,6 +43,25 @@ test('primary navigation has exactly the five workspaces with real target panels
   }
 });
 
+test('all six bundled plugins have offline guides with usable steps and palette shortcuts', () => {
+  const guides = require('node:vm').runInNewContext(read(path.join(uiDir, 'plugin-guides.js')) + '\nVoiceTrackGuides;');
+  assert.equal(plugins.length, 6);
+  for (const plugin of plugins) {
+    const guide = guides.get(plugin.id);
+    assert.ok(guide?.title && guide.goal && guide.tip && guide.steps.length >= 4, plugin.id);
+    const panel = read(path.join(plugin.dir, plugin.entry.html));
+    for (const [anchor, title, desc] of guide.steps) {
+      assert.ok(anchor && title && desc, plugin.id);
+      if (['soundscape-mixer', 'video-dubbing-studio'].includes(plugin.id)) {
+        assert.ok(anchor.split(', ').some(id => panel.includes('id="' + id.slice(1) + '"')), anchor);
+      }
+    }
+  }
+  const palette = read(path.join(uiDir, 'command-palette.js'));
+  for (const title of ['场景混音台', '视频对轨配音', '自动化热文件夹']) assert.ok(palette.includes(title));
+  assert.match(html, /id="watch-open"/);
+});
+
 test('renderer and plugin copy refer to current navigation entry names', () => {
   // Distinguish navigation references from archive source values kept for compatibility.
   const obsolete = /音色克隆|音色设计(?:页|入口)|表演指挥|[「『](?:音色设计|长文配音|章节配音)[」』]|(?:发送|送入|发往|转到|打开)(?:到|至)?(?:长文配音|章节配音)/u;

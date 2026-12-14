@@ -16,13 +16,17 @@ test('plugins/registry.json lists valid manifests and exact SHA-256 checksums fo
   const regPath = path.join(repoPluginsDir, 'registry.json');
   const reg = JSON.parse(fs.readFileSync(regPath, 'utf8'));
   assert.equal(reg.schemaVersion, 1);
-  assert.ok(Array.isArray(reg.plugins) && reg.plugins.length >= 3);
+  assert.ok(Array.isArray(reg.plugins) && reg.plugins.length === 6);
 
   const ids = new Set(reg.plugins.map(p => p.id));
   assert.ok(ids.has('ai-director'));
   assert.ok(ids.has('voice-director-pro'));
   assert.ok(ids.has('english-listening-studio'));
   assert.ok(ids.has('text-normalizer'));
+  assert.ok(ids.has('soundscape-mixer'));
+  assert.ok(ids.has('video-dubbing-studio'));
+  const bundled = require('../package.json').build.extraResources.find(entry => entry.to === 'bundled-plugins');
+  assert.deepEqual(new Set(bundled.filter), new Set(['registry.json', ...[...ids].map(id => id + '/**/*')]));
 
   for (const item of reg.plugins) {
     validateManifest(item);
@@ -89,6 +93,12 @@ test('plugin manager falls back across mirrors, enforces SHA-256, and rejects pa
   assert.equal(res.plugin.id, 'text-normalizer');
   assert.equal(pm.listInstalled().length, 1);
 
+  for (const plugin of cat.plugins.filter(plugin => plugin.id !== res.plugin.id)) {
+    const result = await pm.install(plugin.id);
+    assert.equal(result.plugin.version, plugin.version, plugin.id);
+  }
+  assert.equal(pm.listInstalled().length, 6);
+
   // Tampered SHA-256 must fail cleanly and leave no broken state
   const badPm = createPluginManager({
     dataRoot,
@@ -112,6 +122,20 @@ test('plugin manager falls back across mirrors, enforces SHA-256, and rejects pa
   });
   await assert.rejects(() => badPm.install('evil-plug'), /SHA-256/);
   assert.equal(fs.existsSync(path.join(dataRoot, 'plugins', 'evil-plug')), false);
+});
+
+test('all six official extensions install offline and match the packaged file hashes', async t => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'voicetrack-offline-'));
+  t.after(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+  const pm = createPluginManager({ dataRoot, repoPluginsDir, registryBases: [] });
+  const registry = JSON.parse(fs.readFileSync(path.join(repoPluginsDir, 'registry.json'), 'utf8'));
+  for (const plugin of registry.plugins) {
+    assert.equal((await pm.install(plugin.id)).plugin.version, plugin.version);
+    for (const file of plugin.files) {
+      assert.equal(sha256(fs.readFileSync(path.join(dataRoot, 'plugins', plugin.id, file.path))), file.sha256);
+    }
+  }
+  assert.equal(pm.listInstalled().length, 6);
 });
 
 test('packaged AI Director installs offline and takes precedence over an older catalog version', async t => {
@@ -166,6 +190,11 @@ test('local server enforces desktop token, installs plugin, mounts static + back
   assert.equal(unauthLocal.status, 403);
   const unauthPlugin = await fetch(base + '/plugins/text-normalizer/panel.html', { headers: { Connection: 'close' } });
   assert.equal(unauthPlugin.status, 403);
+
+  for (const endpoint of ['/plugins/soundscape-mixer/api/mix', '/plugins/video-dubbing-studio/api/fit', '/local/watch']) {
+    const denied = await fetch(base + endpoint, { method: 'POST', headers: { Connection: 'close' } });
+    assert.equal(denied.status, 403, endpoint);
+  }
 
   // List catalog via local fallback
   const listRes = await fetch(base + '/local/plugins?catalog=1', { headers: auth });

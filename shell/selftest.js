@@ -76,7 +76,6 @@ async function awaitViewport(w, width, height) {
 
 async function captureStudioScreenshots(w, directory) {
   await awaitViewport(w, 1440, 860);
-  w.showInactive();
   const style = await w.webContents.insertCSS('*, *::before, *::after { transition: none !important; animation: none !important; }');
   const js = source => w.webContents.executeJavaScript(source);
   const capture = async (name, prepare, focus = '') => {
@@ -98,7 +97,7 @@ async function captureStudioScreenshots(w, directory) {
       });
     })()`);
     await delay(220);
-    const image = await w.webContents.capturePage();
+    const image = await w.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true });
     const { width, height } = image.getSize();
     if (image.isEmpty() || width !== 1440 || height !== 860) throw new Error('截图尺寸无效：' + width + '×' + height);
     fs.writeFileSync(path.join(directory, name + '.png'), image.toPNG());
@@ -126,6 +125,20 @@ async function captureStudioScreenshots(w, directory) {
   await capture('listening-dictation', `
     switchTab('plugin:english-listening-studio');
   `, 'els-dictate-panel');
+  await capture('soundscape-mixer', `
+    VoiceTrackTheme.set('paper');
+    switchTab('plugin:soundscape-mixer');
+    if (!$('scm-status').dataset.outputId) throw new Error('混音台未完成归档');
+    document.querySelector('.main').scrollTop = 0;
+  `);
+  await capture('video-dubbing', `
+    VoiceTrackTheme.set('dark');
+    switchTab('plugin:video-dubbing-studio');
+    if (!$('vd-status').dataset.outputId) throw new Error('视频对轨未完成归档');
+    for (let i = 0; i < 60 && $('vd-video').readyState < 2; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    document.querySelector('.vd-seek').click();
+    document.querySelector('.main').scrollTop = 0;
+  `);
   await capture('voice-design', `
     VoiceTrackTheme.set('paper');
     document.querySelector('[data-tab="design"]').click();
@@ -197,7 +210,6 @@ async function captureStudioScreenshots(w, directory) {
       el('wave-status').textContent) throw new Error('成品库示例选区或字幕未加载');
   `);
   await w.webContents.removeInsertedCSS(style);
-  w.hide();
 }
 
 // Executed in the real offline renderer. Replace only backend voice/inference
@@ -438,7 +450,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   if (hasDirector) await js(`(async () => {
     const api = VoiceTrackCore.api.json;
     const { installed } = await api('/local/plugins?catalog=0');
-    for (const id of ['english-listening-studio', 'text-normalizer', 'voice-director-pro']) {
+    for (const id of ['english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio']) {
       if (!installed.some(item => item.id === id)) await api('/local/plugins/install', { method: 'POST', json: { id } });
     }
     await VoiceTrackPlugins.refreshPlugins(false);
@@ -447,7 +459,8 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     await awaitViewport(w, width, height);
     const result = await js(`(async () => {
       const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert'];
-      if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer', 'plugin:voice-director-pro');
+      if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer',
+        'plugin:voice-director-pro', 'plugin:soundscape-mixer', 'plugin:video-dubbing-studio');
       const issues = [];
       let total = 0;
       for (const theme of ['paper', 'dark']) {
@@ -473,7 +486,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       return { width: innerWidth, height: innerHeight, total, issues };
     })()`);
     check(width + '×' + height + ' 双主题全部工作模式与插件无横向溢出，图标按钮具名',
-      !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
+      result.total === (hasDirector ? 28 : 16) && !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
   }
 
   await js(`VoiceTrackTheme.set('paper'); document.querySelector('[data-tab="chapter"]').click();`);
@@ -495,7 +508,8 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     $('command-open').click();
     const names = [...$('command-results').querySelectorAll('button')].map(button => button.textContent);
     $('command-close').click();
-    return ['导出工作室配置备份', '导入工作室配置备份', '变声直录', '柔和去齿音', '整本拆章', '挖空听写', '跟读留白', '2×2']
+    return ['导出工作室配置备份', '导入工作室配置备份', '变声直录', '柔和去齿音', '整本拆章', '挖空听写', '跟读留白', '2×2',
+      '场景混音台', '视频对轨配音', '自动化热文件夹']
       .filter(title => !names.some(name => name.includes(title)));
   })()`);
   check('Ctrl+K 收录配置迁移与创作流程', !commands.length, JSON.stringify(commands));
@@ -521,7 +535,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   check('成品波形随主题重绘', wave);
   const dialogs = [
     ['lexicon-open', 'lexicon-dialog'], ['plugins-open', 'plugin-modal'], ['model-open', 'model-modal'],
-    ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['output edit', 'out-edit']
+    ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['watch-open', 'watch-modal'], ['output edit', 'out-edit']
   ];
   for (const [trigger, dialog] of dialogs) {
     const opened = await js(`(() => {
@@ -532,6 +546,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       if (button.getClientRects().length) button.focus();
       else document.getElementById('help-open').focus();
       window.studioPreviousFocus = document.activeElement;
+      if (button.id === 'watch-open') document.getElementById('help-open').click();
       button.click();
       return document.getElementById('${dialog}').open;
     })()`);
@@ -606,6 +621,9 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     outputMetrics.initial === present.length + rows.length && outputMetrics.count === 17 && outputMetrics.same &&
     outputMetrics.height > 0 && outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500 &&
     outputMetrics.debounced, JSON.stringify(outputMetrics));
+  // The 200-item benchmark should not make every later plugin archive scan its dummy files.
+  fs.writeFileSync(indexFile, JSON.stringify(present));
+  for (const row of rows) fs.unlinkSync(path.join(outDir, row.audioFile));
   const recovered = await js(`(async () => {
     const recovery = document.getElementById('backend-recovery');
     const original = fetch;
@@ -629,9 +647,67 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   check('渲染器无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 }
 
+// A real, seekable 5 s silent WebM, generated entirely inside Chromium.
+// Reuse lossy WebP's VP8 keyframe so CI needs neither test assets nor a video encoder executable.
+async function studioMovie() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 360;
+  const c = canvas.getContext('2d');
+  const sky = c.createLinearGradient(0, 0, 0, 360);
+  sky.addColorStop(0, '#487581');
+  sky.addColorStop(0.57, '#f4bf89');
+  sky.addColorStop(1, '#465963');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, 640, 360);
+  c.fillStyle = '#fff0b7';
+  c.beginPath();
+  c.arc(422, 141, 42, 0, Math.PI * 2);
+  c.fill();
+  for (const [z, color] of ['#807572', '#586069', '#304853', '#122e36'].entries()) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(0, 360);
+    for (let x = 0; x <= 640; x++) {
+      c.lineTo(x, 177 + z * 40 + 25 * Math.sin(x / 68 + z * 4) + 13 * Math.cos(x / 26 + z) +
+        4 * Math.sin(x / 7) + 2 * Math.cos(x / 3));
+    }
+    c.lineTo(640, 360);
+    c.fill();
+  }
+  const img = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.85));
+  const data = new DataView(await img.arrayBuffer());
+  // Extended WebP can place VP8X and a colour profile before the lossy chunk.
+  let frame;
+  for (let pos = 12; pos + 8 <= data.byteLength;) {
+    const size = data.getUint32(pos + 4, true);
+    if (data.getUint32(pos) === 0x56503820) { frame = img.slice(pos + 8, pos + 8 + size); break; }
+    pos += 8 + size + (size & 1);
+  }
+  if (!frame) throw new Error('WebP 未返回 VP8 关键帧。');
+  const u8 = (...bytes) => new Uint8Array(bytes);
+  const tag = (id, ...parts) => {
+    const body = new Blob(parts);
+    return new Blob([u8(...id, 0x20 | (body.size >> 16), body.size >> 8, body.size), body]);
+  };
+  const header = tag([0x1a, 0x45, 0xdf, 0xa3], tag([0x42, 0x82], 'webm'),
+    tag([0x42, 0x87], u8(2)), tag([0x42, 0x85], u8(2)));
+  const duration = new DataView(new ArrayBuffer(8));
+  duration.setFloat64(0, 5000);
+  const info = tag([0x15, 0x49, 0xa9, 0x66], tag([0x2a, 0xd7, 0xb1], u8(15, 66, 64)), tag([0x44, 0x89], duration),
+    tag([0x4d, 0x80], 'Studio'), tag([0x57, 0x41], 'Studio'));
+  const tracks = tag([0x16, 0x54, 0xae, 0x6b], tag([0xae],
+    tag([0xd7], u8(1)), tag([0x73, 0xc5], u8(1)), tag([0x83], u8(1)), tag([0x86], 'V_VP8'),
+    tag([0xe0], tag([0xb0], u8(2, 128)), tag([0xba], u8(1, 104)))));
+  const blocks = [];
+  for (let ms = 0; ms < 5000; ms += 250) blocks.push(tag([0xa3], u8(0x81, ms >> 8, ms, 0x80), frame));
+  const cluster = tag([0x1f, 0x43, 0xb6, 0x75], tag([0xe7], u8(0)), ...blocks);
+  return new File([header, tag([0x18, 0x53, 0x80, 0x67], info, tracks, cluster)], '山间来信.webm', { type: 'video/webm' });
+}
+
 // Serialized into the Electron renderer by checkPluginWorkflows. Intercept only
 // file downloads and, for the model-free CI run, the inference response.
-async function exercisePlugins(offline) {
+async function exercisePlugins(offline, makeMovie) {
   const results = [];
   const verify = (name, passed, detail = '') => results.push([name, Boolean(passed), detail]);
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -643,7 +719,7 @@ async function exercisePlugins(offline) {
   const open = id => document.querySelector('[data-tab="plugin:' + id + '"]').click();
   const invoke = id => $(id).onclick();
   const api = VoiceTrackCore.api.json;
-  const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro'];
+  const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio'];
   try {
     const sentVoices = [];
     if (offline) window.fetch = (url, options) => {
@@ -712,7 +788,7 @@ async function exercisePlugins(offline) {
     verify('示例另建工程并生成本地分镜', sampleId && $('aid-shots').children.length > 1);
     await invoke('aid-project-new');
     $('aid-project-title').value = '测试短片';
-    $('aid-article').value = '雨停了，街角亮起了一盏灯。';
+    $('aid-article').value = offline ? '林夏问：“今天还营业吗？”\n店主答道：“留了门。”' : '雨停了，街角亮起了一盏灯。';
     $('aid-article').dispatchEvent(new Event('input'));
     await invoke('aid-plan-local');
     await invoke('aid-synth-all');
@@ -844,7 +920,124 @@ async function exercisePlugins(offline) {
         restored?.cfgScale === saved.cfgScale && restored?.temperature === saved.temperature && restored?.seed === saved.seed,
         $('backup-status').textContent);
     }
-    open('text-normalizer');
+    if (offline) {
+      const wait = async (ready, status) => {
+        for (let retry = 0; retry < 240; retry++) {
+          if (ready()) return;
+          await sleep(20);
+        }
+        throw new Error(status + ' 超时：' + $(status).textContent);
+      };
+      const subs = new File(['1\n00:00:00,250 --> 00:00:02,050\nCan you see the mountains?\n看见远处的山了吗？\n\n' +
+        '2\n00:00:02,500 --> 00:00:04,750\nThe sun is setting.\n太阳快下山了。\n'], '山间来信.srt');
+      const archive = async id => {
+        const base = '/local/outputs/' + encodeURIComponent(id);
+        const response = await VoiceTrackCore.api(base + '/audio');
+        const wav = new DataView(await response.arrayBuffer());
+        const text = await (await VoiceTrackCore.api(base + '/srt')).text();
+        return { wav, text };
+      };
+      open('soundscape-mixer');
+      // Round-trip the actual AI Director export, not a hand-assembled substitute.
+      const zipBlob = downloads['ai-director.zip'];
+      const zipBytes = await zipBlob.arrayBuffer();
+      const stems = (await BreezeAudio.zipEntries(zipBytes)).filter(file => /^0[12]-/.test(file.name));
+      const drop = new DataTransfer();
+      drop.items.add(new File([zipBlob], '双人对话.zip'));
+      $('scm-files').files = drop.files;
+      $('scm-files').dispatchEvent(new Event('change'));
+      await wait(() => !$('scm-desk').disabled, 'scm-status');
+      const cueRows = $('scm-cues').children;
+      const start = Number(cueRows[1]?.querySelector('button')?.textContent.split(' ')[1]);
+      const second = stems[1] && new Uint8Array(zipBytes, stems[1].dataStart + 44, stems[1].csize - 44);
+      const before = Math.floor((start - 0.001) * 24000) * 2;
+      verify('AI 导演分轨 ZIP 直接导入、保留 SRT 与第二角色前置静音，不重复混入总轨',
+        stems.length === 2 && $('scm-tracks').children.length === 2 && cueRows.length === 2 &&
+        start >= 1.5 && !second.subarray(0, before).some(Boolean) && second.subarray(before).some(Boolean),
+      $('scm-status').textContent + ' ' + start);
+      if ($('scm-tracks').children.length) {
+        const clearing = invoke('scm-clear');
+        await wait(() => document.querySelector('.core-dialog[open] [value="confirm"]'), 'scm-status');
+        document.querySelector('.core-dialog[open] [value="confirm"]').click();
+        await clearing;
+      }
+      const sources = new DataTransfer();
+      for (const [name, start, frequency] of [['林夏', 6000, 330], ['周明', 60000, 196]]) {
+        const samples = Float32Array.from({ length: 120000 }, (_, i) =>
+          i < start || i >= start + 42000 ? 0 : 0.4 * Math.sin(2 * Math.PI * i * frequency / 24000) *
+            Math.sin(Math.PI * (i - start) / 42000) ** 2);
+        sources.items.add(new File([BreezeAudio.encodeWav(samples)], name + '.wav', { type: 'audio/wav' }));
+      }
+      sources.items.add(subs);
+      $('scm-files').files = sources.files;
+      $('scm-files').dispatchEvent(new Event('change'));
+      await wait(() => !$('scm-desk').disabled, 'scm-status');
+      $('scm-preset').value = 'duo';
+      $('scm-preset').dispatchEvent(new Event('change'));
+      $('scm-ambience').value = 'rain';
+      $('scm-time').value = '2.05';
+      $('scm-add').click();
+      $('scm-title').value = '山间来信 · 对白混音';
+      $('scm-master').value = 'audiobook';
+      verify('场景混音台导入双轨与字幕并放置定点音效', $('scm-tracks').children.length === 2 &&
+        !$('scm-cues').hidden && !$('scm-markers').hidden, $('scm-status').textContent);
+      $('scm-export').click();
+      await wait(() => !$('scm-desk').disabled, 'scm-status');
+      const mixId = $('scm-status').dataset.outputId;
+      verify('混音 Worker 完成立体声归档', !!mixId, $('scm-status').textContent);
+      if (mixId) {
+        const { wav, text } = await archive(mixId);
+        const url = '/local/outputs/' + mixId;
+        const { peaks } = await api(url + '/waveform');
+        const { item } = await api(url + '/trim', { method: 'POST', json: { start: 0.25, end: 2.05 } });
+        const trim = await archive(item.id);
+        verify('立体声回读、波形与裁剪字幕保留双声道', wav.getUint16(22, true) === 2 &&
+          wav.getUint32(24, true) === 24000 && wav.byteLength === 480044 && text.includes('太阳快下山') &&
+          peaks.some(([min, max]) => min < 0 && max > 0) && trim.wav.getUint16(22, true) === 2 &&
+          trim.wav.byteLength === 172844 && trim.text.includes('00:00:00,000') && !trim.text.includes('太阳快下山'),
+        JSON.stringify([wav.byteLength, trim.wav.byteLength, trim.text]));
+      }
+
+      const movie = await makeMovie();
+      const files = new DataTransfer();
+      files.items.add(movie);
+      files.items.add(subs);
+      window.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
+      const intent = [...document.querySelectorAll('.drop-dialog[open] button')].find(b => b.textContent === '用视频对轨配音打开');
+      if (!intent) throw new Error('未找到视频对轨配音拖入选项。');
+      intent.click();
+      const video = $('vd-video');
+      await wait(() => video.readyState >= 2 && !$('vd-run').disabled, 'vd-status');
+      verify('全局拖放本地 WebM 和双语 SRT，通过 Blob 在本机解码', video.src.startsWith('blob:') &&
+        video.videoWidth === 640 && Math.abs(video.duration - 5) < 0.01 &&
+        document.querySelectorAll('#vd-list > .vd-row').length === 2, String(video.duration));
+      await invoke('vd-run');
+      const states = Array.from($('vd-list').children, row => row.dataset.state);
+      verify('逐句配音、Worker 不变调微缩及自动对齐', states.join(',') === 'shrunk,fit' &&
+        $('vd-review').src.startsWith('blob:') && !$('vd-export').disabled, states.join(',') + ': ' + $('vd-status').textContent);
+      if (!$('vd-export').disabled) {
+        await wait(() => $('vd-review').readyState >= 1, 'vd-status');
+        document.querySelectorAll('.vd-seek')[1].click();
+        await wait(() => !video.seeking && Math.abs(video.currentTime - 2.5) < 0.01, 'vd-status');
+        verify('点击时间码同步原片、配音和双语字幕', Math.abs($('vd-review').currentTime - 2.5) < 0.05 &&
+          $('vd-caption').textContent.includes('太阳快下山') && $('vd-caption').textContent.includes('sun is setting'),
+        [$('vd-review').currentTime, $('vd-caption').textContent].join(' '));
+        await invoke('vd-export');
+        const videoId = $('vd-status').dataset.outputId;
+        verify('视频对轨 WAV 与双语 SRT 导出及归档', videoId && downloads['video-dubbing.wav']?.size === 240044 &&
+          downloads['video-dubbing.srt']?.size > 0, $('vd-status').textContent);
+        if (videoId) {
+          const { wav, text } = await archive(videoId);
+          const pcm = new Int16Array(wav.buffer, 44);
+          verify('对轨回读保留片长、精确片头与句间静音', pcm.length === 120000 &&
+            !pcm.subarray(0, 6000).some(Boolean) && pcm.subarray(6000, 49200).some(Boolean) &&
+            !pcm.subarray(49200, 60000).some(Boolean) && pcm.subarray(60000, 108000).some(Boolean) &&
+            text.includes('00:00:02,500') && text.includes('远处的山') && text.includes('mountains?'));
+        }
+      }
+      open('text-normalizer');
+      verify('切换工作台立即释放视频与配音地址', !video.hasAttribute('src') && !$('vd-review').hasAttribute('src'));
+    } else open('text-normalizer');
     for (const [mode, input] of [['zh', '增长 18.5%'], ['en', 'Room 304']]) {
       $('tn-mode').value = mode;
       $('tn-in').value = input;
@@ -870,7 +1063,8 @@ async function checkLoadedStudio(w, check) {
     await awaitViewport(w, width, height);
     const state = await js(`(async () => {
       const issues = [];
-      const pages = ['convert', 'plugin:english-listening-studio', 'plugin:voice-director-pro'];
+      const pages = ['convert', 'plugin:english-listening-studio', 'plugin:voice-director-pro',
+        'plugin:soundscape-mixer', 'plugin:video-dubbing-studio'];
       const fields = document.querySelector('#v-master details');
       fields.open = true;
       for (const theme of ['paper', 'dark']) {
@@ -892,7 +1086,7 @@ async function checkLoadedStudio(w, check) {
       fields.open = false;
       return { width: innerWidth, height: innerHeight, issues };
     })()`);
-    check(width + '×' + height + ' 实际队列与双波形、听写评分、四卡矩阵双主题无溢出',
+    check(width + '×' + height + ' 实际队列与双波形、听写评分、四卡矩阵、混音及视频双主题无溢出',
       state.width === width && state.height === height && !state.issues.length, JSON.stringify(state));
   }
   const errors = await js('window.studioPageErrors || []');
@@ -900,23 +1094,23 @@ async function checkLoadedStudio(w, check) {
 }
 
 async function checkPluginWorkflows(w, check, offline) {
-  const results = await w.webContents.executeJavaScript('(' + exercisePlugins.toString() + ')(' + offline + ')');
+  const results = await w.webContents.executeJavaScript('(' + exercisePlugins.toString() + ')(' + offline + ',' + studioMovie.toString() + ')');
   for (const row of results) check(...row);
   if (offline && !process.env.VOICETRACK_SELFTEST_SCREENSHOT) {
     await checkLoadedStudio(w, check);
     if (process.env.VOICETRACK_DOC_SCREENSHOTS) {
       await captureStudioScreenshots(w, process.env.VOICETRACK_DOC_SCREENSHOTS);
-      check('实机截图尺寸 1440×860', true, '8 张');
+      check('实机截图尺寸 1440×860', true, '10 张');
     }
   }
   for (const enabled of [false, true]) {
     const count = await w.webContents.executeJavaScript(`(async () => {
-      const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro'];
+      const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio'];
       for (const id of ids) await VoiceTrackCore.api.json('/local/plugins/toggle', { method: 'POST', json: { id, enabled: ${enabled} } });
       await VoiceTrackPlugins.refreshPlugins(false);
       return document.querySelectorAll('.plugin-tab[data-ready]').length;
     })()`);
-    check(enabled ? '重新启用四款插件' : '停用四款插件', count === (enabled ? 4 : 0));
+    check(enabled ? '重新启用六款插件' : '停用六款插件', count === (enabled ? 6 : 0));
   }
 }
 
@@ -979,7 +1173,7 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
     check('audio.js 可达', js.ok);
 
     if (OFFLINE_SELFTEST) {
-      const { encodeMp3FromTimeline, wavFromPcm, pcm24kWav } = require('./audio-export');
+      const { encodeMp3FromTimeline, encodeStereoMp3, wavFromStereoPcm, wavFromPcm, pcm24kWav } = require('./audio-export');
       const source = wavFromPcm(Buffer.alloc(48000, 2));
       const exportForm = new FormData();
       exportForm.set('format', 'wav');
@@ -1034,6 +1228,40 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       })()`);
       check('Electron 解码 MP3 与 PCM 样本数相同且无起始偏移',
         gapless.samples === probeSamples && gapless.correlation > 0.995, JSON.stringify(gapless));
+      // Distinct low-frequency sweeps, with smooth ends to avoid broadband edge transients.
+      const chirp = (start, sweep) => Int16Array.from({ length: probeSamples }, (_, i) => {
+        const t = i / 24000;
+        const envelope = Math.sin(Math.PI * i / probeSamples) ** 2;
+        return Math.round(12000 * envelope * Math.sin(2 * Math.PI * (start + sweep * t) * t));
+      });
+      const left = chirp(122, 65);
+      const right = chirp(320, 95);
+      const stereo = {
+        WAV: wavFromStereoPcm(left, right),
+        MP3: await encodeStereoMp3(left, right)
+      };
+      for (const [format, encoded] of Object.entries(stereo)) {
+        const decoded = await w.webContents.executeJavaScript(`(async () => {
+          const bytes = data => Uint8Array.from(atob(data), char => char.charCodeAt(0)).buffer;
+          const audio = await new OfflineAudioContext(2, 1, 24000).decodeAudioData(bytes('${encoded.toString('base64')}'));
+          const input = new Int16Array(bytes('${stereo.WAV.subarray(44).toString('base64')}'));
+          const correlations = Array.from({ length: audio.numberOfChannels }, (_, ch) => {
+            const samples = audio.getChannelData(ch);
+            let dot = 0, ref = 0, power = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const a = input[i * 2 + ch];
+              dot += a * samples[i];
+              ref += a * a;
+              power += samples[i] ** 2;
+            }
+            return dot / Math.sqrt(ref * power);
+          });
+          return { samples: audio.length, rate: audio.sampleRate, correlations };
+        })()`);
+        check('Electron 解码立体声 ' + format + ' 左右独立、样本数相同且无起始偏移',
+          decoded.samples === probeSamples && decoded.rate === 24000 &&
+          decoded.correlations.length === 2 && decoded.correlations.every(r => r > 0.995), JSON.stringify(decoded));
+      }
       const groupedNavigation = await w.webContents.executeJavaScript(`(() => {
         const groups = Array.from(document.querySelectorAll('.nav-group'));
         if (groups.length !== 3 || document.querySelector('.nav-idx')) return false;

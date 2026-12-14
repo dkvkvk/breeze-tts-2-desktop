@@ -14,7 +14,18 @@ test('window drop classification preserves supported typed batches and rejects o
   const wav = { name: '试听.WAV', size: 12 * mib };
   const btv = { name: '样本.btv', size: 800 };
   assert.deepEqual(classifyFiles([doc, wav, btv, { name: '空.txt', size: 0 }, { name: '大.btv', size: 11 * mib }]),
-    { documents: [doc], audio: [wav, btv], rejected: 2 });
+    { documents: [doc], audio: [wav, btv], video: [], rejected: 2 });
+});
+
+test('large local videos never enter the document upload budget or bypass the batch cap', () => {
+  const videos = ['MP4', 'mov', 'WebM'].map(ext => ({ name: '原片.' + ext, size: 4 * 1024 ** 3 }));
+  const subtitle = { name: '原片.srt', size: 900 };
+  const bad = [{ name: '伪装.mov.exe', size: 5 }, { name: '空.webm', size: 0 }];
+  assert.deepEqual(classifyFiles([...videos, subtitle, ...bad]),
+    { documents: [subtitle], video: videos, audio: [], rejected: 2 });
+  const batch = classifyFiles([subtitle, ...Array(20).fill(videos[0])]);
+  assert.equal(batch.video.length, 19);
+  assert.equal(batch.rejected, 1);
 });
 
 async function serve(t) {
