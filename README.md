@@ -2,7 +2,7 @@
 <h1 align="center">声轨工坊 · VoiceTrack Studio</h1>
 <p align="center"><strong>轻量模块化 Windows 本地 AI 配音、有声书制作与自动化分镜工作台。</strong></p>
 <p align="center">
-  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 108 MiB）</strong></a>
+  <a href="https://github.com/dkvkvk/breeze-tts-2-desktop/releases"><strong>下载安装包 · Windows x64（约 99 MiB）</strong></a>
   · <a href="docs/quickstart.md"><strong>新手教程</strong></a>
   · <a href="docs/plugins.md"><strong>插件中心与开发</strong></a>
   · <a href="docs/guide.md">使用手册</a>
@@ -11,9 +11,7 @@
 
 **声轨工坊**是一款 Windows 本地开源配音软件，使用 Breeze TTS 2 和 Breeze-TTS-2.cpp（Vulkan GPU / CPU）。语音合成、音色克隆、母带处理与成品归档在本机完成。选择在线 AI 分镜、质检或章节标定时，文稿由已配置的模型服务处理。[Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp)
 
-软件采用 **「极简核心基础版 + GitHub 按需插件」** 架构：基础版仅保留 5 个零重叠核心入口，高阶玩法（如 AI 自动分镜导演、英语听力工坊、声音参数实验室、中英文读音规范化）托管在本仓库 `plugins/` 目录，可在软件内一键校验下载、热加载与自动更新。
-
-> **版本说明**：当前源码面向 `v3.0.0` 验收，尚未发布；应用版本号仍为 `v2.9.0`。下文描述当前源码，截图使用离线测试素材。
+软件采用 **「极简核心基础版 + GitHub 按需插件」** 架构：基础版仅保留 5 个零重叠核心入口，高阶玩法（AI 导演、场景混音台、视频对轨配音、英语听力工坊、声音实验室、中英文读音规范化）托管在本仓库 `plugins/` 目录，全部随安装包内置并支持在线一键更新。
 
 ---
 
