@@ -88,6 +88,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackStage "runtime-settings.json"
     !insertmacro VoiceTrackStage "cast-sheets.json"
     !insertmacro VoiceTrackStage "lexicon.json"
+    !insertmacro VoiceTrackStage "watch-config.json"
     !insertmacro VoiceTrackStage "plugins"
     ; Includes plugin-data\ai-director\projects and all saved Takes.
     !insertmacro VoiceTrackStage "plugin-data"
@@ -116,6 +117,7 @@ Var UpgradeBackup
     !insertmacro VoiceTrackRestore "runtime-settings.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "cast-sheets.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "lexicon.json" "$INSTDIR"
+    !insertmacro VoiceTrackRestore "watch-config.json" "$INSTDIR"
     !insertmacro VoiceTrackRestore "plugins" "$INSTDIR"
     ; Restore plugin data as a unit including the AI Director project folders.
     !insertmacro VoiceTrackRestore "plugin-data" "$INSTDIR"

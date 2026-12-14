@@ -8,14 +8,15 @@
   "license": "Apache-2.0",
   "scripts": {
     "check": "node check.js",
-    "test": "npm run check && npm run build:mcp && node --test test/*.test.js",
+    "test": "npm run check && npm run build:mcp && npm run build:cli && node --test test/*.test.js",
     "build:mcp": "node build-mcp.js",
+    "build:cli": "node build-cli.js",
     "build:plugins": "node build-plugins-registry.js",
     "sync-ui": "node sync-ui.js",
     "start": "npm run sync-ui && electron .",
     "selftest": "npm run sync-ui && electron . --selftest",
     "selftest:offline": "npm run sync-ui && electron . --selftest-offline",
-    "dist": "npm run build:mcp && npm run sync-ui && electron-builder --win nsis"
+    "dist": "npm run build:mcp && npm run build:cli && npm run sync-ui && electron-builder --win nsis"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -74,6 +75,9 @@
       "ui/mic-worklet.js",
       "ui/dropzone.js",
       "ui/tasks.js",
+      "watch-folder.js",
+      "routes/watch.js",
+      "ui/watch-ui.js",
       "routes/documents.js",
       "routes/notifications.js",
       "ui/convert-ui.js",
@@ -116,6 +120,7 @@
         "to": "agent",
         "filter": [
           "voicetrack-mcp.cjs",
+          "voicetrack-cli.cjs",
           "THIRD_PARTY_LICENSES.txt"
         ]
       }

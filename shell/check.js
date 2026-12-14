@@ -16,8 +16,23 @@ const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
 const buildFiles = pkg.build.files;
 for (const entry of ['wsola.js', 'backup.js', 'backup-project.js', 'routes/backup.js', 'ui/backup-ui.js', 'book-splitter.js', 'book-album.js', 'routes/voices.js', 'ui/microphone.js', 'ui/mic-worklet.js',
+  'watch-folder.js', 'routes/watch.js', 'ui/watch-ui.js',
   'ui/dropzone.js', 'ui/tasks.js', 'routes/documents.js', 'routes/notifications.js']) {
   if (!buildFiles.includes(entry)) fail('缺少独立模块登记: ' + entry);
+}
+const resources = new Map(pkg.build.extraResources.map(entry => [entry.to, new Set(entry.filter)]));
+for (const name of ['voicetrack-mcp.cjs', 'voicetrack-cli.cjs']) {
+  if (!resources.get('agent')?.has(name)) fail('独立工具未打包: agent/' + name);
+}
+for (const file of ['cli.cjs', 'build-cli.js']) {
+  if (!fs.existsSync(path.join(shellDir, file))) fail('CLI 构建文件缺失: ' + file);
+}
+for (const task of ['test', 'dist']) {
+  if (!pkg.scripts[task]?.includes('npm run build:cli')) fail('缺少 CLI 构建步骤: ' + task);
+}
+for (const entry of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
+  if (entry.isDirectory() && fs.existsSync(path.join(pluginsDir, entry.name, 'plugin.json')) &&
+      !resources.get('bundled-plugins')?.has(entry.name + '/**/*')) fail('离线插件遗漏: ' + entry.name);
 }
 const skip = new Set(['node_modules', 'runtime', 'ui', 'agent', 'assets', 'presets', '.git']);
 

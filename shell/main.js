@@ -136,7 +136,7 @@ function showWindow() {
 }
 
 const notifications = new Map();
-const taskLabels = { chapter: '多角色章节', longform: '单音色长文', director: 'AI 导演' };
+const taskLabels = { chapter: '多角色章节', longform: '单音色长文', director: 'AI 导演', watch: '热文件夹' };
 function notifyTask({ kind, elapsedMs, failed }) {
   const current = win;
   if (SELFTEST || quitting || !current || current.isDestroyed() ||
@@ -334,6 +334,7 @@ async function boot() {
   const bound = await uiServer.start({
     uiDir: uiDir(), port: 18080, srvPort: paths.srvPort, backend, desktopToken, secureStorage: safeStorage,
     repoPluginsDir: repoPluginsDir(),
+    installDir: app.isPackaged ? path.dirname(process.execPath) : path.resolve(__dirname, '..'),
     hooks: {
       installUpdate,
       notifyTask,
@@ -343,6 +344,10 @@ async function boot() {
       openOutputs: dir => shell.openPath(dir || path.join(root, 'outputs')),
       revealOutput: file => shell.showItemInFolder(file),
       openExternal: url => shell.openExternal(url),
+      pickWatchFolder: async () => {
+        const result = await dialog.showOpenDialog(win, { title: '选择热文件夹目录', properties: ['openDirectory', 'createDirectory'] });
+        return result.canceled ? '' : result.filePaths[0] || '';
+      },
       pickModel: pickModel
     }
   });

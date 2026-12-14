@@ -2,7 +2,7 @@
 
 const { json, readJson } = require('./http-utils');
 
-const kinds = new Set(['chapter', 'longform', 'director']);
+const kinds = new Set(['chapter', 'longform', 'director', 'watch']);
 const cooldownMs = 20000;
 const maxElapsed = 24 * 60 * 60 * 1000;
 

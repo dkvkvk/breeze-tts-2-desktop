@@ -13,6 +13,35 @@ $env:VOICETRACK_AGENT_TOKEN = [Convert]::ToHexString([Security.Cryptography.Rand
 
 令牌由当前应用进程和获授权的本机客户端使用。Agent 接口默认关闭，桌面保存与生成章节无需配置令牌。服务只监听本机回环地址，客户端使用 `Authorization: Bearer …`。实际端口可在声轨工坊右上方的「API」面板查看。
 
+## 命令行（无界面客户端）
+
+CLI 用 Node.js 22+ 连接**已启动的桌面服务**，不另外加载模型。安装包中的文件是 `resources\agent\voicetrack-cli.cjs`；在源码的 `shell` 目录可用 `npm run build:cli` 构建。沿用上一步应用启动时的 `VOICETRACK_AGENT_TOKEN`；不要把令牌放进参数、文稿或版本库。若应用换了端口，按「API」面板设置 `VOICETRACK_API_BASE`，只接受 HTTP 的 `127.0.0.1` 或 `localhost`，不跟随重定向。
+
+```powershell
+# 在 shell 源码目录中，或把 $cli 指向安装包内的客户端
+$cli = '.\agent\voicetrack-cli.cjs'
+$env:VOICETRACK_API_BASE = 'http://127.0.0.1:18080'
+node $cli status
+node $cli voices
+node $cli lexicon
+node $cli lexicon --preview '行长来了。'
+node $cli synth --in '.\原文.txt' --out '.\成片.wav' --title '开场' --preset audiobook --srt '.\成片.srt' --json
+node $cli outputs --search '开场' --limit 10
+```
+
+- `voices` 通过 `GET /api/v1/voices?names=1` 提供已保存音色的 ID 和显示名。省略查询参数时接口仍只返回 ID。用 `--voice <ID>` 选择音色，不指定则沿用引擎默认值。
+- `lexicon` 只列出启用的词条。`--preview` 返回原文与实际发音文本；字幕始终用原文。
+- `synth` 读取 UTF-8 文本（最多 10 万字），创建任务、轮询并下载文件。默认 `--format wav --preset raw`。还可选 `mp3` 或 `stems`（指定 .zip 文件；单音色文本只产生一条人声轨），预设另有 `audiobook` 和 `podcast`。需要字幕再加 `--srt`。输出目录须已存在，音频、字幕不覆盖已有文件。客户端退出不会自动取消后台任务。
+- `outputs` 的 `--limit` 范围为 1–100。所有命令可加 `--json`：成功向标准输出写入一项 JSON，失败向标准错误写入 JSON 并以非零状态退出。
+
+## 自动化热文件夹
+
+在「帮助 → 自动化热文件夹」或 Ctrl+K 打开。此功能默认关闭，只在桌面应用运行期间工作，不能用 Agent 令牌开启。请选择两个独立的本机专用目录，不能相同、嵌套，不能使用链接、盘符根目录或系统、应用目录。规则保存在本机 `watch-config.json`，不会随跨机备份迁移。
+
+开启会处理输入目录第一层**已有与新放入**的 TXT、MD、DOCX 和 EPUB。每份不超过 10 MiB，正文最多 10 万字，沿用章节合成时长限制。应用间隔至少 600 毫秒检查大小和修改时间，串行处理；建议在别处写完再移入。引擎忙碌时原稿留在原位。应用剧组表、默认音色和发音词典后，输出 WAV 或 MP3 与 SRT，并归档到成品库。同名文件自动加序号。
+
+原稿成功后移入输入目录的 `processed`，失败后移入 `failed` 并附脱敏的 `.error.txt`。修正失败原因后，把原稿移回输入目录即可重试。停止监控会中断当前任务，未完成的原稿留在原地。若原稿无法安全移动，监控会暂停；重新开启前先核对已有成品。
+
 ## HTTP
 
 | 方法与路径 | 用途 |

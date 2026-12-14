@@ -7,6 +7,7 @@ const LIMIT = 2 * 1024 * 1024;
 const EVENTS = new Set([
   'app-ready', 'app-error', 'renderer-exit', 'engine-start', 'engine-ready', 'engine-stop',
   'engine-exit', 'engine-error', 'device-change', 'model-change', 'download-fallback',
+  'watch-start', 'watch-complete', 'watch-error',
   'download-complete', 'download-error', 'plugin-install', 'plugin-uninstall', 'storage-error'
 ]);
 const ENUMS = {

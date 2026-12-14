@@ -22,5 +22,7 @@ test('task monitor and notifications never expose a public unauthenticated chann
   const base = 'http://127.0.0.1:' + port + '/local/';
   for (const route of ['tasks', 'task-notification']) assert.equal((await fetch(base + route)).status, 403);
   const response = await fetch(base + 'tasks', { headers: { 'X-VoiceTrack-Desktop': desktopToken } });
-  assert.deepEqual(await response.json(), { jobs: [], download, masterStage: 0 });
+  assert.deepEqual(await response.json(), {
+    jobs: [], download, masterStage: 0, watch: { task: null, queued: 0 }
+  });
 });

@@ -31,11 +31,12 @@ function start(opts) {
   let foreground = 0;
   let changingModel = false;
   const renderLock = { busy: false };
+  let watch;
   const agentApi = createAgentApi({
     getOutputs, lexicon, renderLock,
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
-    foregroundBusy: () => foreground > 0 || changingModel, spokenSnapshot,
+    foregroundBusy: () => foreground > 0 || changingModel || watch?.isBusy(), spokenSnapshot,
     archiveOutput: entry => getOutputs()?.save(entry)
   });
   let pluginManager = opts.pluginManager || null;
@@ -62,9 +63,18 @@ function start(opts) {
     }
     return outputsStore;
   }
-  const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
+  const otherBusy = () => foreground > 0 || changingModel || agentApi.isBusy();
+  watch = require('./watch-folder').createWatchFolder({
+    dataRoot: backend?.getPaths?.()?.dataRoot, installDir: opts.installDir || path.resolve(__dirname, '..'),
+    uiDir, repoPluginsDir: opts.repoPluginsDir || path.resolve(__dirname, '..', 'plugins'),
+    spokenSnapshot, activeSrvPort, getOutputs, renderLock, busy: otherBusy,
+    ready: () => Boolean(backend?.status?.()?.serverReady),
+    log: (event, fields) => backend?.recordDiagnostic?.(event, fields)
+  });
+  const busy = () => otherBusy() || watch.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/watch(?:\/(?:pick|stop))?$/, require('./routes/watch')({ watch, hooks })],
     [/^\/local\/backup\/(?:export|preview|import)$/, require('./routes/backup')({
       backend, busy: () => busy() || renderLock.busy
     })],
@@ -77,7 +87,7 @@ function start(opts) {
     })],
     [/^\/local\/task-notification$/, require('./routes/notifications')({ hooks })],
     [/^\/local\/tasks$/, (req, res) => req.method === 'GET'
-      ? json(res, { jobs: agentApi.taskStatus(), download: backend?.status?.()?.download, masterStage })
+      ? json(res, { jobs: agentApi.taskStatus(), watch: watch.taskStatus(), download: backend?.status?.()?.download, masterStage })
       : json(res, { error: '请使用 GET。' }, 405)],
     [/^\/local\/voices-meta(?:\/|$)/, require('./routes/voices')({ backend })],
     [/^\/local\/diagnostics$/, createDiagnosticsRoutes({ backend, getPlugins })],
@@ -108,7 +118,7 @@ function start(opts) {
         return json(res, { error: '请求超过体积限制。' }, 413);
       }
       if (synthPaths.has(p) && req.method === 'POST') {
-        if (agentApi.isBusy() || changingModel) return json(res, { error: '请等待章节任务或模型操作结束。' }, 409);
+        if (agentApi.isBusy() || changingModel || watch.isBusy()) return json(res, { error: '请等待章节、热文件夹或模型操作结束。' }, 409);
         foreground++;
         res.once('close', () => { foreground--; });
       }
@@ -154,10 +164,12 @@ function start(opts) {
         reject(err);
       });
       s.listen(port, '127.0.0.1', () => {
+        s.once('close', watch.close);
+        if (desktopBytes.length) watch.start();
         resolve({
           server: s,
           port: s.address().port,
-          isBusy: () => foreground > 0 || changingModel || agentApi.isBusy() || Boolean(backend?.status?.().downloading)
+          isBusy: () => busy() || Boolean(backend?.status?.().downloading)
         });
       });
     };

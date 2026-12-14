@@ -327,7 +327,12 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         return json(res, { apiVersion: 1, modelPresent: status.modelPresent, serverReady: status.serverReady });
       }
       if (pathname === '/api/v1/voices' && method === 'GET') {
-        return json(res, (await listVoices()).map(({ id }) => ({ id })));
+        const names = url.searchParams.get('names') === '1';
+        return json(res, (await listVoices()).map(({ id, metadata }) => {
+          const name = typeof metadata?.display_name === 'string'
+            ? metadata.display_name.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 120) : '';
+          return names ? { id, name: name || id } : { id };
+        }));
       }
       if (pathname === '/api/v1/jobs' && method === 'POST') {
         init();

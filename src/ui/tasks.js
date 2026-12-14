@@ -54,7 +54,7 @@ const VoiceTrackTasks = (() => {
       if (!task) return;
       tasks.delete(id);
       const elapsedMs = Date.now() - task.start;
-      if (setting.checked && elapsedMs > 10000 && ['chapter', 'longform', 'director'].includes(task.kind)) {
+      if (setting.checked && elapsedMs > 10000 && ['chapter', 'longform', 'director', 'watch'].includes(task.kind)) {
         api.json('/local/task-notification', {
           method: 'POST', json: { kind: task.kind, elapsedMs, failed: Boolean(failed) }
         }).catch(() => {});
@@ -70,7 +70,20 @@ const VoiceTrackTasks = (() => {
 
     async function poll() {
       try {
-        const { jobs, download, masterStage } = await api.json('/local/tasks');
+        const { jobs, download, masterStage, watch } = await api.json('/local/tasks');
+        const previous = tasks.get('watch');
+        const task = watch?.task;
+        if (previous && previous.run !== task?.id) {
+          // Stopping or changing the rule is not a completion notification.
+          if (watch?.lastFinish?.id === previous.run) finish({ id: 'watch', failed: watch.lastFinish.failed });
+          else { tasks.delete('watch'); render(); }
+        }
+        if (task) progress({
+          id: 'watch', run: task.id, kind: 'watch', label: '自动化热文件夹', jump: () => window.VoiceTrackWatch?.open(),
+          queued: task.waiting, done: task.done, total: task.total, start: task.start,
+          count: task.done + '/' + task.total + ' 步 · 排队 ' + watch.queued,
+          stop: () => api.json('/local/watch/stop', { method: 'POST' })
+        });
         const active = new Set();
         const master = tasks.get('master');
         if (master && masterStage > master.done) progress({ ...master, done: masterStage,
