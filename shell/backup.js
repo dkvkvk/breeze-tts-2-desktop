@@ -15,7 +15,7 @@ const projectBase = 'plugin-data/ai-director/projects';
 const topFiles = new Map([
   ['lexicon.json', 512 * 1024], ['cast-sheets.json', 8 * 1024 * 1024],
   ['design-presets.json', 8 * 1024 * 1024], ['voices-meta.json', 8 * 1024 * 1024],
-  ['runtime-settings.json', 1024]
+  ['runtime-settings.json', 8192]
 ]);
 const projectFile = /^plugin-data\/ai-director\/projects\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/project\.json$/u;
 const riskyProperty = /^(?:__proto__|prototype|constructor|apikey|encryptedkey|accesskey|accesstoken|token|secret|clientsecret|authorization|password|credentials|privatekey)$/iu;
@@ -146,9 +146,11 @@ function validated(name, data, fromArchive = false) {
     });
     return { value: Object.fromEntries(entries) };
   }
-  shape(value, ['device']);
+  // A local path cannot be imported or disclosed by an archive.
+  shape(value, fromArchive ? ['device'] : ['device', 'exportDir']);
+  if (value.exportDir !== undefined && (typeof value.exportDir !== 'string' || value.exportDir.length > 1024)) throw invalid();
   if (!['auto', 'cpu'].includes(value.device)) throw invalid();
-  return { value: { device: value.device } };
+  return { value: { device: value.device }, localFolder: value.exportDir };
 }
 
 function storedArchive(entries, limit = DEFAULTS) {
@@ -442,7 +444,7 @@ function restoration(dataRoot, archive, limit) {
     const spec = allowedFile(name);
     changeBytes += data.length;
     if (changeBytes > bounds.expanded || data.length > spec.maxBytes) throw big();
-    validated(name, data, true);
+    validated(name, data, name !== 'runtime-settings.json');
     changes.push({ name, data, before });
   }
   for (const [name, data] of incoming) {
@@ -479,7 +481,7 @@ function restoration(dataRoot, archive, limit) {
     let next;
     if (name === 'runtime-settings.json') {
       stats[!current.raw ? 'added' : same(current.value, wanted) ? 'unchanged' : 'updated']++;
-      next = wanted;
+      next = current.localFolder ? { ...wanted, exportDir: current.localFolder } : wanted;
     } else if (name === 'voices-meta.json') {
       next = Object.fromEntries(mergeRows(Object.entries(current.value || {}), Object.entries(wanted), row => row[0], stats));
     } else {

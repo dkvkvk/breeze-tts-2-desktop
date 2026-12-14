@@ -344,6 +344,12 @@ async function boot() {
       openOutputs: dir => shell.openPath(dir || path.join(root, 'outputs')),
       revealOutput: file => shell.showItemInFolder(file),
       openExternal: url => shell.openExternal(url),
+      pickExportFolder: async () => {
+        const result = await dialog.showOpenDialog(win, {
+          title: '选择默认快捷导出目录', properties: ['openDirectory', 'createDirectory']
+        });
+        return result.canceled ? '' : result.filePaths[0] || '';
+      },
       pickWatchFolder: async () => {
         const result = await dialog.showOpenDialog(win, { title: '选择热文件夹目录', properties: ['openDirectory', 'createDirectory'] });
         return result.canceled ? '' : result.filePaths[0] || '';

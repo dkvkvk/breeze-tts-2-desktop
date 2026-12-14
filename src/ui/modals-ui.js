@@ -270,7 +270,17 @@ function createModalsUI({ $, toast, switchTab }) {
       }
     }
 
+    async function exportFolder(method) {
+      try {
+        const { folder } = await VoiceTrackCore.api.json('/local/export', { method });
+        $('export-status').textContent = folder || '尚未设置，快捷导出将使用普通下载。';
+        $('export-clear').disabled = !folder;
+      } catch (error) { $('export-status').textContent = error.message; }
+    }
+    $('export-choose').onclick = () => exportFolder('POST');
+    $('export-clear').onclick = () => exportFolder('DELETE');
     $('help-open').onclick = function () {
+      exportFolder('GET');
       VoiceTrackCore.modal.open(modal);
       if (latestUpdateInfo && latestUpdateInfo.currentVersion) {
         $('help-version').textContent = '当前版本：v' + latestUpdateInfo.currentVersion;

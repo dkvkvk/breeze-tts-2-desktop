@@ -164,3 +164,8 @@ npm test
 ```
 
 `build-plugins-registry.js` 会重新扫描所有插件目录、计算每个文件的字节数与 SHA-256，并更新 `plugins/registry.json`。推送到 `main` 分支后，客户端刷新插件目录即可直接下载安装。
+
+## 3.1 工作台更新（本地验收）
+
+api.core.handoff.receive(page, callback) 在插件挂载时注册，卸载时调用返回的注销函数。send(page, files) 直接传递内存 File（最多 33 个、合计 160 MiB），不落地、不排队，接收端仍执行原有校验。同一目标不并发交付。成品库目标只收存档 ID。
+api.core.subtitleMenu(source, name, actions) 通过本机 /local/subtitles 导出 ASS / WebVTT / LRC / Audacity Labels / CMX。插件应检测宿主能力。视频缩句使用宿主受保护的 /local/video-shorten，不会把密钥交给插件。

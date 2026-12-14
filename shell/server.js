@@ -76,6 +76,9 @@ function start(opts) {
   const busy = () => otherBusy() || watch.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/export(?:\/save)?$/, require('./routes/quick-export').createQuickExport({
+      backend, hooks, installDir: opts.installDir || path.resolve(__dirname, '..')
+    })],
     [/^\/local\/subtitles$/, async (req, res, url) => {
       if (req.method !== 'POST') return json(res, { error: '请使用 POST。' }, 405);
       const srt = (await readBody(req, 1024 * 1024)).toString('utf8');

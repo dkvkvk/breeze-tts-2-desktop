@@ -16,6 +16,8 @@ const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
 const buildFiles = pkg.build.files;
 for (const entry of ['wsola.js',
+  'routes/quick-export.js',
+
   'routes/video-shorten.js',
 
   'audio/effects.js',

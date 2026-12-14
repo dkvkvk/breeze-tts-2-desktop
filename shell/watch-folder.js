@@ -419,4 +419,4 @@ function createWatchFolder(context) {
   return { start, save, close, stop, snapshot, taskStatus, isBusy: () => !!active };
 }
 
-module.exports = { createWatchFolder, validateConfig, WatchError };
+module.exports = { directory, createWatchFolder, validateConfig, WatchError };

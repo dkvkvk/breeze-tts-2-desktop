@@ -25,7 +25,15 @@ function bindCommandPalette({ switchTab }) {
     if (control === 'els-dictation' && !field.checked) field.click();
     field.focus();
   }
+  function keys() {
+    if ($('help-modal').open) modal.close($('help-modal'));
+    modal.open($('keys-modal'));
+  }
+  $('keys-open').onclick = keys;
+  $('keys-close').onclick = () => modal.close($('keys-modal'));
   const commands = [
+    ['快捷键速查', 'kuaijiejian shortcut keys ?', keys],
+    ['默认快捷导出目录', 'export folder save', () => { $('help-open').click(); $('export-choose').focus(); }],
     ['导出工作室配置备份', 'beifen daochu backup export vtbak', 'backup-export'],
     ['导入工作室配置备份', 'beifen daoru huifu backup import restore vtbak', 'backup-import'],
     ['变声直录与 A/B 对比', 'bian sheng mic convert ab 录音 波形', () => {
@@ -127,7 +135,10 @@ function bindCommandPalette({ switchTab }) {
       event.preventDefault();
       open();
     } else if (!document.querySelector('dialog[open]') && !(window.VoiceTrackTour?.isActive())) {
-      if (event.key === 'F1') {
+      if (event.key === '?' && !modifier && !event.repeat && !event.target.closest?.('input,textarea,select,[contenteditable]')) {
+        event.preventDefault();
+        keys();
+      } else if (event.key === 'F1') {
         event.preventDefault();
         $('onboard-help').click();
       } else if (modifier && event.key === 'Enter' && !event.repeat) {

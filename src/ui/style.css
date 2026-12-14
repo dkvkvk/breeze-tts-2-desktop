@@ -744,3 +744,11 @@ input:is([type=checkbox],[type=radio]) { vertical-align:middle; margin-inline-en
 .plugin-tab .seg > button[aria-pressed=true] { background:var(--accent); color:var(--accent-fg); }
 
 select.delivery-menu { width: 124px; max-width: 100%; text-overflow: ellipsis; color: inherit; background: var(--surface); }
+
+.nav { overscroll-behavior: contain; scroll-padding: 10px; scrollbar-gutter: stable; }
+.nav-group, .nav-plugin-group, .nav-item { flex-shrink: 0; }
+.nav-item.is-on { font-weight: 650; color: var(--fg); box-shadow: inset 3px 0 var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .nav { scroll-behavior: smooth; } }
+.key-table dt { font-weight: 650; color: var(--accent); }
+.key-table dd { margin: 5px 0 16px; line-height: 1.65; }
+#export-status { overflow-wrap: anywhere; }

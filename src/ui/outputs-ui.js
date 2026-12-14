@@ -307,7 +307,10 @@
         await VoiceTrackCore.handoff.send(page, files);
       }
       actions.append(VoiceTrackCore.subtitleMenu(item.srtFile ? () => VoiceTrackCore.api(route + '/srt').then(r => r.text()) : null,
-        item.title, [['mix', '送入场景混音台', () => send('plugin:soundscape-mixer')],
+        item.title, [['save', '保存到导出目录', async () => {
+          const media = await VoiceTrackCore.api(route + '/audio');
+          await VoiceTrackCore.quickSave(await media.blob(), item.title + '.' + item.format);
+        }], ['mix', '送入场景混音台', () => send('plugin:soundscape-mixer')],
           ['convert', '送入变声转换', () => send('convert')]]));
       const renBtn = document.createElement('button');
       renBtn.type = 'button';

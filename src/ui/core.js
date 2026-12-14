@@ -217,7 +217,14 @@ const VoiceTrackCore = (() => {
     };
     return menu;
   }
-  return { api, bus, el, handoff, subtitleMenu, esc, icon, labelIconButton, toast, confirmDialog, blobRegistry, debounce, modal };
+  async function quickSave(blob, filename) {
+    const name = filename.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^[. ]+/, '_');
+    const { folder } = await api.json('/local/export');
+    if (!folder) return downloadBlob(blob, name);
+    const result = await api.json('/local/export/save?name=' + encodeURIComponent(name), { method: 'POST', body: blob });
+    toast('已保存：' + result.name);
+  }
+  return { api, bus, el, quickSave, handoff, subtitleMenu, esc, icon, labelIconButton, toast, confirmDialog, blobRegistry, debounce, modal };
 })();
 if (typeof window !== 'undefined') window.VoiceTrackCore = VoiceTrackCore;
 if (typeof module === 'object' && module.exports) module.exports = VoiceTrackCore;

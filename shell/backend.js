@@ -81,7 +81,8 @@ function readRuntimeSettings() {
   if (!paths || !paths.settingsFile) return { device: 'auto' };
   try {
     const data = JSON.parse(fs.readFileSync(paths.settingsFile, 'utf8'));
-    return { device: data && data.device === 'cpu' ? 'cpu' : 'auto' };
+    return { device: data && data.device === 'cpu' ? 'cpu' : 'auto',
+      ...(typeof data?.exportDir === 'string' && data.exportDir ? { exportDir: data.exportDir } : {}) };
   } catch (e) {
     return { device: 'auto' };
   }
@@ -101,7 +102,7 @@ function setRuntimeSettings(next) {
   if (paths && paths.settingsFile) {
     const tmp = paths.settingsFile + '.' + Date.now() + '.tmp';
     try {
-      fs.writeFileSync(tmp, JSON.stringify({ device }, null, 2) + '\n', 'utf8');
+      fs.writeFileSync(tmp, JSON.stringify({ ...readRuntimeSettings(), device }, null, 2) + '\n', 'utf8');
       fs.renameSync(tmp, paths.settingsFile);
     } catch (e) {
       recordDiagnostic('storage-error', { reason: 'storage' });

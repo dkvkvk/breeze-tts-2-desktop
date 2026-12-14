@@ -124,3 +124,7 @@ npm run dist             # 打包 Windows NSIS 安装包
 - 上游 **Breeze TTS 2 模型权重**（不包含在仓库与安装包内，首次启动按需下载）与内置示例音色遵循上游 **BreezeBlue Research and Non-Commercial License**（仅限研究与非商业用途）。使用前请查阅 [模型条款](https://huggingface.co/BreezeBlue/Breeze-TTS-2) 与 [第三方组件声明](THIRD_PARTY_NOTICES.txt)。
 
 > 声轨工坊是独立开发的开源桌面应用，与 Breeze TTS 2 上游作者无隶属关系。
+
+## 3.1 工作台更新（本地验收）
+
+固定种子合成可复用本地 PCM，随机种子和上传参考录音不缓存。模型管理可关闭或清空。整篇配音、AI 导演可一键接力分轨到场景混音台；成品库还能把录音送去变声。视频对轨支持点击时间轴、批量绑定角色与可撤销的 AI 缩句。按 **?** 查看快捷键，在「帮助」选择默认快捷导出目录。

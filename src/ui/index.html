@@ -702,6 +702,19 @@
   </div>
 </dialog>
 
+<dialog id="keys-modal" class="modal" aria-label="快捷键速查" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><span class="modal-title">快捷键速查</span>
+      <button class="btn btn-sm" type="button" id="keys-close">关闭</button></div>
+    <dl class="modal-body key-table">
+      <dt>导航</dt><dd>Ctrl + K 命令面板 · ↑ ↓ 选择 · Enter 执行 · Esc 关闭 · ? 速查</dd>
+      <dt>播放</dt><dd>成品库中 Space 播放 / 暂停，← → 前后跳 3 秒。</dd>
+      <dt>波形裁剪</dt><dd>打开裁剪后，I / O 取当前播放点作为起点 / 终点，确认选区后另存。</dd>
+      <dt>字幕编辑</dt><dd>选中字幕按 F2 编辑，Enter 保存，Shift + Enter 换行，Esc 取消。</dd>
+      <dt>合成</dt><dd>Ctrl + Enter 启动当前工作台主任务；整篇配音 Alt + N 跳到下一处待确认。</dd>
+    </dl>
+  </div>
+</dialog>
 <dialog id="help-modal" class="modal" aria-label="帮助" hidden>
   <div class="modal-box help-box">
     <div class="modal-head">
@@ -726,6 +739,13 @@
         <h3 id="guide-heading">插件使用指南</h3>
         <div id="guide-list"></div>
         <p>还没安装？在「插件」中选择安装或启用，再从左侧「扩展插件」打开。</p>
+      </section>
+      <section class="api-block">
+        <h3>默认快捷导出目录</h3>
+        <p id="export-status" class="api-hint" aria-live="polite">未设置时使用普通下载。</p>
+        <button type="button" class="btn btn-sm" id="export-choose">选择目录…</button>
+        <button type="button" class="btn btn-sm" id="export-clear">取消设置</button>
+        <button type="button" class="btn btn-sm" id="keys-open">快捷键速查（?）</button>
       </section>
       <div class="shortcut-strip" aria-label="快捷键">
         <span><code>Ctrl+K</code> 命令面板</span> <span><code>Ctrl+Enter</code> 开始合成</span>

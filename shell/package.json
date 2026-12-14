@@ -96,7 +96,8 @@
       "synth-cache.js",
       "hardware.js",
       "audio/effects.js",
-      "routes/video-shorten.js"
+      "routes/video-shorten.js",
+      "routes/quick-export.js"
     ],
     "extraResources": [
       {

@@ -76,7 +76,7 @@ function switchTab(name) {
   Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b) {
     var active = b.dataset.tab === activeNav;
     b.classList.toggle('is-on', active);
-    if (active) b.setAttribute('aria-current', 'page');
+    if (active) { b.setAttribute('aria-current', 'page'); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     else b.removeAttribute('aria-current');
   });
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (p) {
@@ -227,4 +227,3 @@ bindCommandPalette({ switchTab });
 window.VoiceTrackOutputs?.bind();
 window.VoiceTrackPlugins?.bindPluginCenter();
 boot();
-

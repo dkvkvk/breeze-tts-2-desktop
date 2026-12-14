@@ -66,7 +66,9 @@ function createChapterExports({ view, request, jobPath, getJob, getTitle, dirty,
     target.searchParams.delete('maxChars');
     const srt = () => request(target.href).then(res => res.text());
     return master.enabled() ? master.exportAudio('srt', { srt }) : srt();
-  }, 'chapter', [['mix', '在场景混音台打开分轨', async () => {
+  }, 'chapter', [['save', '保存 WAV 到导出目录', async () => {
+    await VoiceTrackCore.quickSave(await exportOutput('wav'), (getTitle().trim() || 'chapter') + '.wav');
+  }], ['mix', '在场景混音台打开分轨', async () => {
     const blob = await exportOutput('zip');
     await VoiceTrackCore.handoff.send('plugin:soundscape-mixer', [new File([blob], 'chapter.zip')]);
   }]]);

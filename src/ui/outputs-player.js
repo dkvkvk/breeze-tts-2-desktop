@@ -440,7 +440,13 @@
     document.addEventListener('keydown', event => {
       if (box.hidden || box.closest('[data-panel]').hidden || document.querySelector('dialog[open]') ||
           event.altKey || event.ctrlKey || event.metaKey || event.target.closest('input,textarea,select,button,a,audio,[contenteditable]')) return;
-      if (event.code === 'Space') {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (trimming && ['KeyI', 'KeyO'].includes(event.code)) {
+        event.preventDefault();
+        const field = event.code === 'KeyI' ? input : output;
+        field.value = String(Math.round(audio.currentTime * 1000) / 1000);
+        field.oninput();
+      } else if (event.code === 'Space') {
         event.preventDefault();
         if (audio.paused) audio.play().catch(() => {});
         else audio.pause();
