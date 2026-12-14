@@ -48,6 +48,9 @@ function bindCommandPalette({ switchTab }) {
     ['英语听力 · 跟读留白', 'gendu shadowing english', () => pluginFocus('english-listening-studio', 'els-shadow')],
     ['英语听力 · 挖空听写评分', 'tingxie dictation', () => pluginFocus('english-listening-studio', 'els-dictation')],
     ['声音实验室 · 2×2 盲测', 'mangce voice lab matrix', () => pluginFocus('voice-director-pro', 'vdp-batch-mode')],
+    ['场景混音台', 'changjing hunyin stereo soundscape mixer 混音 广播剧', () => pluginFocus('soundscape-mixer', 'scm-preset')],
+    ['视频对轨配音', 'shipin duigui peiyin video dubbing studio srt vtt', () => pluginFocus('video-dubbing-studio', 'vd-open')],
+    ['自动化热文件夹', 'zidonghua rewenjianjia watch folder automation', () => VoiceTrackWatch.open()],
     ['发音词典', 'fayin cidian fycd lexicon dictionary', 'lexicon-open'],
     ['插件中心', 'chajian cj plugins', 'plugins-open'],
     ['模型管理', 'moxing mx models', 'model-open'],
@@ -63,7 +66,9 @@ function bindCommandPalette({ switchTab }) {
   let index = 0;
   function render() {
     const nav = [...document.querySelectorAll('.nav-item[data-tab]:not([hidden])')].filter(button => !button.closest('[hidden]'));
-    const candidates = nav.map(button => [button.textContent, pageNames[button.dataset.tab] ||
+    // The explicit shortcuts below are also available before installation.
+    const candidates = nav.filter(button => !['plugin:soundscape-mixer', 'plugin:video-dubbing-studio'].includes(button.dataset.tab))
+      .map(button => [button.textContent, pageNames[button.dataset.tab] ||
       button.dataset.tab + (button.dataset.tab === 'plugin:ai-director' ? ' daoyan aidy ai director' : ''), () => button.click()]);
     candidates.push(...commands.filter(([name, , action]) => typeof action === 'string' ? $(action) :
       !name.includes('AI 导演') || $('aid-project-new')));

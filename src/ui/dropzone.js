@@ -3,14 +3,19 @@
 (function (global) {
   const documents = /\.(?:txt|md|markdown|docx|epub|srt|vtt|ass|html?|json|csv|rtf)$/iu;
   const audio = /\.(?:wav|mp3|m4a|flac|ogg|btv)$/iu;
+  const video = /\.(?:mp4|webm|mov)$/iu;
+  const subtitles = /\.(?:srt|vtt)$/iu;
   const pack = /\.btv$/iu;
   const mib = 1024 * 1024;
 
   function classifyFiles(files) {
-    const result = { documents: [], audio: [], rejected: 0 };
+    const result = { documents: [], audio: [], video: [], rejected: 0 };
     let bytes = 0;
     for (const file of files) {
-      if (!file || !file.size || bytes + file.size > 64 * mib || result.documents.length + result.audio.length >= 20) result.rejected++;
+      if (!file?.size || result.documents.length + result.audio.length + result.video.length >= 20) result.rejected++;
+      // Local videos are opened by Chromium. Never read their bytes or send them to document-import.
+      else if (video.test(file.name)) result.video.push(file);
+      else if (bytes + file.size > 64 * mib) result.rejected++;
       else if (documents.test(file.name) && file.size <= 10 * mib) { result.documents.push(file); bytes += file.size; }
       else if (audio.test(file.name) && file.size <= (pack.test(file.name) ? 10 : 32) * mib) { result.audio.push(file); bytes += file.size; }
       else result.rejected++;
@@ -22,13 +27,16 @@
     const { el, api, bus, toast, modal, confirmDialog } = global.VoiceTrackCore;
     const overlay = el('div', { class: 'drop-overlay', hidden: true, 'aria-hidden': 'true' },
       el('div', { class: 'drop-card' }, el('strong', {}, '松开鼠标导入文件'),
-        el('span', { class: 'drop-hint' }, '按文档、音频或音色包自动选择入口')));
+        el('span', { class: 'drop-hint' }, '按文档、音频、视频或音色包自动选择入口')));
     const choice = el('dialog', { class: 'panel drop-dialog', 'aria-label': '选择文件导入方式' });
     document.body.append(overlay, choice);
+    choice.addEventListener('close', () => {
+      if (!choice.open) choice.replaceChildren(); // Release references to unselected files.
+    });
     let hideTimer;
 
     const hide = () => { overlay.hidden = true; clearTimeout(hideTimer); };
-    const native = target => target instanceof Element && target.closest('#imp-drop, #aid-dropzone, #v-drop, input[type=file]');
+    const native = target => target instanceof Element && target.closest('#imp-drop, #aid-dropzone, #v-drop, #scm-drop, #scm-sfx-drop, #vd-workbench, input[type=file]');
     const transfersFiles = event => event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
 
     const drag = event => {
@@ -128,9 +136,34 @@
       } }, label);
     }
 
-    function show({ documents: docs, audio: clips, rejected }) {
-      if (!docs.length && !clips.length) return toast('未找到可导入的文件。文档和音色包限 10 MiB，音频限 32 MiB。');
+    function show({ documents: docs, audio: clips, video: videos, rejected }) {
+      if (!docs.length && !clips.length && !videos.length) return toast('未找到可导入的文件。文档和音色包限 10 MiB，音频限 32 MiB。');
       const nodes = [el('h2', {}, '将文件送到…')];
+      if (videos.length) {
+        const movie = picker(videos, '选择本地视频');
+        const subs = docs.filter(file => subtitles.test(file.name));
+        nodes.push(el('label', { class: 'drop-card' }, '本地视频', movie.select));
+        const captions = picker(subs, '配套字幕');
+        if (subs.length) {
+          captions.select.append(el('option', { value: -1 }, '暂不导入字幕'));
+          const pair = () => {
+            const stem = movie.file().name.replace(video, '').toLowerCase();
+            const found = subs.findIndex(file => file.name.replace(subtitles, '').toLowerCase() === stem);
+            captions.select.value = String(found < 0 && subs.length === 1 ? 0 : found);
+          };
+          movie.select.onchange = pair;
+          pair();
+          nodes.push(el('label', { class: 'drop-card' }, '配套字幕', captions.select));
+        }
+        nodes.push(el('div', { class: 'drop-actions' }, act('用视频对轨配音打开', () => {
+          if (!document.querySelector('[data-panel="plugin:video-dubbing-studio"][data-ready="true"] #vd-workbench')) {
+            document.getElementById('plugins-open').click();
+            return toast('请先安装并启用「视频对轨配音」，再拖入视频。');
+          }
+          switchTab('plugin:video-dubbing-studio');
+          bus.emit('video:from-drop', { file: movie.file(), subtitles: captions.file() });
+        })));
+      }
       if (docs.length) {
         const doc = picker(docs, '选择文档');
         const director = document.querySelector('[data-tab="plugin:ai-director"]:not(:disabled)');
@@ -169,7 +202,7 @@
               bus.emit('convert:files', clips);
             }) : null));
       }
-      if (rejected) nodes.push(el('p', { class: 'drop-hint' }, '跳过 ' + rejected + ' 个文件：格式、体积不符合要求，或超过单次 20 个文件 / 64 MiB 的限制。'));
+      if (rejected) nodes.push(el('p', { class: 'drop-hint' }, '跳过 ' + rejected + ' 个文件：格式、体积不符合要求，或超过单次 20 个文件 / 64 MiB（视频不计体积）的限制。'));
       nodes.push(el('button', { type: 'button', class: 'btn btn-ghost', onclick: () => modal.close(choice) }, '取消'));
       choice.replaceChildren(...nodes);
       modal.open(choice);

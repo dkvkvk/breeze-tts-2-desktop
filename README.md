@@ -22,7 +22,7 @@
 ![AI 导演工作台：本地分镜、角色音色、批量编排与章节草稿](docs/screenshots/ai-director-workbench.png)
 
 <details>
-<summary>查看更多界面截图（变声、听力、声音实验室、快速配音、成品库与插件中心）</summary>
+<summary>查看更多界面截图（变声、听力、声音实验室、混音、视频对轨、快速配音、成品库与插件中心）</summary>
 
 ![变声转换：同一播放进度下对比原声、变声双波形，按条归档](docs/screenshots/convert-studio.png)
 
@@ -35,6 +35,10 @@
 ![快速配音：5 入口精简侧栏 + 文字捏声 / 选音色表演 / 录音克隆三合一](docs/screenshots/voice-design.png)
 
 ![成品库：拖动波形选区、同步字幕与配乐精修](docs/screenshots/outputs-studio.png)
+
+![场景混音台：双人声像、环境声和音效贴片](docs/screenshots/soundscape-mixer.png)
+
+![视频对轨配音：双语字幕与逐句时长检查](docs/screenshots/video-dubbing.png)
 
 ![插件中心：离线安装、在线更新与 SHA-256 校验](docs/screenshots/plugins-center.png)
 
@@ -70,7 +74,7 @@
 
 ## GitHub 官方插件市场（按需热安装）
 
-点击右上角「插件」即可按需安装或更新。四款官方插件均随安装包提供离线安装资源。插件配置和项目保存在 `plugin-data/`，覆盖安装时会保留。[插件文档](docs/plugins.md)
+点击右上角「插件」即可按需安装或更新。六款官方插件均随安装包提供离线安装资源。插件配置和项目保存在 `plugin-data/`，覆盖安装时会保留。[插件文档](docs/plugins.md)
 
 | 插件 ID | 名称 | 分类 | 功能简介 |
 | --- | --- | --- | --- |
@@ -78,6 +82,8 @@
 | `english-listening-studio` | **英语听力工坊** | 英语学习 | 雅思/托福级英语听力制作，支持双轨脚本和 TXT/DOCX/SRT/JSON 导入。每位说话人可选或锁定独立音色；提供句后跟读留白和挖空听写评分，导出对齐的 WAV、SRT 和时间轴。 |
 | `voice-director-pro` | **声音实验室** | 核心增强 | 同一句台词可比较 2×2 引导强度与温度、自选种子或表演情绪。盲听后揭晓参数，查看波形和响度，可保存音色、文字捏声预设，或发往快速配音。 |
 | `text-normalizer` | **中英文读音规范化** | 文本预处理 | 本地规则清洗日期、年份、金额、百分比、房间号（如 `Room 304`）、英文缩写与 Markdown 杂符号，一键发往整篇配音，并开放本地 API。 |
+| `soundscape-mixer` | **场景混音台** | 广播剧 | 导入人声分轨，调节左右位置、环境声与定点音效，归档 24 kHz 立体声 WAV 或 MP3 及配套字幕。 |
+| `video-dubbing-studio` | **视频对轨配音** | 视频译配 | 在本机对照原片和双语字幕逐句试配，不变调微缩超时台词，导出独立音轨与 SRT。 |
 
 ---
 
@@ -89,7 +95,10 @@
 
 ---
 
-## 本机 API、MCP 与源码开发
+## 自动化、本机 API、MCP 与源码开发
+
+- **热文件夹**：在「帮助 → 自动化」或 `Ctrl+K` 搜索「自动化热文件夹」。默认关闭。给输入和输出各选一个独立目录，先用一份测试稿确认音色与路径；运行时会把原稿移到 `processed/` 或 `failed/`。[操作与注意事项](docs/guide.md#自动化热文件夹)
+- **命令行**：桌面端启动并启用 Agent 后，可用 Node 运行 `resources/agent/voicetrack-cli.cjs`，从脚本查状态、音色、词条和成品，或提交配音并下载音频与 SRT。[CLI 参数](docs/agent-api.md)
 
 - **本机 HTTP 与 MCP 接口**：支持外部工具与 AI Agent 调用本机推理与章节审阅；MCP v2 可查启用的词条、预览读音、查询成品和指定母带导出格式，详见 [本机 Agent 接入文档](docs/agent-api.md) 与 [章节配音指南](docs/chapter-workflow.md)。
 - **网络与代理**：主程序与插件的远端请求自动优先走 Electron `net.fetch`，无缝遵循 Windows 系统代理。
@@ -100,6 +109,7 @@ cd shell
 npm install
 npm run build:plugins    # 重新计算 plugins/registry.json 校验索引
 npm run build:mcp        # 构建独立 stdio MCP 服务
+npm run build:cli        # 构建回环 API 命令行客户端
 npm run sync-ui          # 同步原生前端资源
 npm test                 # 静态语法、打包、DOM、单元与集成测试
 npm run selftest:offline # Electron 离线桌面自检
