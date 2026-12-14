@@ -319,13 +319,16 @@
           if (!raw.ok) throw new Error('无法读取音频');
           const buffer = await BreezeAudio.decode(await raw.arrayBuffer());
           if (signal.aborted) return;
-          const data = buffer.getChannelData(0);
-          const width = Math.min(720, data.length);
+          const width = Math.min(720, buffer.length);
           const decoded = Array.from({ length: width }, () => [0, 0]);
-          for (let i = 0; i < data.length; i++) {
-            const bin = decoded[Math.floor(i * width / data.length)];
-            bin[0] = Math.min(bin[0], data[i] * 32768);
-            bin[1] = Math.max(bin[1], data[i] * 32768);
+          // MP3/legacy recordings: use the same L/R peak envelope as the WAV cache.
+          for (let ch = 0; ch < Math.min(2, buffer.numberOfChannels); ch++) {
+            const data = buffer.getChannelData(ch);
+            for (let i = 0; i < data.length; i++) {
+              const bin = decoded[Math.floor(i * width / data.length)];
+              bin[0] = Math.min(bin[0], data[i] * 32768);
+              bin[1] = Math.max(bin[1], data[i] * 32768);
+            }
           }
           result = { peaks: decoded, duration: buffer.duration };
         } else throw new Error('无法读取波形');

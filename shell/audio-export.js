@@ -24,7 +24,7 @@ function highPass(freq, q, normalize = true) {
   return biquad(b, -2 * b, b, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
 }
 
-function deEsserFilter() {
+function sibilanceBand() {
   // Pre-warp both band edges before the bilinear transform. The sidechain
   // is a peak-normalized band-pass: only its band-limited signal is removed.
   const low = Math.tan(Math.PI * 6200 / SAMPLE_RATE);
@@ -32,21 +32,29 @@ function deEsserFilter() {
   const center = Math.sqrt(low * high);
   const bandwidth = high - low;
   const a0 = 1 + bandwidth + center * center;
-  const bandPass = biquad(bandwidth / a0, 0, -bandwidth / a0,
+  return biquad(bandwidth / a0, 0, -bandwidth / a0,
     2 * (center * center - 1) / a0, (1 - bandwidth + center * center) / a0);
+}
+
+function deEssGain() {
   const attack = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.002));
   const release = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.035));
   const threshold = amplitude(-27);
   const floor = amplitude(-6);
   let envelope = 0;
+  return level => {
+    envelope += (level - envelope) * (level > envelope ? attack : release);
+    // 2:1 soft reduction, capped at 6 dB in the sibilant band.
+    return envelope <= threshold ? 1 : Math.max(floor, Math.sqrt(threshold / envelope));
+  };
+}
+
+function deEsserFilter() {
+  const bandPass = sibilanceBand();
+  const gain = deEssGain();
   return sample => {
     const band = bandPass(sample);
-    const level = Math.abs(band);
-    envelope += (level - envelope) * (level > envelope ? attack : release);
-    if (envelope <= threshold) return sample;
-    // 2:1 soft reduction, capped at 6 dB in the sibilant band.
-    const gain = Math.max(floor, Math.sqrt(threshold / envelope));
-    return sample + band * (gain - 1);
+    return sample + band * (gain(Math.abs(band)) - 1);
   };
 }
 
@@ -81,8 +89,8 @@ function toneFilter(tone) {
   return null;
 }
 
-function measureLoudness(samples) {
-  // ITU-R BS.1770 K weighting adapted to the application's 24 kHz mono PCM.
+function kWeighting() {
+  // ITU-R BS.1770 K weighting adapted to 24 kHz; each channel has its own state.
   const k = Math.tan(Math.PI * 1681.974450955533 / SAMPLE_RATE);
   const q = 0.7071752369554196;
   const vh = amplitude(3.999843853973347);
@@ -91,13 +99,25 @@ function measureLoudness(samples) {
   const shelf = biquad((vh + vb * k / q + k * k) / a0, 2 * (k * k - vh) / a0,
     (vh - vb * k / q + k * k) / a0, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
   const rlb = highPass(38.13547087602444, 0.5003270373238773, false);
+  return sample => rlb(shelf(sample));
+}
+
+function measureLoudness(samples, right) {
+  if (right && samples.length !== right.length) throw new RangeError('左右声道长度不一致。');
+  const kLeft = kWeighting();
+  const kRight = right && kWeighting();
   const step = SAMPLE_RATE / 10;
   const blocks = [];
   const recent = new Float64Array(4);
   let sum = 0;
   for (let i = 0; i < samples.length; i++) {
-    const weighted = rlb(shelf(samples[i]));
+    const weighted = kLeft(samples[i]);
     sum += weighted * weighted;
+    // Gate the sum of channel energies (not a downmix or a mean of dB).
+    if (kRight) {
+      const other = kRight(right[i]);
+      sum += other * other;
+    }
     if ((i + 1) % step === 0) {
       const hop = (i + 1) / step - 1;
       recent[hop % 4] = sum;
@@ -148,7 +168,11 @@ function peakAt(samples, i, phases, left) {
   return peak;
 }
 
-function truePeak(samples) {
+function truePeak(samples, right) {
+  if (right) {
+    if (samples.length !== right.length) throw new RangeError('左右声道长度不一致。');
+    return Math.max(truePeak(samples), truePeak(right));
+  }
   let peak = 0;
   for (let start = 0; start < samples.length; start += 128) {
     const end = Math.min(start + 128, samples.length);
@@ -163,7 +187,7 @@ function truePeak(samples) {
   return db(peak);
 }
 
-function limit(samples, musicTrack) {
+function limit(samples, musicTrack, right) {
   // Leave room for maxima between interpolation phases and PCM rounding.
   const ceiling = -1.25;
   const knee = 2;
@@ -179,7 +203,8 @@ function limit(samples, musicTrack) {
   for (let i = 0; i < samples.length; i++) {
     if (head !== tail && indexes[head % ring] < i) head++;
     for (; scanned < Math.min(samples.length, i + lookahead + 1); scanned++) {
-      const peak = peakAt(samples, scanned, limiterPhases, 5);
+      let peak = peakAt(samples, scanned, limiterPhases, 5);
+      if (right) peak = Math.max(peak, peakAt(right, scanned, limiterPhases, 5));
       while (tail > head && levels[(tail - 1) % ring] <= peak) tail--;
       indexes[tail % ring] = scanned;
       levels[tail % ring] = peak;
@@ -190,14 +215,16 @@ function limit(samples, musicTrack) {
     gainDb = Math.min(-reduction, gainDb * recovery);
     const gain = amplitude(gainDb);
     samples[i] *= gain;
+    if (right) right[i] *= gain;
     if (musicTrack) musicTrack[i] *= gain;
   }
-  const truePeakDbtp = truePeak(samples);
+  const truePeakDbtp = truePeak(samples, right);
   const excess = truePeakDbtp - ceiling;
   if (excess > 0) {
     const gain = amplitude(-excess);
     for (let i = 0; i < samples.length; i++) {
       samples[i] *= gain;
+      if (right) right[i] *= gain;
       if (musicTrack) musicTrack[i] *= gain;
     }
   }
@@ -206,6 +233,66 @@ function limit(samples, musicTrack) {
 
 function bounded(value, fallback, min, max) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+function equalPowerPan(pan) {
+  const angle = (bounded(pan, 0, -1, 1) + 1) * Math.PI / 4;
+  return [angle === Math.PI / 2 ? 0 : Math.cos(angle), Math.sin(angle)];
+}
+
+function checkStereoPcm(left, right) {
+  if (!(left instanceof Int16Array) || !(right instanceof Int16Array)) {
+    throw new TypeError('左右声道需要 Int16Array。');
+  }
+  if (!left.length || left.length !== right.length || left.length > (0xffffffff - 36) / 4) {
+    throw new RangeError('左右声道须非空、等长，且不超过 WAV 容量限制。');
+  }
+}
+
+// Float input is nominally ±1, with headroom for summed, unquantized tracks.
+// Linked sidechains preserve the stereo image, even when one channel peaks.
+function masterStereo(left, right, options = {}) {
+  const isFloat = value => value instanceof Float32Array || value instanceof Float64Array;
+  if (!isFloat(left) || !isFloat(right) || !left.length || left.length !== right.length) {
+    throw new TypeError('立体声母带需要两个等长、非空的浮点声道。');
+  }
+  const l = new Float32Array(left);
+  const r = new Float32Array(right);
+  const target = Object.hasOwn(TARGETS, options.preset) ? TARGETS[options.preset] : undefined;
+  const hpL = target !== undefined && highPass(80, Math.SQRT1_2);
+  const hpR = target !== undefined && highPass(80, Math.SQRT1_2);
+  const gain = (options.deEsser === true || options.deEss === true) && deEssGain();
+  const bandL = gain && sibilanceBand();
+  const bandR = gain && sibilanceBand();
+  for (let i = 0; i < l.length; i++) {
+    if (!Number.isFinite(l[i]) || !Number.isFinite(r[i])) throw new RangeError('声道包含非有限数值。');
+    if (hpL) {
+      l[i] = hpL(l[i]);
+      r[i] = hpR(r[i]);
+    }
+    if (gain) {
+      const a = bandL(l[i]);
+      const b = bandR(r[i]);
+      const reduction = gain(Math.max(Math.abs(a), Math.abs(b))) - 1;
+      l[i] += a * reduction;
+      r[i] += b * reduction;
+    }
+  }
+  if (target !== undefined) {
+    const scale = amplitude(bounded(target - measureLoudness(l, r), 0, -48, 24));
+    for (let i = 0; i < l.length; i++) {
+      l[i] *= scale;
+      r[i] *= scale;
+    }
+  }
+  const peak = limit(l, null, r);
+  const loudness = measureLoudness(l, r);
+  const quantize = v => Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
+  return {
+    left: Int16Array.from(l, quantize), right: Int16Array.from(r, quantize),
+    measuredLufs: Number.isFinite(loudness) ? loudness : null,
+    truePeakDbtp: Number.isFinite(peak) ? peak : null
+  };
 }
 
 function mixMaster(voice, music, options = {}, keepMusic = false, report) {
@@ -290,21 +377,35 @@ function pcm24kWav(wav) {
   return data;
 }
 
-function wavFromPcm(pcm, leading = 0) {
-  const bytes = pcm.length + 2 * leading;
+function allocateWav(bytes, channels, rate = SAMPLE_RATE) {
   const wav = Buffer.alloc(44 + bytes);
   wav.write('RIFF');
   wav.writeUInt32LE(36 + bytes, 4);
   wav.write('WAVEfmt ', 8);
   wav.writeUInt32LE(16, 16);
   wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(SAMPLE_RATE, 24);
-  wav.writeUInt32LE(SAMPLE_RATE * 2, 28);
-  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(channels, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2 * channels, 28);
+  wav.writeUInt16LE(2 * channels, 32);
   wav.writeUInt16LE(16, 34);
   wav.write('data', 36);
   wav.writeUInt32LE(bytes, 40);
+  return wav;
+}
+
+function wavFromStereoPcm(left, right) {
+  checkStereoPcm(left, right);
+  const wav = allocateWav(left.length * 4, 2);
+  for (let i = 0; i < left.length; i++) {
+    wav.writeInt16LE(left[i], 44 + 4 * i);
+    wav.writeInt16LE(right[i], 46 + 4 * i);
+  }
+  return wav;
+}
+
+function wavFromPcm(pcm, leading = 0) {
+  const wav = allocateWav(pcm.length + 2 * leading, 1);
   pcm.copy(wav, 44 + leading * 2);
   return wav;
 }
@@ -315,9 +416,9 @@ function decodeSamples(pcm) {
   return samples;
 }
 
-function audioMetrics(samples, cachedPeak) {
-  const loudness = measureLoudness(samples);
-  const peak = cachedPeak ?? truePeak(samples);
+function audioMetrics(samples, cachedPeak, right) {
+  const loudness = measureLoudness(samples, right);
+  const peak = cachedPeak ?? truePeak(samples, right);
   return {
     measuredLufs: Number.isFinite(loudness) ? loudness : null,
     truePeakDbtp: Number.isFinite(peak) ? peak : null
@@ -325,7 +426,16 @@ function audioMetrics(samples, cachedPeak) {
 }
 
 function measureWav(wav) {
-  return audioMetrics(decodeSamples(pcm24kWav(wav)));
+  const { data, rate, channels } = readPcm16(wav);
+  if (rate !== SAMPLE_RATE || channels > 2) throw new Error('需要 24 kHz 单声道或立体声 PCM16 WAV。');
+  if (channels === 1) return audioMetrics(decodeSamples(data));
+  const left = new Float32Array(data.length / 4);
+  const right = new Float32Array(left.length);
+  for (let i = 0; i < left.length; i++) {
+    left[i] = data.readInt16LE(i * 4) / 32768;
+    right[i] = data.readInt16LE(i * 4 + 2) / 32768;
+  }
+  return audioMetrics(left, undefined, right);
 }
 
 function encodeSamples(samples) {
@@ -412,11 +522,8 @@ function trimWav(wav, start, end, srt = '') {
       }
     }
   }
-  const audioBuffer = wavFromPcm(cut);
-  audioBuffer.writeUInt16LE(channels, 22);
-  audioBuffer.writeUInt32LE(rate, 24);
-  audioBuffer.writeUInt32LE(rate * frameBytes, 28);
-  audioBuffer.writeUInt16LE(frameBytes, 32);
+  const audioBuffer = allocateWav(cut.length, channels, rate);
+  cut.copy(audioBuffer, 44);
   const srtText = srt.trim() ? parseSrtCues(srt).flatMap(cue => {
     const left = Math.round(Math.max(0, cue.start - first * 1000 / rate));
     const right = Math.round(Math.min(frames * 1000 / rate, cue.end - first * 1000 / rate));
@@ -491,6 +598,27 @@ async function loadMp3Encoder() {
   return Mp3Encoder;
 }
 
+async function encodeStereoMp3(left, right, kbps = 192) {
+  checkStereoPcm(left, right);
+  if (!Number.isInteger(kbps) || kbps < 64 || kbps > 320) throw new RangeError('MP3 码率无效。');
+  const Mp3Encoder = await loadMp3Encoder();
+  // At 24 kHz MPEG-2 Layer III, lamejs maps 192 to the supported 160 kb/s.
+  // tagMp3 reads the actual stream rate rather than using the request.
+  const encoder = new Mp3Encoder(2, SAMPLE_RATE, kbps);
+  const out = [];
+  for (let offset = 0; offset < left.length; offset += BATCH_SAMPLES) {
+    const end = offset + BATCH_SAMPLES;
+    const encoded = encoder.encodeBuffer(left.subarray(offset, end), right.subarray(offset, end));
+    if (encoded.length) out.push(Buffer.from(encoded));
+  }
+  const tail = encoder.flush();
+  if (tail.length) out.push(Buffer.from(tail));
+  const bytes = Buffer.concat(out);
+  const tagged = tagMp3(bytes, left.length, SAMPLE_RATE);
+  if (tagged === bytes || (bytes[3] >>> 6) === 3) throw new Error('无法写入立体声 MP3 无缝对齐信息。');
+  return tagged;
+}
+
 function encodeInt16Chunks(encoder, pcm, out) {
   for (let offset = 0; offset < pcm.length; offset += BATCH_SAMPLES) {
     const slice = pcm.subarray(offset, Math.min(offset + BATCH_SAMPLES, pcm.length));
@@ -531,7 +659,7 @@ function tagMp3(audio, samples, inputRate) {
     ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
     : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
   if (audio[0] !== 0xff || (audio[1] & 0xe7) !== 0xe3 || version === 1 ||
-      (audio[3] >>> 6) !== 3 || rate !== inputRate || !rates[bitrateIndex]) return audio;
+      rate !== inputRate || !rates[bitrateIndex]) return audio;
 
   const frameSamples = mpeg1 ? 1152 : 576;
   const frameBytes = Math.floor(frameSamples * rates[bitrateIndex] * 125 / rate);
@@ -547,7 +675,10 @@ function tagMp3(audio, samples, inputRate) {
   // padding derived from the actual frame count, excluding decoder delay.
   const delay = 576;
   const padding = frames * frameSamples - samples - delay;
-  const info = mpeg1 ? 21 : 13;
+  // Info follows the MPEG header and side information; MPEG-2 stereo
+  // has 17 bytes of side information, not the mono stream's 9.
+  const mono = (audio[3] >>> 6) === 3;
+  const info = mpeg1 ? (mono ? 21 : 36) : (mono ? 13 : 21);
   const lame = info + 16;
   if (padding < 0 || padding > 4095 || frameBytes < lame + 36) return audio;
   const tag = Buffer.alloc(frameBytes);
@@ -649,14 +780,18 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   return Buffer.from(await blob.arrayBuffer());
 }
 
-module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, measureWav, alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues };
+module.exports = {
+  encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, measureWav,
+  alignSrt, pcm24kWav, wavFromPcm, trimWav, parseSrtCues,
+  wavFromStereoPcm, encodeStereoMp3, equalPowerPan, masterStereo
+};
 
 const { isMainThread, parentPort, workerData } = require('node:worker_threads');
 if (!isMainThread && workerData?.measureAudio !== undefined) {
   try {
     const wav = workerData.measureAudio;
     if (!(wav instanceof ArrayBuffer) || wav.byteLength > 120 * 1024 * 1024) {
-      throw new Error('测量音频须为 120 MiB 以内的 24 kHz 单声道 WAV。');
+      throw new Error('测量音频须为 120 MiB 以内的 24 kHz 单声道或立体声 WAV。');
     }
     parentPort.postMessage(measureWav(Buffer.from(wav)));
   } catch (error) { parentPort.postMessage({ error: error.message }); }

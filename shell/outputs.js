@@ -312,6 +312,7 @@ async function waveform(file, buckets = 720) {
     await descriptor.read(header, 0, 12, 0);
     if (header.toString('ascii', 0, 4) !== 'RIFF' || header.toString('ascii', 8, 12) !== 'WAVE') return null;
     let sampleRate = 0;
+    let frameBytes = 0;
     for (let offset = 12; offset + 8 <= size && offset < 256 * 1024;) {
       const read = await descriptor.read(header, 0, Math.min(24, size - offset), offset);
       if (read.bytesRead < 8) return null;
@@ -319,28 +320,40 @@ async function waveform(file, buckets = 720) {
       const length = header.readUInt32LE(4);
       const start = offset + 8;
       if (start + length > size) return null;
-      if (tag === 'fmt ' && length >= 16 && header.readUInt16LE(8) === 1 &&
-          header.readUInt16LE(10) === 1 && header.readUInt16LE(22) === 16) {
+      if (tag === 'fmt ') {
+        if (length < 16 || read.bytesRead < 24 || sampleRate || header.readUInt16LE(8) !== 1 ||
+            header.readUInt16LE(22) !== 16) return null;
+        const channels = header.readUInt16LE(10);
         sampleRate = header.readUInt32LE(12);
+        frameBytes = header.readUInt16LE(20);
+        if ((channels !== 1 && channels !== 2) || !sampleRate || frameBytes !== channels * 2 ||
+            header.readUInt32LE(16) !== sampleRate * frameBytes) return null;
       }
-      if (tag === 'data' && sampleRate && length > 0 && length % 2 === 0) {
-        const samples = length / 2;
-        const width = Math.min(samples, buckets);
+      if (tag === 'data' && sampleRate && length > 0 && length % frameBytes === 0) {
+        const frames = length / frameBytes;
+        const width = Math.min(frames, buckets);
         const peaks = Array.from({ length: width }, () => [0, 0]);
         const block = Buffer.allocUnsafe(128 * 1024);
         let position = 0;
         while (position < length) {
           const { bytesRead } = await descriptor.read(block, 0, Math.min(block.length, length - position), start + position);
-          if (!bytesRead || bytesRead % 2) return null;
-          for (let i = 0; i < bytesRead; i += 2) {
+          // A short read may split a sample frame. Re-read its remaining
+          // bytes in the next block rather than shifting the stereo pair.
+          const aligned = bytesRead - bytesRead % frameBytes;
+          if (!aligned) return null;
+          for (let i = 0; i < aligned; i += frameBytes) {
             const bin = peaks[Math.floor((position + i) * width / length)];
-            const sample = block.readInt16LE(i);
-            if (sample < bin[0]) bin[0] = sample;
-            if (sample > bin[1]) bin[1] = sample;
+            // Preserve the signed envelope of both channels, even when
+            // opposite phases would cancel out in a mono downmix.
+            for (let ch = 0; ch < frameBytes; ch += 2) {
+              const sample = block.readInt16LE(i + ch);
+              if (sample < bin[0]) bin[0] = sample;
+              if (sample > bin[1]) bin[1] = sample;
+            }
           }
-          position += bytesRead;
+          position += aligned;
         }
-        return { duration: samples / sampleRate, peaks };
+        return { duration: frames / sampleRate, peaks };
       }
       offset = start + length + length % 2;
     }

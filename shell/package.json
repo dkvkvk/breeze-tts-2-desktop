@@ -45,6 +45,7 @@
       "book-splitter.js",
       "book-album.js",
       "audio-export.js",
+      "wsola.js",
       "chapter-ai.js",
       "chapter-jobs.js",
       "outputs.js",
