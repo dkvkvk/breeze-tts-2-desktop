@@ -573,7 +573,14 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       ...present[0], id, bytes: fixture.length, audioFile: id + '.wav', srtFile: '', title: '录音 ' + i,
       favorite: i % 2 === 0, source: i % 3 ? '旁白' : '章节', tags: i < 99 ? ['样本'] : ['交付']
     };
-    fs.writeFileSync(path.join(outDir, row.audioFile), fixture);
+    if (i === 120) {
+      const clip = require('./audio-export').wavFromPcm(Buffer.alloc(48000));
+      Object.assign(row, { bytes: clip.length, durationSec: 1, format: 'wav', srtFile: id + '.srt' });
+      fs.writeFileSync(path.join(outDir, row.audioFile), clip);
+      fs.writeFileSync(path.join(outDir, row.srtFile), '1\n00:00:00,000 --> 00:00:01,000\n命中字幕');
+    } else {
+      fs.writeFileSync(path.join(outDir, row.audioFile), fixture);
+    }
     return row;
   });
   fs.writeFileSync(indexFile, JSON.stringify([...present, ...rows]));
@@ -621,9 +628,29 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     outputMetrics.initial === present.length + rows.length && outputMetrics.count === 17 && outputMetrics.same &&
     outputMetrics.height > 0 && outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500 &&
     outputMetrics.debounced, JSON.stringify(outputMetrics));
+  const selectedPlayback = await js(`(async () => {
+    const row = document.querySelector('#out-list .out-row');
+    if (row?.dataset.id !== '${rows[120].id}') return false;
+    row.querySelector('.out-play-btn').click();
+    const audio = document.getElementById('out-player');
+    const captions = document.getElementById('out-subtitles');
+    const status = document.getElementById('out-wave-status');
+    for (let i = 0; i < 30; i++) {
+      if (audio.duration === 1 && captions.textContent === '命中字幕' && !status.textContent) {
+        audio.pause();
+        return audio.currentSrc.endsWith('/local/outputs/' + row.dataset.id + '/audio');
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`);
+  check('成品库筛选后播放命中音频、字幕与波形', selectedPlayback);
   // The 200-item benchmark should not make every later plugin archive scan its dummy files.
   fs.writeFileSync(indexFile, JSON.stringify(present));
-  for (const row of rows) fs.unlinkSync(path.join(outDir, row.audioFile));
+  for (const row of rows) {
+    fs.unlinkSync(path.join(outDir, row.audioFile));
+    if (row.srtFile) fs.rmSync(path.join(outDir, row.srtFile), { force: true });
+  }
   const recovered = await js(`(async () => {
     const recovery = document.getElementById('backend-recovery');
     const original = fetch;

@@ -11,6 +11,11 @@ on:
       - 'assets/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
+    inputs:
+      capture_preview:
+        description: Capture a chapter workbench preview
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -79,6 +84,8 @@ jobs:
 
       - name: Check installed app on first run
         shell: pwsh
+        env:
+          CAPTURE_PREVIEW: ${{ inputs.capture_preview }}
         run: |
           $installer = Get-ChildItem out-electron/VoiceTrackStudio-Setup-*.exe | Select-Object -First 1
           if (-not $installer) { throw 'installer not produced' }
@@ -114,7 +121,7 @@ jobs:
           if (Test-Path -LiteralPath "$installDir.voicetrack-backup") { throw 'Upgrade backup was not cleared after restoration' }
           $env:BREEZE_DATA = Join-Path $env:RUNNER_TEMP 'breeze-fresh-data'
           $report = Join-Path $env:RUNNER_TEMP 'breeze-selftest.txt'
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:CAPTURE_PREVIEW -eq 'true') {
             $env:VOICETRACK_SELFTEST_SCREENSHOT = Join-Path $env:GITHUB_WORKSPACE 'out-electron/chapter-workbench.png'
           }
           $smoke = Start-Process -FilePath $app -ArgumentList '--selftest-offline' -RedirectStandardOutput $report -WindowStyle Hidden -PassThru
@@ -146,7 +153,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload chapter workbench preview
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.capture_preview
         uses: actions/upload-artifact@v4
         with:
           name: chapter-workbench-preview

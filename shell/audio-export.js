@@ -546,6 +546,12 @@ function alignSrt(text, leading) {
   });
 }
 
+// 为 Node 直接拼成最终 Buffer；兼容仅返回 Blob 的旧打包器。
+async function zipBuffer(entries, buildZip) {
+  const archive = buildZip(entries, parts => Buffer.concat(parts));
+  return Buffer.isBuffer(archive) ? archive : Buffer.from(await archive.arrayBuffer());
+}
+
 async function masterExport({ voiceWav, musicWav, options = {}, format, srt, stems, zip, report, onMetrics }) {
   const voice = pcm24kWav(voiceWav);
   const music = musicWav && pcm24kWav(musicWav);
@@ -588,7 +594,7 @@ async function masterExport({ voiceWav, musicWav, options = {}, format, srt, ste
   } else {
     entries.push({ name: '01-voice.wav', data: wavFromPcm(voice, rendered.leading) });
   }
-  return Buffer.from(await zip.buildZip(entries).arrayBuffer());
+  return zipBuffer(entries, zip.buildZip);
 }
 
 async function loadMp3Encoder() {
@@ -776,8 +782,7 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
   if (srtText) {
     entries.push({ name: 'chapter.srt', data: Buffer.from(srtText, 'utf8') });
   }
-  const blob = buildZip(entries);
-  return Buffer.from(await blob.arrayBuffer());
+  return zipBuffer(entries, buildZip);
 }
 
 module.exports = {
