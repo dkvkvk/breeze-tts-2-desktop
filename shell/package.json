@@ -83,7 +83,18 @@
       "ui/convert-ui.js",
       "ui/models-ui.js",
       "ui/modals-ui.js",
-      "assets/**/*"
+      "assets/**/*",
+      "audio/dsp.js",
+      "audio/subtitles.js",
+      "audio/pcm.js",
+      "audio/encoders.js",
+      "audio/master.js",
+      "selftest/screenshots.js",
+      "selftest/studio-checks.js",
+      "selftest/plugin-checks.js",
+      "selftest/index.js",
+      "synth-cache.js",
+      "hardware.js"
     ],
     "extraResources": [
       {

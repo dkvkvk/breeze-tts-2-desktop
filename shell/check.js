@@ -15,7 +15,9 @@ const fail = msg => errors.push(msg);
 const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
 const buildFiles = pkg.build.files;
-for (const entry of ['wsola.js', 'backup.js', 'backup-project.js', 'routes/backup.js', 'ui/backup-ui.js', 'book-splitter.js', 'book-album.js', 'routes/voices.js', 'ui/microphone.js', 'ui/mic-worklet.js',
+for (const entry of ['wsola.js',
+  'audio/dsp.js', 'audio/subtitles.js', 'audio/pcm.js', 'audio/encoders.js', 'audio/master.js', 'selftest/screenshots.js', 'selftest/studio-checks.js', 'selftest/plugin-checks.js', 'selftest/index.js', 'synth-cache.js', 'hardware.js',
+  'backup.js', 'backup-project.js', 'routes/backup.js', 'ui/backup-ui.js', 'book-splitter.js', 'book-album.js', 'routes/voices.js', 'ui/microphone.js', 'ui/mic-worklet.js',
   'watch-folder.js', 'routes/watch.js', 'ui/watch-ui.js',
   'ui/dropzone.js', 'ui/tasks.js', 'routes/documents.js', 'routes/notifications.js']) {
   if (!buildFiles.includes(entry)) fail('缺少独立模块登记: ' + entry);

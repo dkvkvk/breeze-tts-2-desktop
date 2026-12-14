@@ -20,6 +20,8 @@ function start(opts) {
   const { uiDir, srvPort, backend, hooks } = opts;
   const activeSrvPort = () => (backend?.getPaths?.()?.srvPort) || srvPort;
   const desktopBytes = Buffer.from(typeof opts.desktopToken === 'string' ? opts.desktopToken : '');
+  const cacheRoot = backend?.getPaths?.()?.dataRoot;
+  const synthCache = cacheRoot && require('./synth-cache').createSynthCache(cacheRoot);
   const lexicon = () => {
     const root = backend?.getPaths?.()?.dataRoot;
     return root ? createLexicon(root) : null;
@@ -74,6 +76,13 @@ function start(opts) {
   const busy = () => otherBusy() || watch.isBusy();
   let masterStage = 0;
   const routes = [
+    [/^\/local\/cache\/synth$/, async (req, res) => {
+      if (!synthCache) return json(res, { error: '未初始化缓存。' }, 503);
+      if (req.method === 'GET') return json(res, synthCache.stats());
+      if (req.method === 'DELETE') return json(res, synthCache.clear());
+      if (req.method === 'PATCH') return json(res, synthCache.patch(await require('./routes/http-utils').readJson(req, 1024)));
+      return json(res, { error: '仅支持 GET、PATCH 或 DELETE。' }, 405);
+    }],
     [/^\/local\/watch(?:\/(?:pick|stop))?$/, require('./routes/watch')({ watch, hooks })],
     [/^\/local\/backup\/(?:export|preview|import)$/, require('./routes/backup')({
       backend, busy: () => busy() || renderLock.busy
@@ -125,7 +134,9 @@ function start(opts) {
       if ((p === '/api/speech' || p === '/api/audio/speech') && req.method === 'POST' &&
           /^multipart\/form-data;/i.test(req.headers['content-type'] || '')) {
         const entries = lexicon()?.list();
-        if (entries?.some(entry => entry.enabled)) {
+        const model = backend?.getPaths?.()?.modelPath;
+        const cache = synthCache?.enabled && model && !url.search ? synthCache : null;
+        if (cache || entries?.some(entry => entry.enabled)) {
           const raw = await readBody(req, 16 * 1024 * 1024);
           let form;
           try {
@@ -136,12 +147,15 @@ function start(opts) {
           const original = form.get('text');
           const spoken = applyLexicon(original, entries);
           if (typeof spoken === 'string' && spoken !== original) form.set('text', spoken);
-          const encoded = new Response(form);
-          const body = Buffer.from(await encoded.arrayBuffer());
+          const encoded = spoken !== original ? new Response(form) : null;
+          const body = encoded ? Buffer.from(await encoded.arrayBuffer()) : raw;
           if (res.destroyed) return;
           const spokenHeader = req.headers['x-voicetrack-spoken'] === '1' && typeof spoken === 'string' &&
             Buffer.byteLength(spoken) <= 2048 && spoken !== original ? Buffer.from(spoken).toString('base64') : '';
-          return proxy(req, res, url, activeSrvPort(), { body, type: encoded.headers.get('content-type'), spokenHeader });
+          return proxy(req, res, url, activeSrvPort(), {
+            body, type: encoded?.headers.get('content-type') || req.headers['content-type'], spokenHeader,
+            cache, key: cache && require('./synth-cache').cacheKey(model, form)
+          });
         }
       }
       if (p.startsWith('/api/')) return proxy(req, res, url, activeSrvPort());

@@ -15,6 +15,15 @@ function upstreamPath(p) {
 }
 
 function proxy(req, res, url, srvPort, rewritten) {
+  const { key, cache } = rewritten || {};
+  const generation = cache?.generation;
+  const hit = key && cache.get(key);
+  if (hit) {
+    if (rewritten.spokenHeader) res.setHeader('X-VoiceTrack-Spoken', rewritten.spokenHeader);
+    res.writeHead(200, { 'Content-Type': 'audio/pcm', 'Content-Length': hit.length,
+      'Cache-Control': 'no-store', 'X-VoiceTrack-Cache': 'hit' });
+    return res.end(hit);
+  }
   const up = upstreamPath(url.pathname);
   const opts = {
     host: '127.0.0.1', port: srvPort, path: up + (url.search || ''), method: req.method,
@@ -38,6 +47,20 @@ function proxy(req, res, url, srvPort, rewritten) {
     delete headers['connection'];
     res.writeHead(upRes.statusCode || 502, headers);
     upRes.on('error', error => res.destroy(error));
+    if (key && upRes.statusCode === 200 && /^(audio\/(?:pcm|raw)|application\/octet-stream)(?:;|$)/i.test(headers['content-type'] || '') &&
+        !headers['content-encoding']) {
+      const { maxEntry } = require('../synth-cache');
+      const chunks = [];
+      let size = 0;
+      upRes.on('data', chunk => {
+        size += chunk.length;
+        if (size <= maxEntry) chunks.push(chunk);
+        else chunks.length = 0;
+      });
+      upRes.once('end', () => {
+        if (upRes.complete && size <= maxEntry && !res.destroyed) cache.put(key, Buffer.concat(chunks), generation);
+      });
+    }
     upRes.pipe(res);
   });
   res.once('close', () => {

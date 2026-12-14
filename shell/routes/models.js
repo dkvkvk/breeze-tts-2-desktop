@@ -14,6 +14,7 @@ module.exports = function createRoutes({ backend, hooks, busy, setChangingModel,
       return json(res, { ...result, status: backend.status() });
     }
     if (p === '/local/models' && req.method === 'GET') return json(res, {
+      hardware: require('../hardware').recommend(),
       models: backend.listModels(),
       catalog: backend.CATALOG,
       mirrors: backend.MIRRORS.map(m => m.name),

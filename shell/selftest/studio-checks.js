@@ -1,0 +1,471 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const { awaitViewport } = require('./screenshots');
+// Executed in the real offline renderer. Replace only backend voice/inference
+// requests and microphone access; the metadata, WAV and SRT routes stay real.
+async function exerciseStudio() {
+  const results = [];
+  const verify = (name, ok, detail) => results.push([name, Boolean(ok), JSON.stringify(detail)]);
+  const original = window.fetch;
+  const api = VoiceTrackCore.api.json;
+  const getSrt = async id => (await VoiceTrackCore.api('/local/outputs/' + id + '/srt')).text();
+  const wait = async test => {
+    for (let n = 0; n < 80 && !test(); n++) await new Promise(resolve => setTimeout(resolve, 40));
+    return test();
+  };
+  try {
+    const source = (await api('/local/outputs')).items.find(item => item.title === '离线精听自测');
+    const cues = $('out-subtitles');
+    cues.children[1].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const input = cues.querySelector('textarea');
+    input.value = '校对后的原句';
+    await input.onkeydown(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    const edited = await getSrt(source.id);
+    verify('双击校对、Enter 保存：播放器与下载字幕同步',
+      cues.children[1].textContent === input.value && edited.includes('00:00:02,250 --> 00:00:04,000') && edited.includes(input.value));
+    $('out-trim-toggle').click();
+    $('out-in').value = '0.5';
+    $('out-out').value = '3';
+    $('out-in').dispatchEvent(new Event('input'));
+    const ready = !$('out-trim').hidden && $('out-wave').classList.contains('is-trimming') && !$('out-cut').disabled;
+    await $('out-cut').onclick();
+    const { items } = await api('/local/outputs');
+    const copy = items.find(item => item.title === source.title + ' · 裁剪');
+    const clipped = copy && await getSrt(copy.id);
+    verify('成品库波形选区另存：原件不变、选区 2.5 秒、字幕首尾对齐',
+      ready && copy && copy.durationSec === 2.5 && copy.id !== source.id &&
+      items.some(item => item.id === source.id && item.durationSec === 4) && edited === await getSrt(source.id) &&
+      clipped.includes('00:00:00,000 --> 00:00:00,500') && clipped.includes('00:00:01,750 --> 00:00:02,500') &&
+      clipped.includes(input.value), { ready, duration: copy?.durationSec });
+    $('out-trim-toggle').click();
+    const master = $('out-master').querySelector('details');
+    master.open = true;
+    const preset = master.querySelector('select');
+    preset.value = 'audiobook';
+    preset.dispatchEvent(new Event('change'));
+    const saving = master.querySelector('.btn-primary').onclick();
+    const visible = !$('task-center').hidden && $('task-items').textContent.includes('母带导出');
+    await saving;
+    const rendered = (await api('/local/outputs')).items.find(item => item.title === source.title + ' · 母带');
+    verify('精修面板另存母带：任务可见、字幕对齐、处理后收起',
+      visible && $('task-center').hidden && rendered?.durationSec === 4 && rendered.id !== source.id &&
+      (await getSrt(rendered.id)).includes(input.value), { visible, duration: rendered?.durationSec });
+    preset.value = 'raw';
+    preset.dispatchEvent(new Event('change'));
+    master.open = false;
+  } catch (error) { verify('精修台操作', false, error.stack); }
+
+  const payload = new DataTransfer();
+  payload.items.add(new File(['测试段落。'], '本地文档.txt'));
+  payload.items.add(new File(['测试音频'], '本地参考.wav'));
+  const drag = type => new DragEvent(type, { dataTransfer: payload, bubbles: true, cancelable: true });
+  document.body.dispatchEvent(drag('dragover'));
+  const overlay = document.querySelector('.drop-overlay');
+  const shown = !overlay.hidden;
+  document.body.dispatchEvent(drag('drop'));
+  const choice = document.querySelector('.drop-dialog');
+  verify('窗口级拖放弹层同时识别文稿和参考音频', shown && overlay.hidden && choice.open &&
+    choice.textContent.includes('送入整篇配音') && choice.textContent.includes('导入音色库') &&
+    choice.textContent.includes('用于录音克隆') && choice.textContent.includes('用于变声转换'));
+  if (choice.open) VoiceTrackCore.modal.close(choice);
+
+  const play = HTMLMediaElement.prototype.play;
+  const media = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  let calls = 0, plays = 0, invokedAt;
+  try {
+    const voices = [{ id: 'fixture-reader', saved: true }, { id: 'fixture-host', saved: true, seconds: 8.2 }];
+    window.fetch = async (url, options) => {
+      if (url === '/api/voices') return Response.json(voices);
+      if (url !== '/api/speech') return original(url, options);
+      calls++;
+      return new Response(new Uint8Array(48000), { headers: { 'Content-Type': 'audio/pcm' } });
+    };
+    HTMLMediaElement.prototype.play = function () {
+      plays++;
+      invokedAt = performance.now();
+      return play.call(this);
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+      getUserMedia: async () => { throw new DOMException('Fixture denial', 'NotAllowedError'); }
+    } });
+    await api('/local/voices-meta/fixture-host', { method: 'PATCH', json: {
+      displayName: '林夏', tags: ['女声', '角色'], note: '书店访客', favorite: true
+    } });
+    switchTab('library');
+    await loadVoices();
+    const rows = () => [...document.querySelectorAll('#libList .lib-id')].map(row => row.textContent);
+    const initial = rows();
+    $('lib-fav').click();
+    const favorites = rows();
+    $('lib-fav').click();
+    [...$('lib-tags').children].find(button => button.textContent === '角色').click();
+    const tagged = rows();
+    $('lib-search').value = '无此人';
+    $('lib-search').dispatchEvent(new Event('input'));
+    const empty = await wait(() => rows().length === 0);
+    $('lib-search').value = '访客';
+    $('lib-search').dispatchEvent(new Event('input'));
+    const found = await wait(() => rows().join() === '林夏');
+    verify('音色库收藏置顶、标签与备注防抖检索',
+      initial.length === 2 && initial[0] === '林夏' && favorites.join() === '林夏' && tagged.join() === '林夏' && empty && found,
+      { initial, favorites, tagged, empty, found });
+    const rowButtons = [...$('libList').querySelectorAll('button')];
+    const preview = rowButtons.find(button => button.textContent === '试听合成');
+    $('lib-sample').value = '今天还营业吗？' + Math.floor(performance.now());
+    preview.click();
+    await wait(() => !preview.disabled);
+    const started = performance.now();
+    preview.click();
+    const playbackMs = invokedAt - started;
+    verify('二次试听点击到调用 play() 小于 20 ms，首合成只请求一次，无原声可降级',
+      plays === 2 && calls === 1 && playbackMs >= 0 && playbackMs < 20 &&
+      rowButtons.some(button => button.textContent === '无原声' && button.disabled),
+      { calls, plays, playbackMs: Number(playbackMs.toFixed(2)) });
+    $('lib-sample').value += '新句';
+    preview.click();
+    await wait(() => !preview.disabled);
+    verify('试听换句重新推理', plays === 3 && calls === 2);
+    const mic = $('lib-mic').querySelector('button');
+    mic.click();
+    await wait(() => !mic.disabled);
+    verify('麦克风拒绝授权提示可改用上传', !mic.disabled && $('lib-mic').textContent.includes('未获授权') &&
+      $('lib-mic').textContent.includes('上传文件'));
+
+    switchTab('convert');
+    const convertMic = $('v-mic').querySelector('button');
+    convertMic.click();
+    await wait(() => !convertMic.disabled);
+    verify('变声直录使用同一授权回退', $('v-mic').textContent.includes('未获授权'));
+    const choose = (input, files) => {
+      const data = new DataTransfer();
+      files.forEach(file => data.items.add(file));
+      input.files = data.files;
+      return input.onchange({ target: input });
+    };
+    // One deterministic, artificial voice-like amplitude envelope at two different lengths.
+    const signal = (samples, rate) => Float32Array.from({ length: samples }, (_, i) => {
+      const t = i / 24000;
+      const envelope = (0.45 + 0.25 * Math.sin(5 * t) + 0.16 * Math.cos(t * 8)) *
+        Math.pow(Math.sin(11 * t + Math.sin(t * rate)), 2);
+      return Math.sin(i / rate) * envelope;
+    });
+    const source = BreezeAudio.encodeWav(signal(96000, 19));
+    const target = Int16Array.from(signal(120000, 16), n => Math.round(n * 32767));
+    const passthrough = window.fetch;
+    const sent = [];
+    window.fetch = (url, options) => {
+      if (url !== '/api/convert') return passthrough(url, options);
+      sent.push(['keep_acoustic', 'temperature', 'voice_id'].map(name => options.body.get(name)).join('/'));
+      return Promise.resolve(new Response(target, { headers: { 'Content-Type': 'audio/pcm' } }));
+    };
+    const selected = $('v-voice');
+    selected.value = 'fixture-host';
+    $('v-presets').querySelector('[data-style="rhythm"]').click();
+    const originals = ['雨停了 · 开场', '旧书店 · 问候'].map(name => new File([source], name + '.wav', { type: 'audio/wav' }));
+    await choose($('v-file'), originals);
+    const count = async () => (await api('/local/outputs')).items.filter(item => item.source === '变声转换').length;
+    const prior = await count();
+    const off = VoiceTrackCore.bus.on('task:progress', entry => {
+      if (entry.id === 'convert' && entry.count === '2/2 条') $('v-stop').click();
+    });
+    try { await $('v-go').onclick(); } finally { off(); }
+    verify('变声预设参数联动、任务中心停止保留首条归档',
+      sent.length === 1 && sent[0] === '12/0.2/fixture-host' && $('v-status').textContent.includes('已停止') &&
+      await count() === prior + 1 && !$('v-zip').disabled, { sent, status: $('v-status').textContent });
+    await $('v-go').onclick();
+    verify('变声队列逐条归档与 ZIP 入口', await count() === prior + 3 &&
+      $('v-queue').querySelectorAll('button').length === 2 && !$('v-zip').disabled, $('v-status').textContent);
+    const a = $('v-a'), b = $('v-b');
+    const ready = await wait(() => !$('v-original').disabled && a.duration > 0 && b.duration > 0);
+    b.currentTime = 2;
+    $('v-original').click();
+    const matched = !a.hidden && b.hidden && Math.abs(a.currentTime / a.duration - 0.4) < 0.001;
+    $('v-converted').click();
+    const painted = ['a', 'b'].every(id => {
+      const canvas = $('v-wave-' + id);
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(n => n > 0);
+    });
+    verify('双波形与 A/B 按相对进度切换', ready && matched && painted && a.hidden && !b.hidden &&
+      Math.abs(b.currentTime - 2) < 0.001, { ready, matched, painted, a: a.currentTime, b: b.currentTime });
+    const fields = $('v-master').querySelectorAll('select');
+    fields[0].value = 'audiobook';
+    fields[0].dispatchEvent(new Event('change'));
+    fields[1].value = 'warm';
+    $('v-master').querySelector('.master-deesser').checked = true;
+    await $('v-save').onclick();
+    const reading = $('v-master').querySelector('.master-meter').textContent;
+    verify('去齿音与温暖近讲另存并显示实测响度和峰值', /-18\.0 LUFS.*dBTP/.test(reading) &&
+      await count() === prior + 4, reading);
+
+    switchTab('chapter');
+    await choose($('chapter-book-file'), [new File(['第一章 雨停了\n书店亮了灯。\n第二章 来客\n门铃响了。'], '书店.txt')]);
+    const book = $('chapter-book-dialog');
+    const two = book.open && $('chapter-book-list').children.length === 2;
+    book.querySelector('[data-flip]').click();
+    const none = !book.querySelector('.book-choices input:checked');
+    book.querySelector('[data-range-input]').value = '2';
+    book.querySelector('[data-range]').click();
+    const checks = [...book.querySelectorAll('.book-choices input:checked')].map(box => box.value);
+    await $('chapter-book-drafts').onclick();
+    const chapters = await api('/api/v1/jobs');
+    verify('整本拆章弹窗反选、按范围只存第二章草稿', two && none && checks.join() === '1' &&
+      chapters.some(job => job.state === 'draft' && job.title.includes('来客')) &&
+      !chapters.some(job => job.title.includes('第一章 雨停了')), { two, none, checks, jobs: chapters.map(j => [j.title, j.state]) });
+  } catch (error) { verify('音色库、变声与拆章', false, error.stack); }
+  finally {
+    window.fetch = original;
+    HTMLMediaElement.prototype.play = play;
+    if (media) Object.defineProperty(navigator, 'mediaDevices', media);
+    else delete navigator.mediaDevices;
+    $('lib-search').value = $('lib-sample').value = '';
+    $('lib-fav').checked = false;
+    switchTab('outputs');
+    await loadVoices();
+    await VoiceTrackOutputs.load();
+  }
+  return results;
+}
+
+async function checkRenderer(w, check, dataRoot, hasDirector) {
+  const js = source => w.webContents.executeJavaScript(source);
+  await js(`(() => {
+    document.getElementById('boot').hidden = true;
+    document.getElementById('app').hidden = false;
+    document.getElementById('onboard-bar').hidden = true;
+    window.studioPageErrors = [];
+    window.addEventListener('error', event => studioPageErrors.push(event.message));
+    window.addEventListener('unhandledrejection', event => studioPageErrors.push(String(event.reason)));
+  })()`);
+  if (hasDirector) await js(`(async () => {
+    const api = VoiceTrackCore.api.json;
+    const { installed } = await api('/local/plugins?catalog=0');
+    for (const id of ['english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio']) {
+      if (!installed.some(item => item.id === id)) await api('/local/plugins/install', { method: 'POST', json: { id } });
+    }
+    await VoiceTrackPlugins.refreshPlugins(false);
+  })()`);
+  for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
+    await awaitViewport(w, width, height);
+    const result = await js(`(async () => {
+      const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert'];
+      if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer',
+        'plugin:voice-director-pro', 'plugin:soundscape-mixer', 'plugin:video-dubbing-studio');
+      const issues = [];
+      let total = 0;
+      for (const theme of ['paper', 'dark']) {
+        VoiceTrackTheme.set(theme);
+        for (const page of pages) {
+          switchTab(page);
+          await new Promise(resolve => {
+            const timer = setTimeout(resolve, 25);
+            requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+          });
+          const panel = document.querySelector('[data-panel="' + page + '"]');
+          const main = document.querySelector('.main');
+          const unnamed = [...document.querySelectorAll('button:has(svg)')].filter(button =>
+            !button.textContent.trim() && button.getClientRects().length && (!button.title || !button.getAttribute('aria-label')));
+          if (unnamed.length) issues.push({ page, theme, icons: unnamed.map(button => button.id || button.className) });
+          if (!panel || panel.hidden || document.documentElement.dataset.theme !== theme ||
+              document.documentElement.scrollWidth > innerWidth + 1 || main.scrollWidth > main.clientWidth + 1) {
+            issues.push({ page, theme, width: document.documentElement.scrollWidth, main: [main.clientWidth, main.scrollWidth] });
+          }
+          total++;
+        }
+      }
+      return { width: innerWidth, height: innerHeight, total, issues };
+    })()`);
+    check(width + '×' + height + ' 双主题全部工作模式与插件无横向溢出，图标按钮具名',
+      result.total === (hasDirector ? 28 : 16) && !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
+  }
+
+  await js(`VoiceTrackTheme.set('paper'); document.querySelector('[data-tab="chapter"]').click();`);
+  const shortcut = await js(`(async () => {
+    const dialog = document.getElementById('command-dialog');
+    const search = document.getElementById('command-search');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    if (!dialog.open || document.activeElement !== search) return false;
+    search.value = 'chengpinku';
+    search.dispatchEvent(new Event('input'));
+    const rows = [...document.querySelectorAll('#command-results button')];
+    if (rows.length !== 1 || rows[0].textContent !== '成品库') return false;
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    return !dialog.open && !document.querySelector('[data-panel="outputs"]').hidden;
+  })()`);
+  check('Ctrl+K 打开、拼音过滤、Enter 跳转', shortcut);
+  const commands = await js(`(() => {
+    $('command-open').click();
+    const names = [...$('command-results').querySelectorAll('button')].map(button => button.textContent);
+    $('command-close').click();
+    return ['导出工作室配置备份', '导入工作室配置备份', '变声直录', '柔和去齿音', '整本拆章', '挖空听写', '跟读留白', '2×2',
+      '场景混音台', '视频对轨配音', '自动化热文件夹']
+      .filter(title => !names.some(name => name.includes(title)));
+  })()`);
+  check('Ctrl+K 收录配置迁移与创作流程', !commands.length, JSON.stringify(commands));
+  const wave = await js(`(() => {
+    const canvas = document.getElementById('out-wave');
+    const frame = () => new Promise(resolve => {
+      const timer = setTimeout(resolve, 40);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+    });
+    return (async () => {
+      if (!canvas.clientWidth || document.getElementById('out-player-box').hidden) return false;
+      const pixels = () => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      VoiceTrackTheme.set('paper');
+      await frame();
+      const light = pixels();
+      VoiceTrackTheme.set('dark');
+      await frame();
+      const dark = pixels();
+      VoiceTrackTheme.set('paper');
+      return light.length > 4 && light.some((value, i) => value !== dark[i]);
+    })();
+  })()`);
+  check('成品波形随主题重绘', wave);
+  const dialogs = [
+    ['lexicon-open', 'lexicon-dialog'], ['plugins-open', 'plugin-modal'], ['model-open', 'model-modal'],
+    ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['watch-open', 'watch-modal'], ['output edit', 'out-edit']
+  ];
+  for (const [trigger, dialog] of dialogs) {
+    const opened = await js(`(() => {
+      const button = ${trigger === 'output edit' ?
+        "[...document.querySelectorAll('.out-row button')].find(button => button.textContent === '标题与标签')" :
+        'document.getElementById(' + JSON.stringify(trigger) + ')'};
+      if (!button) return false;
+      if (button.getClientRects().length) button.focus();
+      else document.getElementById('help-open').focus();
+      window.studioPreviousFocus = document.activeElement;
+      if (button.id === 'watch-open') document.getElementById('help-open').click();
+      button.click();
+      return document.getElementById('${dialog}').open;
+    })()`);
+    w.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    w.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    await delay(110);
+    const state = await js(`({
+      closed: !document.getElementById('${dialog}').open, focus: document.activeElement === studioPreviousFocus
+    })`);
+    check(dialog + ' 打开、Esc 关闭并恢复焦点', opened && state.closed && state.focus, JSON.stringify(state));
+    if (!state.closed) await js(`VoiceTrackCore.modal.close(document.getElementById('${dialog}'))`);
+  }
+
+  const studio = await js('(' + exerciseStudio.toString() + ')()');
+  for (const result of studio) check(...result);
+
+  const outDir = path.join(dataRoot, 'outputs');
+  const indexFile = path.join(outDir, 'index.json');
+  const present = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+  const fixture = require('../audio-export').wavFromPcm(Buffer.alloc(480));
+  const rows = Array.from({ length: 200 }, (_, i) => {
+    const id = randomUUID();
+    const row = {
+      ...present[0], id, bytes: fixture.length, audioFile: id + '.wav', srtFile: '', title: '录音 ' + i,
+      favorite: i % 2 === 0, source: i % 3 ? '旁白' : '章节', tags: i < 99 ? ['样本'] : ['交付']
+    };
+    if (i === 120) {
+      const clip = require('../audio-export').wavFromPcm(Buffer.alloc(48000));
+      Object.assign(row, { bytes: clip.length, durationSec: 1, format: 'wav', srtFile: id + '.srt' });
+      fs.writeFileSync(path.join(outDir, row.audioFile), clip);
+      fs.writeFileSync(path.join(outDir, row.srtFile), '1\n00:00:00,000 --> 00:00:01,000\n命中字幕');
+    } else {
+      fs.writeFileSync(path.join(outDir, row.audioFile), fixture);
+    }
+    return row;
+  });
+  fs.writeFileSync(indexFile, JSON.stringify([...present, ...rows]));
+  const outputMetrics = await js(`(async () => {
+    const el = id => document.getElementById('out-' + id);
+    const list = el('list');
+    const search = el('search');
+    const time = performance.now();
+    await VoiceTrackOutputs.load();
+    const mountMs = performance.now() - time;
+    const initial = list.children.length;
+    const kept = [...list.children].find(row => row.textContent.includes('录音 120'));
+    el('filter').value = '章节';
+    el('favorites').checked = true;
+    search.value = '交付 录音';
+    const timeFilter = performance.now();
+    el('filter').dispatchEvent(new Event('change'));
+    const height = list.offsetHeight;
+    const filterMs = Math.round(performance.now() - timeFilter);
+    const count = list.children.length;
+    const same = !!kept && list.contains(kept);
+
+    // A hidden Chromium window may coalesce timers. Measure filtering
+    // separately, and wait for the real debounced input to update the DOM.
+    const typedAt = performance.now();
+    const debounced = await new Promise(resolve => {
+      const observer = new MutationObserver(() => finish(list.children.length === 1 && list.firstElementChild === kept));
+      const timeout = setTimeout(() => finish(false), 5000);
+      function finish(ok) {
+        clearTimeout(timeout);
+        observer.disconnect();
+        resolve(ok);
+      }
+      observer.observe(list, { childList: true });
+      search.value = '不存在的关键词';
+      search.dispatchEvent(new Event('input'));
+      search.value = '交付 录音 120';
+      search.dispatchEvent(new Event('input'));
+      if (list.children.length !== count) finish(false);
+    });
+    return { initial, count, mountMs: Math.round(mountMs), filterMs,
+      same, height, debounced, inputMs: Math.round(performance.now() - typedAt) };
+  })()`);
+  check('200 条成品加载与组合筛选，保留命中节点',
+    outputMetrics.initial === present.length + rows.length && outputMetrics.count === 17 && outputMetrics.same &&
+    outputMetrics.height > 0 && outputMetrics.mountMs < 1500 && outputMetrics.filterMs < 500 &&
+    outputMetrics.debounced, JSON.stringify(outputMetrics));
+  const selectedPlayback = await js(`(async () => {
+    const row = document.querySelector('#out-list .out-row');
+    if (row?.dataset.id !== '${rows[120].id}') return false;
+    row.querySelector('.out-play-btn').click();
+    const audio = document.getElementById('out-player');
+    const captions = document.getElementById('out-subtitles');
+    const status = document.getElementById('out-wave-status');
+    for (let i = 0; i < 30; i++) {
+      if (audio.duration === 1 && captions.textContent === '命中字幕' && !status.textContent) {
+        audio.pause();
+        return audio.currentSrc.endsWith('/local/outputs/' + row.dataset.id + '/audio');
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+  })()`);
+  check('成品库筛选后播放命中音频、字幕与波形', selectedPlayback);
+  // The 200-item benchmark should not make every later plugin archive scan its dummy files.
+  fs.writeFileSync(indexFile, JSON.stringify(present));
+  for (const row of rows) {
+    fs.unlinkSync(path.join(outDir, row.audioFile));
+    if (row.srtFile) fs.rmSync(path.join(outDir, row.srtFile), { force: true });
+  }
+  const recovered = await js(`(async () => {
+    const recovery = document.getElementById('backend-recovery');
+    const original = fetch;
+    let cpu = false;
+    try {
+      window.fetch = (url, options) => {
+        if (url !== '/local/runtime') return original(url, options);
+        const parsed = JSON.parse(options.body);
+        cpu = parsed.device === 'cpu' && parsed.restart === true;
+        return Promise.resolve(Response.json({ ok: true, restarted: true }));
+      };
+      showBackendRecovery(recovery, { exitCode: 9, exitReason: 'vulkan' }, () => {});
+      if (recovery.hidden || !recovery.textContent.includes('Vulkan') || !recovery.textContent.includes('退出码 9')) return false;
+      recovery.querySelectorAll('button')[1].click();
+      await new Promise(resolve => setTimeout(resolve, 35));
+      return cpu && recovery.querySelectorAll('button').length === 0;
+    } finally { window.fetch = original; recovery.hidden = true; }
+  })()`);
+  check('推理进程退出显示原因并可请求仅 CPU 重启', recovered);
+  const pageErrors = await js('window.studioPageErrors');
+  check('渲染器无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
+}
+
+module.exports = { checkRenderer };

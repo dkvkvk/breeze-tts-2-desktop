@@ -105,7 +105,18 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
 
   function mdGb(bytes) { return (bytes / 1073741824).toFixed(2) + ' GB'; }
 
+  async function cache(method = 'GET', json) {
+    try {
+      const result = await VoiceTrackCore.api.json('/local/cache/synth', { method, json });
+      $('synth-enable').checked = result.enabled;
+      $('synth-stats').textContent = result.entries + ' 条 · ' + fmtSize(result.bytes) + ' / ' + result.limitMiB + ' MiB';
+    } catch (error) { $('synth-stats').textContent = error.message; }
+  }
+
   function mdRender(data) {
+    const hw = data.hardware;
+    if (hw) $('model-hw').textContent = hw.platform + ' · ' + hw.memoryGiB + ' GiB · ' + hw.cores + ' 逻辑核心 · 建议 ' + hw.id.toUpperCase();
+    cache();
     var active = data.active || '';
     $('model-active').textContent = active ? active.split(/[\\/]/).pop() : '（未选择）';
     $('model-dir').textContent = '模型目录：' + (data.modelsDir || '') + '　·　放进去的 .gguf 会自动出现在下面';
@@ -167,7 +178,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
       main.className = 'md-row-main';
       var nm = document.createElement('div');
       nm.className = 'md-row-name';
-      nm.textContent = c.label;
+      nm.textContent = c.label + (c.id === hw?.id ? '  【推荐本机】' : '');
       var meta = document.createElement('div');
       meta.className = 'md-row-meta';
       meta.textContent = mdGb(c.size) + '　·　' + c.note;
@@ -234,6 +245,8 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
   }
 
   function bindModel() {
+    $('synth-clear').onclick = () => cache('DELETE');
+    $('synth-enable').onchange = event => cache('PATCH', { enabled: event.target.checked });
     $('model-open').onclick = function () {
       if (getSpeech().busy()) { toast('请先停止合成再切换模型。'); return; }
       VoiceTrackCore.modal.open($('model-modal'), stopModelPoll);

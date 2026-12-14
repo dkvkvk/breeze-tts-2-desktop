@@ -662,6 +662,12 @@
     </div>
     <div class="modal-body">
       <div class="api-block">
+        <p id="model-hw" class="md-row-meta"></p>
+        <div class="md-row">
+          <label><input id="synth-enable" type="checkbox"> 固定种子缓存</label>
+          <span id="synth-stats" class="md-row-meta" aria-live="polite"></span>
+          <button type="button" class="btn btn-sm" id="synth-clear">清空缓存</button>
+        </div>
         <div class="api-label">当前使用</div>
         <div class="md-active" id="model-active">—</div>
         <div class="api-hint" id="model-dir"></div>
