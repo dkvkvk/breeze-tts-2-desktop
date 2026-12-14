@@ -234,6 +234,74 @@
       ]
     },
     {
+      "id": "video-dubbing-studio",
+      "name": "视频对轨配音工作台",
+      "version": "1.0.0",
+      "category": "视频创作",
+      "author": "VoiceTrack Studio",
+      "tabTitle": "视频对轨配音",
+      "tabDesc": "按原片时间窗配音，逐句调节音色、语气和译文。",
+      "description": "在本机打开视频和 SRT / VTT，自动微缩超长台词、双语混听，导出与原片对齐的独立配音轨和字幕。",
+      "entry": {
+        "html": "panel.html",
+        "js": "panel.js",
+        "css": "panel.css",
+        "server": "server.js"
+      },
+      "files": [
+        {
+          "path": "assets/cues.js",
+          "bytes": 5606,
+          "sha256": "1263e73b16f181a0701bd4e4268bdb6dee68a084f1cffbb5632814e643283890"
+        },
+        {
+          "path": "assets/editor.js",
+          "bytes": 4343,
+          "sha256": "b9ac465a17ed4f5efe2d5ed9df1aaa6fdee1ff3617d9a9c4b5d2917b10fd2d8f"
+        },
+        {
+          "path": "assets/monitor.js",
+          "bytes": 5109,
+          "sha256": "920a46b08b1b0403ff11c96185ef732caac5e88d21f433d14d6102af772237a4"
+        },
+        {
+          "path": "assets/render.js",
+          "bytes": 3360,
+          "sha256": "6a7d582ed9dcd983121c0f8b6ca88c6a8974ec10262171d4a96db0d569f580e1"
+        },
+        {
+          "path": "panel.css",
+          "bytes": 4097,
+          "sha256": "cc57af4b64ac1db4fed4741ede34a6f3e46db4472d5649b98e6f9347b6486744"
+        },
+        {
+          "path": "panel.html",
+          "bytes": 3530,
+          "sha256": "1315a6a5efc12bb0356731e6caf39364dde7a2f70b4d50f5a45f27f4ddb5126f"
+        },
+        {
+          "path": "panel.js",
+          "bytes": 10667,
+          "sha256": "27051562501827081ff7d105569753261c1c3f685e7865b808b9a1bad807c993"
+        },
+        {
+          "path": "plugin.json",
+          "bytes": 547,
+          "sha256": "49062404161e3d248ae6c4189a6c24d569e780d3ce1e643361d3b6aa03e6394a"
+        },
+        {
+          "path": "server.js",
+          "bytes": 2572,
+          "sha256": "f0a6e7557ad84aaba03fb3fa1ec1e8507d2544db5e3a89de3516819409b9c08f"
+        },
+        {
+          "path": "timeline.js",
+          "bytes": 1388,
+          "sha256": "9a9cbacd2bb082ff73c48cdc6e46a2351ecfb58d7fc7005df66fe2431f237489"
+        }
+      ]
+    },
+    {
       "id": "voice-director-pro",
       "name": "声音实验室",
       "version": "2.0.0",

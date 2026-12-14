@@ -91,7 +91,8 @@
           "english-listening-studio/**/*",
           "text-normalizer/**/*",
           "voice-director-pro/**/*",
-          "soundscape-mixer/**/*"
+          "soundscape-mixer/**/*",
+          "video-dubbing-studio/**/*"
         ]
       },
       {

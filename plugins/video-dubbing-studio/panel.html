@@ -1,0 +1,60 @@
+<div id="vd-workbench">
+  <div class="vd-bar">
+    <input id="vd-file" type="file" hidden accept=".mp4,.mov,.webm">
+    <input id="vd-subs" type="file" hidden accept=".srt,.vtt">
+    <button class="btn btn-sm" id="vd-open">选择视频</button>
+    <button class="btn btn-sm" id="vd-open-subs">导入字幕</button>
+    <button class="btn btn-sm" id="vd-open-text" aria-controls="vd-input" aria-expanded="false">粘贴字幕</button>
+    <span id="vd-title">也可拖入视频和字幕 · 视频仅本机播放</span>
+    <button class="btn btn-sm" id="vd-close" hidden>关闭视频</button>
+  </div>
+  <div id="vd-input" hidden>
+    <textarea rows="4" id="vd-paste" maxlength="1048576" aria-label="SRT 或 VTT 字幕" placeholder="粘贴 SRT 或 VTT。双语字幕：第一行原文，第二行译文。"></textarea>
+    <button class="btn btn-sm" id="vd-import">读取时间轴</button>
+  </div>
+  <div class="vd-columns">
+    <div class="vd-panel">
+      <div class="vd-monitor">
+        <video id="vd-video" controls playsinline preload="metadata" hidden aria-label="本地视频"></video>
+        <div id="vd-placeholder">MP4 · WebM · MOV<br><small>没有视频？导入 SRT / VTT 也能开始配音。</small></div>
+        <div id="vd-caption">播放或点击时间码预览双语字幕</div>
+      </div>
+      <audio id="vd-review" controls hidden preload="auto" aria-label="配音预览"></audio>
+      <div class="vd-faders">
+        <label>原片 <output id="vd-original-value">35%</output><input id="vd-original" type="range" min="0" max="100" value="35"></label>
+        <label>新配音 <output id="vd-volume-value">100%</output><input id="vd-volume" type="range" min="0" max="100" value="100"></label>
+      </div>
+      <div class="vd-bar">
+        <label><input type="checkbox" id="vd-shrink" checked> 自动微缩 ≤ 130%</label>
+        <label><input type="checkbox" id="vd-borrow"> 允许向后续空隙借位</label>
+      </div>
+      <div class="vd-bar">
+        <button id="vd-run" class="btn btn-primary">全片对轨配音</button>
+        <button id="vd-pause" class="btn" disabled>暂停</button>
+        <span id="vd-count">0 / 0 句</span>
+      </div>
+      <div id="vd-status" role="status">先导入字幕，逐句确认译文与音色。</div>
+      <div class="vd-delivery">
+        <select id="vd-format" aria-label="音频格式"><option value="wav">WAV</option><option value="mp3">MP3</option></select>
+        <select id="vd-master" aria-label="响度母带">
+          <option value="raw">原始响度</option><option value="audiobook">−18 LUFS</option><option value="podcast">−16 LUFS</option>
+        </select>
+        <select id="vd-sub-mode" aria-label="导出字幕">
+          <option value="bilingual">双语 SRT</option><option value="single">译文 SRT</option>
+        </select>
+      </div>
+      <button id="vd-export" class="btn" disabled>导出配音轨与字幕 · 归档到成品库</button>
+      <small>仅导出独立配音轨，不改写原片。剪辑对齐建议使用 WAV。</small>
+    </div>
+    <div class="vd-panel">
+      <div class="vd-bar">
+        <strong>字幕对轨</strong>
+        <span id="vd-duration">最多 40 分钟 · 1000 句</span>
+        <button id="vd-fold" class="btn btn-sm" disabled>全部折叠</button>
+      </div>
+      <div id="vd-list">
+        <div class="vd-empty">导入字幕后，点击时间码定位画面。<br>单句可更换角色音色，调整语气并单独重录。</div>
+      </div>
+    </div>
+  </div>
+</div>

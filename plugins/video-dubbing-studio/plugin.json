@@ -1,0 +1,16 @@
+{
+  "id": "video-dubbing-studio",
+  "name": "视频对轨配音工作台",
+  "version": "1.0.0",
+  "category": "视频创作",
+  "author": "VoiceTrack Studio",
+  "tabTitle": "视频对轨配音",
+  "tabDesc": "按原片时间窗配音，逐句调节音色、语气和译文。",
+  "description": "在本机打开视频和 SRT / VTT，自动微缩超长台词、双语混听，导出与原片对齐的独立配音轨和字幕。",
+  "entry": {
+    "html": "panel.html",
+    "js": "panel.js",
+    "css": "panel.css",
+    "server": "server.js"
+  }
+}

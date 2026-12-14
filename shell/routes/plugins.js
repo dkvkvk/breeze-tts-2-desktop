@@ -65,7 +65,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
         };
         // Installed plugins live outside app.asar. Only the official audio tools
         // need these trusted module paths and the shared local render slot.
-        if (pluginId === 'soundscape-mixer') {
+        if (pluginId === 'soundscape-mixer' || pluginId === 'video-dubbing-studio') {
+          if (pluginId === 'video-dubbing-studio') pluginCtx.wsolaPath = require.resolve('../wsola');
           Object.assign(pluginCtx, { audioExportPath: require.resolve('../audio-export'), getOutputs, renderLock });
         }
         const pluginHandler = pm.getBackendHandler(pluginId, pluginCtx);
