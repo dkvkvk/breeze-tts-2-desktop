@@ -166,6 +166,7 @@ test('desktop-only routes, real workers, retry, cast, lexicon, subtitles and out
   const headers = { Authorization: 'Bearer ' + agentToken };
   const { items } = await (await fetch(base + '/api/v1/outputs', { headers })).json();
   assert.equal(items[0].source, '热文件夹');
+  assert.deepEqual(items[0].voiceRefs.map(ref => ref.voiceId), ['rain', 'voicetrack-narrator']);
   assert.equal(items[0].title, '配音');
   assert.deepEqual(events.map(e => e.event), ['watch-start', 'watch-complete']);
   assert.equal((await (await request('watch/stop', 'POST')).json()).config.enabled, false);

@@ -216,7 +216,7 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
       } else role = getChapter().roles.find(item => item.voiceId === value);
       if (!role) {
         let name = '音色 ' + nextRoleNumber;
-        try { name = VoiceTrackChapter.roleName(voiceDisplayName(state.voices.find(item => item.id === value))); } catch (error) { /* Voice IDs may contain punctuation. */ }
+        try { name = VoiceTrackChapter.roleName(state.voices.find(item => item.id === value)?.metadata?.display_name); } catch (error) { /* Voice IDs may contain punctuation. */ }
         if (getChapter().roles.some(item => item.name === name)) name = '音色 ' + nextRoleNumber;
         VoiceTrackChapter.assignRange(getChapter(), range.start, range.end, 'role-' + nextRoleNumber);
         recordUndo();
@@ -262,7 +262,7 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
     try {
       name = VoiceTrackChapter.roleName(view('voice-name').value);
       role = getChapter().roles.find(item => item.name === name);
-      if (role?.voiceId || state.voices.some(item => item.saved && voiceDisplayName(item) === name)) {
+      if (role?.voiceId || state.voices.some(item => item.saved && item.metadata?.display_name === name)) {
         throw new Error('该名称已有音色，可选择已有音色或换一个名称。');
       }
       if (!role && getChapter().roles.length >= VoiceTrackChapter.maxRoles) throw new Error('角色数量已达到上限。');

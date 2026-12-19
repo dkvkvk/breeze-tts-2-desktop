@@ -10,7 +10,7 @@ const modalsUI = createModalsUI({ $, toast, switchTab });
 let backendWatchTimer;
 const QuickSpeech = createQuickSpeech({
   $, toast, fmtSec, setStatus, loadVoices, impStem,
-  voiceName: id => voiceDisplayName(state.voices.find(voice => voice.id === id)) || id,
+  voiceName: id => state.voices.find(voice => voice.id === id)?.metadata?.display_name || id,
   activeSource: () => {
     const tab = document.querySelector(".nav-item.is-on")?.dataset.tab;
     return PAGES[tab]?.[0] || "核心合成";
@@ -218,8 +218,8 @@ Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b
 $('lib-refresh').onclick = function () { loadVoices().then(function () { toast('已刷新'); }); };
 QuickSpeech.bind();
 bindConvertUI({ $, toast, speech: QuickSpeech });
-const restoreLastLongform = bindLongform();
-const refreshChapterHistory = bindChapter();
+const { restoreLastJob: restoreLastLongform, origin: longformOrigin } = bindLongform();
+const { refreshHistory: refreshChapterHistory, origin: chapterOrigin } = bindChapter();
 VoiceTrackTasks.bind({ switchTab });
 VoiceTrackDropzone.bind({ switchTab, importVoices: voicesUI.impFiles });
 modelsUI.bindModel();
@@ -228,6 +228,6 @@ modalsUI.bindApi();
 modalsUI.bindHelpAndUpdates();
 bindStudioBackup();
 bindCommandPalette({ switchTab });
-window.VoiceTrackOutputs?.bind();
+window.VoiceTrackOutputs?.bind({ longform: longformOrigin, chapter: chapterOrigin });
 window.VoiceTrackPlugins?.bindPluginCenter();
 boot();

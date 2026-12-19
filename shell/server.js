@@ -39,7 +39,7 @@ function start(opts) {
     token: opts.agentToken ?? process.env.VOICETRACK_AGENT_TOKEN,
     desktopToken: opts.desktopToken, secureStorage: opts.secureStorage, uiDir, backend, srvPort: activeSrvPort, json,
     foregroundBusy: () => foreground > 0 || changingModel || watch?.isBusy(), spokenSnapshot,
-    archiveOutput: entry => getOutputs()?.save(entry)
+    archiveOutput: (entry, projectRef) => getOutputs()?.save(entry, undefined, projectRef)
   });
   let pluginManager = opts.pluginManager || null;
   function getPlugins() {

@@ -10,8 +10,6 @@ const { pipeline } = require('node:stream/promises');
 const RELEASES_API = 'https://api.github.com/repos/dkvkvk/breeze-tts-2-desktop/releases/latest';
 const RELEASES_LATEST = 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/latest';
 const RELEASES_PAGE = 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases';
-const JSDELIVR_PKG = 'https://cdn.jsdelivr.net/gh/dkvkvk/breeze-tts-2-desktop@main/shell/package.json';
-const RAW_PKG = 'https://raw.githubusercontent.com/dkvkvk/breeze-tts-2-desktop/main/shell/package.json';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedCheck = null;
@@ -93,6 +91,7 @@ async function fetchFromApi(currentVersion, fetcher, now) {
   });
   if (!response.ok) throw new Error('HTTP ' + response.status);
   const data = await response.json();
+  if (data?.draft || data?.prerelease || !/^v?\d+\.\d+\.\d+$/.test(data?.tag_name)) throw new Error('未找到稳定发布版');
   return buildResult(currentVersion, data?.tag_name, data?.html_url, data?.body, 'GitHub API', now, data?.assets);
 }
 
@@ -103,21 +102,15 @@ async function fetchFromReleaseRedirect(currentVersion, fetcher, now) {
     headers: { 'User-Agent': 'VoiceTrackStudio/' + currentVersion },
     signal: AbortSignal.timeout(7000)
   });
-  const location = response.headers?.get?.('location') || response.url || '';
-  const match = /\/releases\/tag\/v?(\d+\.\d+\.\d+[^/?#]*)/i.exec(location);
-  if (!match) throw new Error('未检测到版本跳转（HTTP ' + response.status + '）');
-  const url = location.startsWith('https://github.com/') ? location : (RELEASES_PAGE + '/tag/v' + match[1]);
-  return buildResult(currentVersion, match[1], url, '', 'GitHub Releases', now);
-}
-
-async function fetchFromPkgJson(pkgUrl, sourceName, currentVersion, fetcher, now) {
-  const response = await fetcher(pkgUrl, {
-    headers: { 'User-Agent': 'VoiceTrackStudio/' + currentVersion },
-    signal: AbortSignal.timeout(7000)
-  });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  const data = await response.json();
-  return buildResult(currentVersion, data?.version, RELEASES_PAGE, '', sourceName, now);
+  const location = response.headers?.get?.('location');
+  if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+    throw new Error('未检测到版本跳转（HTTP ' + response.status + '）');
+  }
+  const url = new URL(location, RELEASES_LATEST).href;
+  const prefix = RELEASES_PAGE + '/tag/';
+  const tag = url.slice(prefix.length);
+  if (!url.startsWith(prefix) || !/^v?\d+\.\d+\.\d+$/.test(tag)) throw new Error('未找到官方稳定发布版');
+  return buildResult(currentVersion, tag, url, '', 'GitHub Releases', now);
 }
 
 // Electron 45 cancels manual redirects without exposing Location. Replay only
@@ -170,9 +163,7 @@ async function checkForUpdates(currentVersion, fetcher, { force = false } = {}) 
 
   const attempts = [
     () => fetchFromApi(currentVersion, activeFetch, now),
-    () => fetchFromReleaseRedirect(currentVersion, activeFetch, now),
-    () => fetchFromPkgJson(JSDELIVR_PKG, 'jsDelivr', currentVersion, activeFetch, now),
-    () => fetchFromPkgJson(RAW_PKG, 'GitHub Raw', currentVersion, activeFetch, now)
+    () => fetchFromReleaseRedirect(currentVersion, activeFetch, now)
   ];
 
   let lastErr;

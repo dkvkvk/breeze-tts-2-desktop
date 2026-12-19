@@ -25,6 +25,18 @@ function atomicWrite(file, content) {
   }
 }
 
+function cleanVoiceRefs(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 64).filter(ref =>
+    typeof ref?.voiceId === 'string' && ref.voiceId.length <= 512 &&
+    typeof ref.displayName === 'string' && ref.displayName.trim()
+  ).map(ref => ({
+    voiceId: ref.voiceId,
+    displayName: ref.displayName.trim().slice(0, 128),
+    role: typeof ref.role === 'string' ? ref.role.trim().slice(0, 80) : ''
+  }));
+}
+
 function cleanFileName(name, ext) {
   const base = String(name || 'audio')
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
@@ -109,6 +121,7 @@ function createOutputsStore({ dataRoot }) {
   function displayItem(item) {
     return {
       ...item,
+      ...(item.voiceRefs !== undefined ? { voiceRefs: cleanVoiceRefs(item.voiceRefs) } : {}),
       srtFile: item.srtFile || '',
       favorite: item.favorite === true,
       tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
@@ -140,7 +153,7 @@ function createOutputsStore({ dataRoot }) {
     return { items, totalBytes, dir, maxItems: MAX_ITEMS, indexedCount: rows.length, warning };
   }
 
-  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '', tags = [] }, archiveKey) {
+  function save({ title, source, voice, voiceRefs, text, durationSec, format = 'wav', audioBuffer, srtText = '', tags = [] }, archiveKey, projectRef) {
     if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0) {
       throw new Error('音频数据不能为空');
     }
@@ -181,9 +194,11 @@ function createOutputsStore({ dataRoot }) {
     const item = {
       id,
       ...(archiveKey ? { archiveKey } : {}),
+      ...(projectRef ? { projectRef } : {}),
       title: String(title || fallbackTitle).trim().slice(0, 80) || fallbackTitle,
       source: String(source || '核心合成').trim().slice(0, 32),
       voice: String(voice || '').trim().slice(0, 60),
+      ...(Array.isArray(voiceRefs) ? { voiceRefs: cleanVoiceRefs(voiceRefs) } : {}),
       text: cleanText,
       durationSec: Math.max(0, Math.round((Number(durationSec) || 0) * 10) / 10),
       format: format === 'mp3' ? 'mp3' : 'wav',

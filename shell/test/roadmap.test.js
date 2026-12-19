@@ -52,6 +52,7 @@ test('chapter exports valid MP3 and time-aligned per-role stems ZIP', { timeout:
 
   const upstream = http.createServer((req, res) => {
     req.resume();
+    if (req.url === '/v1/voices') return res.end(JSON.stringify([{ id: 'v-linxia', saved: true }]));
     call++;
     res.writeHead(200, { 'Content-Type': 'audio/pcm' });
     res.end(call === 1 ? toneA : toneB);
@@ -221,15 +222,14 @@ test('updater compares semver accurately and parses GitHub release responses', a
   assert.equal(viaRedirect.latestVersion, '2.8.1');
   assert.equal(viaRedirect.hasUpdate, true);
 
-  // If both GitHub API and Releases redirect fail, falls back to jsDelivr package.json
-  const viaCdn = await updater.checkForUpdates('2.7.0', async (url) => {
-    if (url.includes('cdn.jsdelivr.net')) return new Response(JSON.stringify({ version: '2.9.0' }), { status: 200 });
+  const queries = [];
+  await assert.rejects(updater.checkForUpdates('3.1.0', async url => {
+    queries.push(url);
+    if (url.endsWith('package.json')) return Response.json({ version: '3.1.1' });
     return new Response('blocked', { status: 403 });
-  });
-  assert.equal(viaCdn.ok, true);
-  assert.equal(viaCdn.source, 'jsDelivr');
-  assert.equal(viaCdn.latestVersion, '2.9.0');
-  assert.equal(viaCdn.hasUpdate, true);
+  }), /无法获取最新版本/);
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every(url => url.endsWith('/releases/latest')));
 });
 
 test('/local/update and /local/open-release require desktopToken and restrict external URLs', { timeout: 5000 }, async t => {

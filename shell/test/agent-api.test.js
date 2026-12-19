@@ -157,6 +157,10 @@ test('authenticated chapter API resumes stored audio on restart and exports role
   assert.deepEqual(project.job.readySegments, [0]);
   const partial = Buffer.from(await (await restarted.desktop(jobRoute + '/partial/chapter.wav')).arrayBuffer());
   assert.equal(partial.readUInt32LE(40), 48000);
+  fs.writeFileSync(path.join(dataRoot, 'voices-meta.json'), JSON.stringify({
+    'voice-linxia': { displayName: '清晨旁白' }
+  }));
+  assert.deepEqual(await (await restarted.send('/voices?names=1')).json(), [{ id: 'voice-linxia', name: '清晨旁白' }]);
   engineBusy = true;
   await restarted.desktop(jobRoute + '/resume', { method: 'POST' });
   const complete = await until(restarted, id, 'complete');
@@ -176,7 +180,10 @@ test('authenticated chapter API resumes stored audio on restart and exports role
     headers: { 'X-VoiceTrack-Desktop': desktopToken }
   })).json();
   assert.equal(outputs.items.length, 1);
+  const byVoice = await (await restarted.send('/outputs?keyword=voice-linxia')).json();
+  assert.equal(byVoice.items[0].id, outputs.items[0].id);
   assert.equal(outputs.items[0].source, '章节配音');
+  assert.deepEqual(outputs.items[0].voiceRefs[1], { role: '林夏', voiceId: 'voice-linxia', displayName: '清晨旁白' });
   assert.equal(outputs.items[0].srtFile, outputs.items[0].id + '.srt');
   assert.equal((await restarted.send('/jobs/' + id + '/artifacts/private.txt')).status, 404);
 

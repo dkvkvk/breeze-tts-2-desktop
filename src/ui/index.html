@@ -155,8 +155,23 @@
           <span class="label">参考音频<em>支持常见音频，自动转 24kHz WAV</em></span>
           <input type="file" id="c-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg">
         </label>
+        <section id="c-check" class="card clone-check" aria-label="参考录音检查" hidden>
+          <div class="clone-heading"><strong>参考录音检查</strong><span id="c-duration"></span></div>
+          <div id="c-range" hidden>
+            <canvas id="c-wave" width="1200" height="104" aria-label="参考录音波形，拖动选择范围，也可输入起止秒数"></canvas>
+            <div class="clone-times">
+              <label>开始（秒）<input id="c-start" type="number" min="0" step="0.001"></label>
+              <label>结束（秒）<input id="c-end" type="number" min="0" step="0.001"></label>
+              <button type="button" class="btn btn-sm" id="c-suggest">采用建议范围</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="c-reset">重置</button>
+            </div>
+            <p id="c-selection"></p>
+            <audio controls id="c-original" aria-label="回听选区原声"></audio>
+          </div>
+          <p id="c-quality" role="status"></p>
+        </section>
         <label class="field">
-          <span class="label">参考音频的逐字稿<em>必须完全一致</em></span>
+          <span class="label">选区逐字稿<em>请回听核对，只填写选中部分说的每个字</em></span>
           <textarea id="c-reftext" rows="2" placeholder="录音里说的每一个字，原样写在这里。"></textarea>
         </label>
         <div class="grid2">
@@ -178,6 +193,21 @@
         <span class="label">台词<em>必填</em></span>
         <textarea id="c-text" rows="4" placeholder="好久没有听到你的声音了。"></textarea>
       </label>
+      <section id="c-trial" class="card clone-check" aria-label="克隆短句试读" hidden>
+        <div class="clone-heading"><strong>短句试读</strong><span>只试听，不写入成品库</span></div>
+        <div class="clone-times">
+          <input type="text" id="c-sentence" aria-label="试读短句" maxlength="80" placeholder="默认取台词首句，也可自填短句">
+          <button type="button" class="btn btn-sm" id="c-first">取台词首句</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm" id="c-audition">生成试读</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="c-listen">回听原声</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="c-replay" hidden>回听试读</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="c-apply">保存并用于长文</button>
+        </div>
+        <audio controls id="c-sample" aria-label="试读小样" hidden></audio>
+        <p id="c-trial-status" role="status"></p>
+      </section>
       <details class="adv">
         <summary>生成参数（引导强度 / 随机种子 / 温度）</summary>
         <div class="grid3">
@@ -301,7 +331,7 @@
         <div class="btn-row" id="imp-actions" hidden>
           <button class="btn btn-primary" id="imp-go">开始导入</button>
           <button class="btn btn-ghost" id="imp-clear">清空</button>
-          <span class="imp-tip">参考文本必须和录音逐字一致，建议 6–15 秒干净单人声</span>
+          <span class="imp-tip">可改名或保留同名音色，每份独立保存。请填写录音逐字稿，建议 6–15 秒干净单人声。</span>
         </div>
         <div id="imp-log" class="imp-log"></div>
       </div>
@@ -310,7 +340,7 @@
         <button class="btn btn-sm" id="lib-refresh">刷新</button>
       </div>
       <div class="lib-tools">
-        <input type="search" id="lib-search" placeholder="搜索名称、标签或备注" aria-label="搜索音色">
+        <input type="search" id="lib-search" placeholder="搜索名称、编号、标签或备注" aria-label="搜索音色">
         <label><input id="lib-fav" type="checkbox"> 仅看收藏</label>
         <input id="lib-sample" maxlength="60" placeholder="自定义试听短句" aria-label="试听合成短句">
       </div>
@@ -355,6 +385,7 @@
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" id="b-go" disabled>开始生成</button>
+        <button class="btn btn-ghost" id="b-full" hidden>全部重录</button>
         <button class="btn btn-ghost" id="b-stop" disabled>停止合成</button>
         <button class="btn btn-sm" id="b-draft" disabled>保存配音草稿</button>
       </div>
@@ -392,7 +423,7 @@
         <div id="out-pending-list" aria-live="polite"></div>
       </section>
       <div class="out-bar">
-        <input id="out-search" type="text" placeholder="搜索成品标题、台词或标签…">
+        <input id="out-search" type="text" placeholder="搜索标题、台词、音色、编号或标签…">
         <select id="out-filter" aria-label="按来源筛选">
           <option value="">全部来源</option>
           <option value="快速配音">快速配音</option>
@@ -985,6 +1016,20 @@
   <footer>↑ ↓ 选择 · Enter 执行 · Esc 关闭</footer>
 </dialog>
 <div id="toast" class="toast" aria-live="polite" hidden></div>
+<dialog id="out-origin" class="panel core-dialog" aria-labelledby="out-origin-title">
+  <form id="out-origin-form">
+    <h2 id="out-origin-title"></h2>
+    <label class="field"><span class="label" id="out-origin-label"></span>
+      <textarea id="out-origin-text" rows="5" required></textarea>
+    </label>
+    <p class="hint" id="out-origin-status" role="status"></p>
+    <footer>
+      <button type="button" class="btn" id="out-origin-close">返回编辑器</button>
+      <button type="submit" class="btn btn-primary" id="out-origin-submit">重录这一段</button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog id="out-edit" class="panel" aria-label="编辑成品标题与标签">
   <form id="out-edit-form">
     <label>标题 <input id="out-edit-title" maxlength="80" required></label>
@@ -1043,6 +1088,8 @@
 <script src="plugin-guides.js"></script>
 <script src="plugins-ui.js"></script>
 <script src="tour.js"></script>
+<script src="clone-reference.js"></script>
+<script src="clone-reference-ui.js"></script>
 <script src="quick-speech-ui.js"></script>
 <script src="microphone.js"></script>
 <script src="voices-ui.js"></script>

@@ -140,15 +140,39 @@ async function exerciseStudio() {
   const lastJob = localStorage.getItem('voicetrack.longform.jobId');
   try {
     let identity;
+    const imports = [];
+    let revised, holdTrial = false, canceled = false;
+    const cloneRequests = [];
     const savedVoice = { id: '', saved: true };
     window.fetch = async (url, options) => {
+      if (url === '/api/speech') {
+        cloneRequests.push(options.body);
+        if (holdTrial) return new Promise((_, reject) => options.signal.addEventListener('abort', () => {
+          canceled = true;
+          reject(options.signal.reason);
+        }));
+        return new Response(new Uint8Array(96000), { headers: { 'Content-Type': 'audio/pcm' } });
+      }
       if (url === '/api/voices' && options?.method === 'POST') {
         identity = options.body;
+        if (savedVoice.id) {
+          const added = { id: identity.get('name'), saved: true, metadata: JSON.parse(identity.get('metadata')) };
+          imports.push(added);
+          return Response.json(added);
+        }
         savedVoice.id = identity.get('name');
         savedVoice.metadata = JSON.parse(identity.get('metadata'));
         return Response.json(savedVoice);
       }
-      if (url === '/api/voices') return Response.json([savedVoice]);
+      if (url === '/api/voices') return Response.json([savedVoice, ...imports]);
+      if (url === '/api/v1/jobs/selftest-longform/plan') {
+        const spec = JSON.parse(options.body);
+        return Response.json({ readySegments: spec.pauseMs === 250 ? [0, 1] : [0] });
+      }
+      if (url === '/api/v1/jobs/selftest-longform' && options?.method === 'PATCH') {
+        revised = JSON.parse(options.body);
+        return Response.json({ id: 'selftest-longform', readySegments: [0, 1], hasPrefix: true, state: 'complete' });
+      }
       if (url === '/api/v1/jobs' && options?.method === 'POST') return Response.json({
         id: 'selftest-longform', readySegments: [0], hasPrefix: true, state: 'complete'
       });
@@ -157,14 +181,125 @@ async function exerciseStudio() {
     switchTab('clone');
     document.querySelector('#c-src [data-mode="upload"]').click();
     const upload = new DataTransfer();
-    upload.items.add(new File([BreezeAudio.encodeWav(new Float32Array(96000))], '旁白.wav'));
+    const recording = new Float32Array(36 * 24000);
+    for (let i = 31 * 24000; i < 35 * 24000; i++) recording[i] = 0.3 * Math.sin(i / 18);
+    upload.items.add(new File([BreezeAudio.encodeWav(recording)], '旁白.wav'));
     $('c-file').files = upload.files;
+    $('c-file').dispatchEvent(new Event('change'));
+    verify('克隆超长录音明确显示默认范围和静音', await wait(() => !$('c-range').hidden) &&
+      $('c-duration').textContent.includes('前 30 秒') && $('c-quality').textContent.includes('静音'), $('c-quality').textContent);
+    $('c-suggest').click();
+    verify('克隆建议选区能找到后半段有效录音', Number($('c-start').value) > 30 && $('c-quality').dataset.tone === 'ok');
+    function fill(id, value) {
+      $(id).value = value;
+      $(id).dispatchEvent(new Event('input'));
+    }
+    fill('c-end', '36');
+    fill('c-start', '0');
+    verify('克隆超限选区禁止试读且不沿用旧音频', $('c-audition').disabled &&
+      $('c-quality').textContent.includes('超过 30 秒') && !$('c-original').hasAttribute('src'));
+    fill('c-start', '31');
+    fill('c-end', '35');
     $('c-name').value = '清晨旁白';
-    $('c-reftext').value = '天亮了。';
-    await $('c-save').onclick();
+    fill('c-reftext', '天亮了。');
+    fill('c-text', '早上好！今天一起出门。');
+    const beforeTrial = (await api('/local/outputs')).items.length;
+    await $('c-audition').onclick();
+    const sample = $('c-sample'), reference = $('c-original');
+    const trialForm = cloneRequests[0];
+    verify('克隆仅试读正文首句且不归档', trialForm?.get('text') === '早上好！' &&
+      trialForm.get('ref_text') === '天亮了。' && trialForm.get('ref_audio').size === 44 + 4 * 48000 &&
+      !sample.hidden && (await api('/local/outputs')).items.length === beforeTrial, $('c-trial-status').textContent);
+    await reference.play();
+    const one = sample.paused && !reference.paused;
+    await sample.play();
+    verify('选区原声和试读切换时互相暂停', one && reference.paused && !sample.paused);
+    fill('c-sentence', '另一条小样。');
+    const invalidated = sample.hidden && !sample.hasAttribute('src');
+    holdTrial = true;
+    const pendingTrial = $('c-audition').onclick();
+    fill('c-end', '34');
+    await pendingTrial;
+    verify('修改选区终止自填短句试读并清除旧小样', invalidated && canceled &&
+      cloneRequests[1]?.get('text') === '另一条小样。' && sample.hidden && !QuickSpeech.busy());
+    holdTrial = false;
+    const registry = VoiceTrackCore.blobRegistry;
+    const create = registry.create;
+    let listened;
+    try {
+      registry.create = (blob, owner) => {
+        if (owner === reference) listened = blob;
+        return create(blob, owner);
+      };
+      fill('c-end', '35');
+    } finally { registry.create = create; }
+    $('c-first').click();
+    const selection = await listened.arrayBuffer();
+    const same = async blob => {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const expected = new Uint8Array(selection);
+      return bytes.length === expected.length && bytes.every((value, i) => value === expected[i]);
+    };
+    holdTrial = true;
+    const leaving = $('c-audition').onclick();
+    canceled = false;
+    switchTab('direct');
+    await leaving;
+    verify('切换页面时取消克隆试读', canceled && sample.hidden && !QuickSpeech.busy());
+    switchTab('clone');
+    holdTrial = false;
+    const download = downloadBlob;
+    let pack;
+    try {
+      downloadBlob = blob => { pack = blob; };
+      $('c-export-btv').click();
+      await wait(() => !!pack);
+    } finally { downloadBlob = download; }
+    const zip = await pack.arrayBuffer();
+    const entry = (await BreezeAudio.zipEntries(zip)).find(e => e.name === 'ref.wav');
+    verify('克隆音色包与回听选区一致', await same(new Blob([await BreezeAudio.readEntry(zip, entry)])));
+    const previousSave = VoiceTrackOutputs.save;
+    try {
+      VoiceTrackOutputs.save = async () => null;
+      $('c-go').click();
+      await wait(() => !QuickSpeech.busy());
+      $('c-stop').click();
+    } finally { VoiceTrackOutputs.save = previousSave; }
+    $('b-text').value = '保留现有长文。';
+    await $('c-apply').onclick();
+    verify('克隆试读、正文和保存使用同一选区', await same(trialForm.get('ref_audio')) &&
+      cloneRequests.at(-1)?.get('text') === $('c-text').value && await same(cloneRequests.at(-1).get('ref_audio')) &&
+      await same(identity.get('ref_audio')));
+    verify('克隆应用音色到长文时保留原稿且不自动生成', $('b-text').value === '保留现有长文。' &&
+      $('b-voice').value === savedVoice.id && !document.querySelector('[data-panel="longform"]').hidden && !revised);
+    $('b-voice').value = '';
+    $('b-text').value = '';
+    switchTab('clone');
+    const broken = new DataTransfer();
+    broken.items.add(new File(['broken audio'], '损坏.wav'));
+    $('c-file').files = broken.files;
+    $('c-file').dispatchEvent(new Event('change'));
+    verify('克隆损坏文件不复用上次选区', await wait(() => $('c-quality').dataset.tone === 'error') &&
+      $('c-range').hidden && $('c-trial').hidden && !reference.hasAttribute('src'));
     verify('克隆保存中文名并选中刚保存的音色', /^[a-zA-Z0-9_-]+$/.test(savedVoice.id) &&
       savedVoice.metadata?.display_name === '清晨旁白' && $('c-voice').value === savedVoice.id &&
       identity.get('ref_text') === '天亮了。' && identity.get('ref_audio').size > 44);
+    switchTab('library');
+    const files = new DataTransfer();
+    for (const name of ['清晨旁白.wav', '待改名.wav']) files.items.add(new File([upload.files[0]], name));
+    $('imp-file').files = files.files;
+    $('imp-file').dispatchEvent(new Event('change'));
+    await wait(() => $('imp-list').querySelectorAll('.imp-row-name:enabled').length === 2);
+    for (const input of $('imp-list').querySelectorAll('input')) {
+      input.value = input.classList.contains('imp-row-name') ? '清晨旁白' : '天亮了。';
+      input.dispatchEvent(new Event('input'));
+    }
+    $('imp-go').click();
+    await wait(() => $('imp-log').textContent.includes('成功 2') && $('b-voice').options.length === 4);
+    verify('导入前改名，同名三份各自保存且不替换当前选择', imports.length === 2 &&
+      new Set([savedVoice, ...imports].map(v => v.id)).size === 3 && $('c-voice').value === savedVoice.id &&
+      imports.every(v => v.metadata.display_name === '清晨旁白' && Date.parse(v.metadata.imported_at)), imports);
+    $('imp-clear').click();
     switchTab('longform');
     const edit = value => {
       $('b-text').value = value;
@@ -178,12 +313,107 @@ async function exerciseStudio() {
     edit('天亮了。');
     verify('长文改稿后隐藏旧录音，恢复原稿后可再次导出', ready && stale &&
       !$('b-list').hidden && !$('b-wav').disabled && $('b-status').textContent.includes('已生成'));
-  } catch (error) { verify('录音克隆与长文编辑', false, error.stack); }
+    edit('天亮了。\n出发。');
+    const planned = await wait(() => $('b-plan').textContent.includes('沿用 1 段，重录 1 段（第 2 段）'));
+    await $('b-go').onclick();
+    verify('长文改稿按段预览并更新原任务', planned && revised?.incremental &&
+      revised.segments[1].text === '出发。' && $('b-list').children.length === 2);
+    edit('天亮了。\n回家。');
+    await wait(() => $('b-go').textContent === '只重录 1 段');
+    await $('b-go').onclick();
+    verify('总段数不变时刷新修改后的台词', $('b-list').textContent.includes('回家。') &&
+      !$('b-list').textContent.includes('出发。'));
+    $('b-gap').value = '250';
+    $('b-gap').dispatchEvent(new Event('change'));
+    verify('只调停顿时提示更新音频和字幕', await wait(() => $('b-go').textContent === '更新音频和字幕') &&
+      $('b-plan').textContent.includes('沿用 2 段，重录 0 段'));
+    $('b-gap').value = '500';
+    $('b-gap').dispatchEvent(new Event('change'));
+    const library = await api('/local/outputs');
+    const linked = library.items.find(item => item.title === '离线精听自测 · 裁剪');
+    const chapterItem = library.items.find(item => item.title === '离线精听自测');
+    const dialog = $('out-origin');
+    const mockFetch = window.fetch;
+    const ref = { id: 'selftest-longform', renderId: 'render-one' };
+    linked.projectRef = ref;
+    chapterItem.projectRef = { id: 'selftest-chapter', renderId: 'render-two' };
+    let query, retake, chapterRequest;
+    const project = (workspace, id, line = '出发。') => ({
+      editor: { workspace, title: '试录', source: '出发。\n' + line, ranges: [[0, 3], [4, 4 + line.length]] },
+      chapter: { pauseMs: 500, roles: [{ id: 'narrator', name: '旁白', voiceId: '', instruction: '' }],
+        segments: ['出发。', line].map(text => ({ text, speakerId: 'narrator' })) },
+      job: { id, title: '试录', state: 'complete', readySegments: [0, 1], hasPrefix: true }, segmentIndex: 1
+    });
+    window.fetch = async (url, options) => {
+      if (url === '/local/outputs') return Response.json(library);
+      if (url.startsWith('/api/v1/jobs/selftest-longform/project?')) {
+        query = new URL(url, location.href).searchParams;
+        return Response.json(project('longform', ref.id));
+      }
+      if (url === '/api/v1/jobs/selftest-longform/retake') {
+        retake = JSON.parse(options.body);
+        return Response.json(project('longform', ref.id, retake.text));
+      }
+      if (url.startsWith('/api/v1/jobs/selftest-chapter/project?')) {
+        chapterRequest = url;
+        return Response.json(project('chapter', 'selftest-chapter'));
+      }
+      if (url === '/api/v1/jobs/selftest-chapter/retake') {
+        retake = JSON.parse(options.body);
+        return Response.json(project('chapter', 'selftest-chapter', retake.text));
+      }
+      return mockFetch(url, options);
+    };
+    const row = item => $('out-list').querySelector('[data-id="' + item.id + '"]');
+    switchTab('outputs');
+    await VoiceTrackOutputs.load();
+    row(linked).querySelector('.out-play-btn').click();
+    await wait(() => $('out-subtitles').querySelectorAll('.out-linked-cue').length === 2);
+    $('out-subtitles').children[1].lastElementChild.click();
+    const opened = await wait(() => dialog.open);
+    verify('从校对过的字幕回到原稿，按时间选中重复台词的第二段', opened &&
+      query?.get('start') === '1750' && query.get('end') === '2500' && query.get('renderId') === ref.renderId &&
+      $('b-text').selectionStart === 4 && $('b-text').selectionEnd === 7 && $('out-origin-text').value === '出发。');
+    if (!opened) throw Error('未打开原稿编辑框');
+    $('out-origin-text').value = '回家。';
+    $('out-origin-submit').click();
+    verify('重录带上原生成批次，完成后刷新长文和段落', await wait(() => !dialog.open) &&
+      retake?.renderId === ref.renderId && retake.segmentIndex === 1 && retake.text === '回家。' &&
+      $('b-text').value === '出发。\n回家。' && $('b-list').textContent.includes('回家。'));
+    edit('未保存的稿子');
+    switchTab('outputs');
+    await VoiceTrackOutputs.load();
+    const pendingJump = row(linked).querySelector('.out-origin').onclick();
+    const confirm = await wait(() => document.querySelector('dialog.core-dialog[open]'));
+    if (confirm && confirm !== dialog) confirm.close();
+    verify('取消回到原稿，保留未保存的长文', Boolean(confirm && confirm !== dialog) &&
+      $('b-text').value === '未保存的稿子' && !dialog.open);
+    await pendingJump;
+    row(chapterItem).querySelector('.out-play-btn').click();
+    await wait(() => $('out-subtitles').querySelectorAll('.out-linked-cue').length === 2);
+    $('out-subtitles').children[1].lastElementChild.click();
+    // The preceding large-chapter check leaves unsaved annotations in the editor.
+    const prompt = await wait(() => document.querySelector('dialog.core-dialog[open]'));
+    if (prompt && prompt !== dialog) prompt.querySelector('button[value=confirm]').click();
+    verify('章节成品回到原稿，定位到对应台词与角色', await wait(() => dialog.open) &&
+      !$('chapter-review').hidden && $('chapter-document').querySelector('[data-index="1"]')?.textContent === '出发。' &&
+      $('out-origin-title').textContent.includes('第 2 段') && $('out-origin-label').textContent.includes('旁白'),
+      { chapterRequest, open: dialog.open, title: $('out-origin-title').textContent });
+    if (dialog.open) {
+      $('out-origin-text').value = '我们回家。';
+      $('out-origin-submit').click();
+      verify('章节重录后正文与批注同步更新', await wait(() => !dialog.open) &&
+        retake?.renderId === 'render-two' && retake.segmentIndex === 1 &&
+        $('chapter-source').value === '出发。\n我们回家。' &&
+        $('chapter-document').querySelector('[data-index="1"]')?.textContent === '我们回家。');
+    }
+  } catch (error) { verify('录音克隆、长文编辑与成品定位', false, error.stack); }
   finally {
     if (lastJob === null) localStorage.removeItem('voicetrack.longform.jobId');
     else localStorage.setItem('voicetrack.longform.jobId', lastJob);
     window.fetch = original;
-    $('c-file').value = $('c-name').value = $('c-reftext').value = $('b-text').value = '';
+    $('c-file').value = $('c-name').value = $('c-reftext').value = $('c-text').value = $('b-text').value = '';
+    $('c-file').dispatchEvent(new Event('change'));
     document.querySelector('#c-src [data-mode="library"]').click();
     switchTab('outputs');
   }
@@ -206,10 +436,12 @@ async function exerciseStudio() {
   const media = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
   let calls = 0, plays = 0, invokedAt;
   try {
+    const requestedVoices = [];
     const voices = [{ id: 'fixture-reader', saved: true }, { id: 'fixture-host', saved: true, seconds: 8.2 }];
     window.fetch = async (url, options) => {
       if (url === '/api/voices') return Response.json(voices);
       if (url !== '/api/speech') return original(url, options);
+      requestedVoices.push(options.body.get('voice_id'));
       calls++;
       return new Response(new Uint8Array(48000), { headers: { 'Content-Type': 'audio/pcm' } });
     };
@@ -258,17 +490,51 @@ async function exerciseStudio() {
     preview.click();
     await wait(() => !preview.disabled);
     verify('试听换句重新推理', plays === 3 && calls === 2);
+    voices[0].metadata = { display_name: '林夏', imported_at: '2026-01-02T03:04:05Z' };
+    $('lib-search').value = '';
+    [...$('lib-tags').children].find(button => button.textContent === '全部标签').click();
+    await loadVoices();
+    const options = [...$('b-voice').options].filter(o => o.value);
+    verify('同名音色保留两个编号和导入时间', options.length === 2 && options.every(o =>
+      o.text.includes('林夏 · #' + o.value)) && $('libList').textContent.includes('导入于'), rows());
+    $('lib-sample').value += '同名';
+    for (const button of $('libList').querySelectorAll('button')) {
+      if (button.textContent !== '试听合成') continue;
+      button.click();
+      await wait(() => !button.disabled);
+    }
+    verify('相同试听句按音色编号分别请求', requestedVoices.slice(-2).join() === 'fixture-host,fixture-reader', requestedVoices);
+    $('b-voice').value = 'fixture-reader';
+    const removed = voices.shift();
+    await loadVoices();
+    const retained = $('b-voice').value === removed.id && $('b-voice').selectedOptions[0].dataset.missing;
+    voices.push(removed);
+    await loadVoices();
+    verify('原音色移除不自动换声，恢复后按编号选中', retained && $('b-voice').value === removed.id &&
+      !$('b-voice').selectedOptions[0].dataset.missing);
+    $('b-voice').value = '';
     switchTab('direct');
     $('r-voice').value = 'fixture-host';
     $('r-text').value = '归档音色检查';
     const archived = new Promise(resolve => {
-      const off = VoiceTrackCore.bus.on('outputs:saved', item => { off(); resolve(item.voice); });
+      const off = VoiceTrackCore.bus.on('outputs:saved', item => { off(); resolve(item); });
       setTimeout(() => { off(); resolve(''); }, 3000);
     });
     $('r-go').click();
     $('r-voice').value = 'fixture-reader';
     switchTab('library');
-    verify('选音色表演归档使用点击生成时的音色名', await archived === '林夏');
+    const take = await archived;
+    verify('选音色表演归档使用点击生成时的音色名和编号', take.voice === '林夏' &&
+      take.voiceRefs?.[0].voiceId === 'fixture-host', take);
+    switchTab('outputs');
+    await VoiceTrackOutputs.load();
+    $('out-search').value = '#fixture-host';
+    $('out-search').dispatchEvent(new Event('input'));
+    verify('成品按编号搜索并展开生成时的音色', await wait(() =>
+      $('out-list').querySelectorAll('.out-row').length === 1 && $('out-list').querySelector('.out-voices div')?.textContent === '林夏 · fixture-host'));
+    $('out-search').value = '';
+    $('out-search').dispatchEvent(new Event('input'));
+    switchTab('library');
     const mic = $('lib-mic').querySelector('button');
     mic.click();
     await wait(() => !mic.disabled);

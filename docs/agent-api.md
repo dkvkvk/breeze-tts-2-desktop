@@ -58,6 +58,8 @@ node $cli outputs --search '开场' --limit 10
 | POST `/api/v1/jobs/{id}/resume` | 使用原模型继续未完成的任务 |
 | GET `/api/v1/jobs/{id}/artifacts` | 获取成品列表和下载路径 |
 
+从 3.2.0 起，`GET /api/v1/outputs` 的 `keyword` 也可按角色、生成时的音色名或编号检索。成品保留原有 `voice` 摘要，可选的 `voiceRefs` 数组逐项提供 `role`、`voiceId` 和 `displayName`。单音色长文的角色字段为空，模型默认音色的编号为空。旧数据可能没有该数组，请勿根据显示名反推编号。
+
 提交单音色长文时可发送 `{"text":"这里是旁白。","pauseMs":500}`。多角色章节可按以下格式提交。先从音色列表读取实际 ID，再替换例子中的 `linxia-saved-voice`。
 
 ```json

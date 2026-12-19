@@ -13,6 +13,7 @@ const { start } = require('../server');
 const audioBuffer = Buffer.from('audio bytes');
 const srtText = '1\n00:00:00,000 --> 00:00:01,000\n台词\n';
 const payload = { title: '同名作品', source: '英语听力', voice: '讲述者', text: '台词',
+  voiceRefs: [{ role: '讲述者', voiceId: 'fixture-1', displayName: '清晨旁白' }],
   durationSec: 1.5, format: 'mp3', audioBlob: new Blob([audioBuffer]), srtText };
 
 async function fixture(t) {
@@ -70,6 +71,7 @@ test('one retry after making space at 500 retains metadata and adds one audio/SR
   store.remove('fixture-499');
   const { item } = await retry(take);
   assert.equal(item.srtFailed, undefined);
+  assert.deepEqual(item.voiceRefs, payload.voiceRefs);
   for (const key of ['title', 'source', 'voice', 'text', 'durationSec', 'format']) assert.equal(item[key], payload[key]);
   assert.deepEqual(fs.readFileSync(store.resolveAudio(item.id).filePath), audioBuffer);
   assert.equal(fs.readFileSync(store.resolveSrt(item.id).filePath, 'utf8'), srtText);

@@ -71,6 +71,7 @@
     let controller;
     let peaks = [];
     let cues = [];
+    let openOrigin;
     let activeIndex = -1;
     let measuredDuration = 0;
     let frame = 0;
@@ -218,7 +219,21 @@
         button.onkeydown = event => {
           if (event.key === 'F2') { event.preventDefault(); editCue(button, cue, index); }
         };
-        fragment.append(button);
+        if (openOrigin) {
+          const row = document.createElement('div');
+          row.className = 'out-linked-cue';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = '回到原稿';
+          edit.setAttribute('aria-label', '回到原稿修改第 ' + (index + 1) + ' 条字幕对应的台词');
+          edit.onclick = () => {
+            if (editing || saving) return VoiceTrackCore.toast('请先保存或取消字幕校对。');
+            audio.pause();
+            openOrigin(cue);
+          };
+          row.append(button, edit);
+          fragment.append(row);
+        } else fragment.append(button);
       }
       subtitles.replaceChildren(fragment);
       subtitles.scrollTop = 0;
@@ -259,7 +274,8 @@
           if (signal.aborted) return;
           srtSource = body;
           loadCues(parseSrt(srtSource));
-          subtitles.children[index]?.focus();
+          const row = subtitles.children[index];
+          (row?.querySelector('button') || row)?.focus();
           VoiceTrackCore.toast('字幕已保存。');
         } catch (error) {
           if (!signal.aborted) {
@@ -276,7 +292,7 @@
       };
     }
 
-    async function open(route, hasSrt, format = 'wav') {
+    async function open(route, hasSrt, format = 'wav', onOrigin) {
       if (source === route) {
         const paused = audio.paused;
         stopPreview();
@@ -288,6 +304,7 @@
       controller = new AbortController();
       const { signal } = controller;
       source = route;
+      openOrigin = onOrigin;
       waveFormat = format;
       srtSource = '';
       editing = saving = false;

@@ -315,21 +315,23 @@ function bindChapter() {
     schedulePoll();
   }
 
+  function restoreProject({ chapter: spec, editor: meta, job: record, includeSpeakers }) {
+    const document = VoiceTrackChapter.restoreDocument(meta.source || '', spec.segments, meta.ranges);
+    source.value = document.source;
+    mode.value = meta.mode || 'script';
+    title.value = meta.title || '';
+    gap.value = String(spec.pauseMs);
+    view('include-speakers').checked = Boolean(includeSpeakers);
+    showProject({ ...spec, ...document, mode: mode.value }, record);
+  }
+
   async function openProject() {
     if (!history.value || (hasUnsavedChanges() && !await VoiceTrackCore.confirmDialog('当前有未保存的内容，确定离开？'))) return;
     const id = history.value;
     submitting = true;
     refresh();
     try {
-      const { chapter: spec, editor: meta, job: record, includeSpeakers } =
-        await (await request(api + '/' + id + '/project')).json();
-      const document = VoiceTrackChapter.restoreDocument(meta.source || '', spec.segments, meta.ranges);
-      source.value = document.source;
-      mode.value = meta.mode || 'script';
-      title.value = meta.title || '';
-      gap.value = String(spec.pauseMs);
-      view('include-speakers').checked = Boolean(includeSpeakers);
-      showProject({ ...spec, ...document, mode: mode.value }, record);
+      restoreProject(await (await request(api + '/' + id + '/project')).json());
       // Voice IDs are stored in the project, while the library may have changed.
       await loadVoices();
       renderRoles();
@@ -488,5 +490,19 @@ function bindChapter() {
   if (view('stems')) view('stems').onclick = downloadStems;
   view('srt').onclick = () => download('srt');
 
-  return refreshHistory;
+  const origin = {
+    busy: () => submitting || busy() || file.disabled,
+    dirty: hasUnsavedChanges,
+    show(project, index) {
+      restoreProject(project);
+      history.value = job.id;
+      if (index === undefined) return;
+      const mark = view('document').querySelector('[data-index="' + index + '"]');
+      if (mark) {
+        mark.scrollIntoView({ block: 'center' });
+        getSelection().selectAllChildren(mark);
+      }
+    }
+  };
+  return { refreshHistory, origin };
 }

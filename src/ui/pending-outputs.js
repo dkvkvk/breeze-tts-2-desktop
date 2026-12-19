@@ -117,11 +117,11 @@
     list.replaceChildren(...rows);
   }
 
-  async function keep({ title, source, text, voice, durationSec, format, audioBlob, srtText, archiveKey, outputId }, reason) {
+  async function keep({ title, source, text, voice, voiceRefs, durationSec, format, audioBlob, srtText, archiveKey, outputId }, reason) {
     const take = {
       id: crypto.randomUUID(), created: Date.now(), reason, source: source || '配音',
       archiveKey: archiveKey || crypto.randomUUID(), outputId,
-      text: String(text || '').slice(0, 320), voice: String(voice || '').slice(0, 60), durationSec: Number(durationSec) || 0,
+      text: String(text || '').slice(0, 320), voice: String(voice || '').slice(0, 60), voiceRefs, durationSec: Number(durationSec) || 0,
       title: String(title || text || source || '新录音').trim().slice(0, 80),
       format: format === 'mp3' ? 'mp3' : 'wav', audioBlob, srtText: String(srtText || '')
     };

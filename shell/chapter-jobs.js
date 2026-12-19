@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createHash, randomUUID } = require('node:crypto');
+const { createHash, randomInt, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const { readFile, lstat: statFile } = require('node:fs/promises');
 const { encodeMp3FromTimeline, buildStemsZip } = require('./audio-export');
@@ -78,7 +78,24 @@ async function writeWavStream(target, completed, gapSamples, wavHeader) {
   }
 }
 
-function createChapterJobs({ root, chapter, audio, request, createRequest, modelPath, archiveOutput }) {
+function describeSpeakers(pieces, names, longform = false) {
+  const speakers = new Map();
+  for (const piece of pieces) {
+    if (!speakers.has(piece.speakerId)) speakers.set(piece.speakerId, piece);
+  }
+  const voiceRefs = [...speakers.values()].map(({ speakerName, voiceId }) => {
+    if (voiceId && names && !names.has(voiceId)) {
+      throw new Error('「' + speakerName + '」的音色缺失，请重新选择后再生成。');
+    }
+    const displayName = voiceId ? names?.get(voiceId) || voiceId : '模型默认音色';
+    return { role: longform ? '' : speakerName, voiceId, displayName };
+  });
+  const voice = voiceRefs.map(ref => [ref.role, ref.displayName].filter(Boolean).join(' · ')).join(' / ');
+  return { voice, voiceRefs };
+}
+
+function createChapterJobs({ root, chapter, audio, request, createRequest, modelPath, archiveOutput, resolveVoices,
+  spokenSnapshot = () => text => text, materialVersion = () => '' }) {
   fs.mkdirSync(root, { recursive: true });
   const jobs = new Map();
   let active = null;
@@ -139,9 +156,52 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     return { title, source, mode: input.mode === 'novel' ? 'novel' : 'script', ranges, workspace };
   }
 
+  function playbackPieces(job) {
+    const pieces = chapter.prepare(job.chapter);
+    if (job.takeKeys?.length === pieces.length) {
+      pieces.forEach((piece, i) => { piece.key = job.takeKeys[i]; });
+    }
+    return pieces;
+  }
+
+  // Only desktop longform jobs have one narrator and one part per editor row.
+  // Leave pre-upgrade keys readable for playback until the next synthesis.
+  function longformKeys(spec, model, speak) {
+    const version = materialVersion(spec.roles[0].voiceId.trim());
+    return chapter.prepare(spec).map(p =>
+      hash(JSON.stringify([p.key, speak(p.text), model, version])));
+  }
+
+  function alignLongform(old, spec, redo) {
+    if (old.origin !== 'desktop' || old.editor?.workspace !== 'longform' ||
+        old.chapter.roles.length !== 1 || spec.roles.length !== 1 || spec.roles[0].id !== chapter.narratorId) {
+      throw new JobError(400, 'invalid_longform', '请从单音色长文工程更新文稿。');
+    }
+    const previous = old.chapter.segments;
+    const matches = audio.alignSegments(previous, spec.segments);
+    let next = 1 + Math.max(...previous.map((s, i) => s.slot ?? i));
+    spec.segments.forEach((segment, index) => {
+      const from = matches[index];
+      segment.slot = from < 0 ? next++ : previous[from].slot ?? from;
+      if (index !== redo && from >= 0) segment.seed = previous[from].seed;
+    });
+    if (next > 1000001) throw new JobError(400, 'invalid_slot', '段落编号已用完，请全部重新生成。');
+  }
+
+  function planLongform(id, input) {
+    const old = get(id);
+    if (busy(old)) throw new JobError(409, 'job_busy', '请先等任务停止。');
+    const spec = chapterData(input, false);
+    alignLongform(old, spec);
+    const model = modelPath();
+    const takeKeys = longformKeys(spec, model, spokenSnapshot());
+    const readySegments = ready({ id, chapter: spec, takeKeys }).readySegments;
+    return { readySegments, modelChanged: old.model !== model, legacy: !old.takeKeys };
+  }
+
   function ready(job) {
     const running = active?.id === job.id ? active : null;
-    const pieces = running?.pieces || chapter.prepare(job.chapter);
+    const pieces = running?.pieces || playbackPieces(job);
     const counts = new Map();
     let completed = 0;
     let contiguous = 0;
@@ -209,9 +269,16 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     active = { id: job.id, controller };
     try {
       job.state = 'running';
-      save(job);
       if (job.model !== modelPath()) throw new Error('当前模型与任务原用模型不同，请切回原模型后继续。');
-      const pieces = chapter.prepare(job.chapter);
+      const speak = spokenSnapshot();
+      if (job.editor?.workspace === 'longform' && job.origin === 'desktop' && job.chapter.roles.length === 1) {
+        job.takeKeys = longformKeys(job.chapter, job.model, speak);
+      }
+      save(job);
+      const pieces = playbackPieces(job);
+      const names = pieces.some(p => p.voiceId) ? await resolveVoices?.() : null;
+      const attribution = describeSpeakers(pieces, names, job.editor?.workspace === 'longform');
+      controller.signal.throwIfAborted();
       const clips = loadParts(job, pieces);
       const stored = new Map(clips);
       Object.assign(active, { pieces, stored });
@@ -222,14 +289,26 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
           stored.set(key, clip);
         }
       };
-      await chapter.synthesize(pieces, clips, job.chapter.pauseMs, createRequest?.() || request, controller.signal, index => {
+      const redo = job.redoSegment ?? null;
+      // Files and pronunciation rules can change while this job waits in the queue.
+      if (job.fromOutput && redo !== null && pieces.some(p => p.segmentIndex !== redo && !clips.has(p.key))) {
+        throw new Error('其他段落的录音已不可用，请核对原稿和配音设置后重新生成。');
+      }
+      // A forced retake still runs when its seed repeats. Changed dictionary
+      // entries or missing files elsewhere must also be filled on this pass.
+      if (job.takeKeys && redo !== null) {
+        for (const piece of pieces) if (piece.segmentIndex === redo) clips.delete(piece.key);
+      }
+      await chapter.synthesize(pieces, clips, job.chapter.pauseMs, createRequest?.(speak) || request, controller.signal, index => {
         if (index === null) saveParts();
         job.currentSegment = index === null ? null : index + 1;
-      }, job.redoSegment ?? null);
+      }, job.takeKeys ? null : redo);
       saveParts();
       job.redoSegment = null;
+      delete job.fromOutput;
       controller.signal.throwIfAborted();
       const time = chapter.timeline(pieces, clips, job.chapter.pauseMs, job.includeSpeakers);
+      if (time.samples > audio.maxSamples) throw new Error('本次音频超过 20 分钟上限，请缩短停顿或拆分文稿。');
       if (time.completed.length === pieces.length) {
         const wavPath = path.join(folder(job.id), 'chapter.wav');
         await writeWavStream(wavPath, time.completed, time.gapSamples, audio.wavHeader);
@@ -239,15 +318,16 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
         job.archiveWarning = '';
         if (archiveOutput) {
           try {
+            const projectRef = linkRecording(job, pieces, time.completed);
             archiveOutput({
               title: job.editor?.title,
               source: job.editor?.workspace === 'longform' ? '单音色长文' : '章节配音',
-              voice: job.chapter.roles.map(role => role.name).join(' / '),
+              ...attribution,
               text: job.editor?.source || pieces.map(part => part.text).join(' '),
               durationSec: time.samples / audio.sampleRate,
               audioBuffer: await readFile(wavPath),
               srtText
-            });
+            }, projectRef);
           } catch (error) {
             if (error?.code === 'OUTPUT_INDEX_UNSAFE') {
               job.archiveWarning = error.message + '本次未归档，仍可从工程导出音频和字幕。';
@@ -313,7 +393,7 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     return describe(record);
   }
 
-  function revise(id, input, draft = false) {
+  function revise(id, input, draft = false, fromOutput = false) {
     const old = get(id);
     if (busy(old)) throw new JobError(409, 'job_busy', '请先等任务停止，再修改章节。');
     const spec = chapterData(input, draft);
@@ -324,11 +404,15 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     }
     const includeSpeakers = input.includeSpeakers === true;
     if (draft && old.includeSpeakers === includeSpeakers && JSON.stringify(old.chapter) === JSON.stringify(spec)) {
-      const renamed = { ...old, editor, updatedAt: new Date().toISOString() };
+      const sameSource = old.editor?.source === editor.source && old.editor?.workspace === editor.workspace &&
+        JSON.stringify(old.editor?.ranges) === JSON.stringify(editor.ranges);
+      const renamed = { ...old, editor, recording: sameSource ? old.recording : undefined, updatedAt: new Date().toISOString() };
       save(renamed);
       jobs.set(id, renamed);
       return describe(renamed);
     }
+    const incremental = !draft && input.incremental === true && editor.workspace === 'longform';
+    if (incremental) alignLongform(old, spec, redoSegment);
     const selectedModel = modelPath();
     if (!draft && old.model && old.model !== selectedModel) {
       throw new JobError(409, 'model_changed', '请切回任务原用模型，或另开一个章节。');
@@ -336,12 +420,43 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     if (!draft) canQueue();
     const now = new Date().toISOString();
     const record = {
-      ...old, chapter: spec, editor, includeSpeakers,
+      ...old, chapter: spec, editor, includeSpeakers, recording: undefined,
+      fromOutput, takeKeys: incremental || (fromOutput && editor.workspace === 'longform')
+        ? longformKeys(spec, selectedModel, spokenSnapshot()) : undefined,
       model: old.model || (draft ? '' : selectedModel), redoSegment: draft ? null : redoSegment,
       state: draft ? 'draft' : 'queued', updatedAt: now, queuedAt: now, error: null
     };
-    save(record);
-    jobs.set(id, record);
+    if (fromOutput) {
+      const available = new Set(ready(record).readySegments);
+      if (spec.segments.some((_, i) => i !== redoSegment && !available.has(i))) {
+        throw new JobError(409, 'missing_takes', '其他段落的录音缺失或配音设置已变化，请在原稿中核对后生成。');
+      }
+    }
+    if (incremental && old.state === 'complete' && old.archiveWarning) {
+      // A failed archive leaves the project as the only exportable copy.
+      record.id = randomUUID();
+      record.createdAt = now;
+      record.archiveWarning = '';
+      delete record.requestId;
+      delete record.fingerprint;
+      fs.mkdirSync(folder(record.id));
+      try {
+        const previous = new Set(old.takeKeys);
+        for (const key of record.takeKeys) {
+          if (!previous.has(key)) continue;
+          const file = partPath(old.id, key);
+          const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+          if (stat?.isFile() && stat.size && stat.size % 2 === 0 && stat.size <= audio.maxSamples * 2) {
+            fs.copyFileSync(file, partPath(record.id, key), fs.constants.COPYFILE_EXCL);
+          }
+        }
+        save(record);
+      } catch (error) {
+        fs.rmSync(folder(record.id), { recursive: true, force: true });
+        throw error;
+      }
+    } else save(record);
+    jobs.set(record.id, record);
     if (!draft) queueMicrotask(pump);
     return describe(record);
   }
@@ -382,7 +497,7 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
       if (!file) throw unavailable();
       return readFile(file.path);
     }
-    const allPieces = chapter.prepare(job.chapter);
+    const allPieces = playbackPieces(job);
     const pieces = segment === undefined ? allPieces : allPieces.filter(part => part.segmentIndex === segment);
     const clips = loadParts(job, pieces);
     if (segment !== undefined && clips.size !== pieces.length) throw unavailable();
@@ -398,7 +513,7 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     const job = get(id);
     const unavailable = () => new JobError(404, 'artifact_not_found', '该任务的产物尚不可用。');
     if (job.state === 'draft') throw unavailable();
-    const pieces = chapter.prepare(job.chapter);
+    const pieces = playbackPieces(job);
     const clips = loadParts(job, pieces);
     const time = chapter.timeline(pieces, clips, job.chapter.pauseMs, speakers ?? job.includeSpeakers, { polish });
     if (!time.completed.length) throw unavailable();
@@ -429,14 +544,84 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
     return { deleted: true, id };
   }
 
-  function project(id) {
+  // Keep the time map in the project, not in every output list response.
+  function linkRecording(job, pieces, completed) {
+    const { source, ranges, workspace } = job.editor || {};
+    if (job.origin !== 'desktop' || !source) return;
+    const segments = job.chapter.segments;
+    if (workspace === 'longform') {
+      if (job.chapter.roles.length !== 1 || job.chapter.roles[0].id !== chapter.narratorId) return;
+      let lines;
+      try { lines = audio.splitScript(source); } catch { return; }
+      if (lines.length !== segments.length || lines.some((text, i) => text !== segments[i].text)) return;
+    } else if (!chapter.validRanges(source, segments, ranges)) return;
+    const renderId = randomUUID();
+    const ms = samples => Math.floor(samples * 1000 / audio.sampleRate);
+    const spans = completed.map(({ start, samples }, i) =>
+      [ms(start), Math.max(ms(start) + 1, ms(start + samples)), pieces[i].segmentIndex]);
+    job.recording = { renderId, spans };
+    return { id: job.id, renderId };
+  }
+
+  function checkRecording(job, renderId) {
+    if (!renderId || job.state !== 'complete' || job.recording?.renderId !== renderId) {
+      throw new JobError(409, 'stale_recording', '原工程已变更，请从最新成品回到原稿。此成品仍可播放和导出。');
+    }
+  }
+
+  function project(id, query) {
     const job = get(id);
-    return { job: describe(job), chapter: job.chapter, editor: job.editor || {},
+    let segmentIndex;
+    if (query?.has('renderId')) {
+      checkRecording(job, query.get('renderId'));
+      segmentIndex = 0;
+      if (query.has('start') || query.has('end')) {
+        const start = Number(query.get('start'));
+        const end = Number(query.get('end'));
+        const matches = job.recording.spans.filter(([a, b]) => a <= start && end <= b);
+        if (!query.get('start') || !Number.isInteger(start) || !Number.isInteger(end) ||
+            end <= start || matches.length !== 1) {
+          throw new JobError(409, 'unknown_cue', '字幕时间与原录音不匹配，请从成品列表打开原稿。');
+        }
+        segmentIndex = matches[0][2];
+      }
+    }
+    return { segmentIndex, job: describe(job), chapter: job.chapter, editor: job.editor || {},
       includeSpeakers: job.includeSpeakers };
   }
 
+  function retake(id, input) {
+    const old = get(id);
+    checkRecording(old, input?.renderId);
+    const index = input.segmentIndex;
+    const text = typeof input.text === 'string' ? input.text.trim() : '';
+    const { source, ranges, workspace } = old.editor;
+    const { segments } = chapter.restoreDocument(source, old.chapter.segments, ranges);
+    if (!Number.isInteger(index) || !segments[index] || !text) {
+      throw new JobError(400, 'invalid_segment', '请填写要重录的台词。');
+    }
+    const { start, end } = segments[index];
+    const nextSource = source.slice(0, start) + text + source.slice(end);
+    const delta = text.length - (end - start);
+    segments[index].text = text;
+    segments[index].seed = randomInt(1, 2147483647);
+    const nextRanges = segments.map((s, i) => [s.start + (i > index ? delta : 0), s.end + (i >= index ? delta : 0)]);
+    if (workspace === 'longform') {
+      let lines;
+      try { lines = audio.splitScript(nextSource); }
+      catch (error) { throw new JobError(400, 'invalid_source', error.message); }
+      if (lines.length !== segments.length || lines.some((line, i) => line !== segments[i].text)) {
+        throw new JobError(409, 'changed_split', '修改会改变分段，请在长文编辑框中修改并核对重录范围。');
+      }
+    }
+    const spec = { ...old.editor, ...old.chapter, source: nextSource, segments, ranges: nextRanges,
+      includeSpeakers: old.includeSpeakers, redoSegment: index };
+    revise(id, spec, false, true);
+    return project(id);
+  }
+
   return {
-    create, cancel, resume, revise, remove, status: id => describe(get(id)), artifact, artifactFile, stems, project,
+    create, cancel, resume, retake, revise, planLongform, remove, status: id => describe(get(id)), artifact, artifactFile, stems, project,
     taskStatus: () => [...jobs.values()].filter(job => busy(job) ||
       (job.state !== 'draft' && Date.now() - Date.parse(job.updatedAt) < 60000)).map(job => ({
       id: job.id, state: job.state, queuedAt: job.queuedAt, title: job.editor?.title || '未命名章节',
@@ -449,4 +634,4 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
   };
 }
 
-module.exports = { createChapterJobs, JobError };
+module.exports = { createChapterJobs, describeSpeakers, JobError };

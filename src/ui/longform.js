@@ -55,6 +55,31 @@ const BreezeLongform = (() => {
     return pieces;
   }
 
+  // Match each old take at most once, in reading order. Adjacent lines break
+  // ties between repeated sentences without sacrificing a longer match.
+  function alignSegments(before, after) {
+    const n = before.length, m = after.length;
+    const scores = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    const weight = 2 * Math.min(n, m) + 1;
+    function match(i, j) {
+      if (before[i].text !== after[j].text) return 0;
+      return weight + Number(before[i - 1]?.text === after[j - 1]?.text) +
+        Number(before[i + 1]?.text === after[j + 1]?.text) + scores[i + 1][j + 1];
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        scores[i][j] = Math.max(scores[i + 1][j], scores[i][j + 1], match(i, j));
+      }
+    }
+    const indices = Array(m).fill(-1);
+    for (let i = 0, j = 0; i < n && j < m && scores[i][j];) {
+      if (scores[i][j] === match(i, j)) indices[j++] = i++;
+      else if (scores[i][j] === scores[i + 1][j]) i++;
+      else j++;
+    }
+    return indices;
+  }
+
   function createJob(pieces, pauseMs) {
     return { pieces, gapSamples: pauseMs * sampleRate / 1000, completed: [], samples: 0 };
   }
@@ -361,7 +386,7 @@ const BreezeLongform = (() => {
 
   return {
     sampleRate, maxChars, maxDraftBytes, maxSamples,
-    splitScript, splitSubtitleText, createJob, runJob,
+    splitScript, alignSegments, splitSubtitleText, createJob, runJob,
     wavHeader, processClip, processTimeline, wav, srt, readPcm, encodeDraft, decodeDraft
   };
 })();

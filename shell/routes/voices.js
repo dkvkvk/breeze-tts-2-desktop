@@ -174,3 +174,12 @@ function remove(root, id) {
 
 module.exports = createVoiceRoutes;
 module.exports.remove = remove;
+module.exports.voiceNames = function voiceNames(root, voices) {
+  let meta;
+  try { meta = readMeta(root); }
+  catch { /* Unreadable notes should not prevent speech. */ }
+  return new Map(voices.map(({ id, metadata }) => {
+    const name = meta?.[id]?.displayName || metadata?.display_name;
+    return [id, typeof name === 'string' && name.trim() ? name.trim() : id];
+  }));
+};

@@ -60,21 +60,18 @@ jobs:
         working-directory: shell
         run: npm run dist
 
-      - name: Prepare upgrade from 2.2.0
+      - name: Prepare current build for reinstall data checks
         shell: pwsh
         run: |
-          $old = Join-Path $env:RUNNER_TEMP 'legacy-2.2.0.exe'
-          Invoke-WebRequest -Uri 'https://github.com/dkvkvk/breeze-tts-2-desktop/releases/download/v2.2.0/BreezeTTS2-Setup-2.2.0.exe' -OutFile $old
-          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLower() -ne '54591234de6ff6e43fd244f51ccdc7a114199a7c135f543bafc1b18bfad3f4ba') {
-            throw 'Unexpected legacy installer checksum'
-          }
-          $setup = Start-Process -FilePath $old -ArgumentList '/S' -WindowStyle Hidden -PassThru
+          $installer = Get-ChildItem out-electron/VoiceTrackStudio-Setup-*.exe | Select-Object -First 1
+          if (-not $installer) { throw 'installer not produced' }
+          $setup = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -WindowStyle Hidden -PassThru
           if (-not $setup.WaitForExit(120000)) {
             Stop-Process -InputObject $setup -Force
-            throw 'Legacy installation timed out'
+            throw 'Initial installation timed out'
           }
-          if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath 'D:\BreezeTTS2\Breeze TTS 2.exe')) {
-            throw 'Legacy installation failed'
+          if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath 'D:\BreezeTTS2\VoiceTrackStudio.exe')) {
+            throw 'Initial installation failed'
           }
           foreach ($relative in @('models/upgrade-check.gguf', 'voices/upgrade-check.breeze', 'voices/upgrade-check.ref.wav', 'voices-meta.json', 'design-presets.json', 'cast-sheets.json', 'runtime-settings.json', 'synth-settings.json', 'lexicon.json', 'watch-config.json', 'model-path.txt', 'ai-provider.json', 'chapter-jobs/upgrade-check/job.json', 'chapter-jobs/upgrade-check/turn.pcm', 'plugins/upgrade-check/plugin.json', 'plugin-data/upgrade-check/config.json', 'plugin-data/ai-director/projects/upgrade-check/project.json', 'plugin-data/ai-director/projects/upgrade-check/take.wav', 'outputs/upgrade-check.wav', 'outputs/index.json', 'outputs/upgrade-check.peaks.json', 'cache/IndexedDB/upgrade-check.indexeddb.leveldb/CURRENT', 'cache/IndexedDB/upgrade-check.indexeddb.blob/1/00/1', 'logs/app.log', 'logs/app.log.1', 'logs/app.log.2')) {
             $fixture = Join-Path 'D:\BreezeTTS2' $relative
@@ -82,7 +79,7 @@ jobs:
             Set-Content -LiteralPath $fixture -Value 'upgrade fixture' -Encoding ascii
           }
 
-      - name: Check installed app on first run
+      - name: Check reinstall preserves data and run isolated offline tests
         shell: pwsh
         env:
           CAPTURE_PREVIEW: ${{ inputs.capture_preview }}

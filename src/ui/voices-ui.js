@@ -1,11 +1,42 @@
 'use strict';
 
+function shortVoiceId(id) {
+  return id.length > 16 ? id.slice(-8) : id;
+}
+
+function labelVoices(voices) {
+  const counts = new Map(), codes = new Map();
+  for (const v of voices) {
+    const name = v.metadata.display_name;
+    counts.set(name, (counts.get(name) || 0) + 1);
+    const code = shortVoiceId(v.id);
+    codes.set(code, (codes.get(code) || 0) + 1);
+  }
+  for (const v of voices) {
+    const name = v.metadata.display_name;
+    const code = shortVoiceId(v.id);
+    v.shortId = codes.get(code) > 1 ? v.id : code;
+    v.label = counts.get(name) > 1 ? name + ' · #' + v.shortId : name;
+  }
+  return voices;
+}
+
+function restoreVoiceSelection(select, id) {
+  if (id && !Array.from(select.options).some(o => o.value === id)) {
+    const missing = new Option('音色缺失 · #' + shortVoiceId(id) + '（请重选）', id);
+    missing.dataset.missing = 'true';
+    missing.title = id;
+    select.add(missing);
+  }
+  select.value = id || '';
+}
+
 function filterLibrary(voices, { query = '', tag = '', favorites = false }) {
   const terms = query.trim().toLowerCase().split(/\s+/);
   return voices.filter(v => {
     const m = v.library || {};
     if (!v.saved || (favorites && !m.favorite) || (tag && !m.tags?.includes(tag))) return false;
-    const haystack = [v.id, v.description, v.metadata?.display_name, m.note, ...(m.tags || [])].join(' ').toLowerCase();
+    const haystack = [v.id, v.shortId && '#' + v.shortId, v.description, v.metadata?.display_name, m.note, ...(m.tags || [])].join(' ').toLowerCase();
     return terms.every(term => haystack.includes(term));
   }).sort((a, b) => Number(Boolean(b.library?.favorite)) - Number(Boolean(a.library?.favorite)));
 }
@@ -31,7 +62,7 @@ function createPreviewCache(limit = 24, dispose = () => {}) {
     clear() { for (const key of items.keys()) remove(key); }
   };
 }
-if (typeof module === 'object') module.exports = { filterLibrary, createPreviewCache };
+if (typeof module === 'object') module.exports = { labelVoices, shortVoiceId, filterLibrary, createPreviewCache };
 
 function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   const { api, el, bus, blobRegistry } = VoiceTrackCore;
@@ -61,16 +92,16 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       api.json('/local/voices-meta').catch(error => { toast(error.message); return {}; })
     ]);
     if (request !== libraryLoad) return state.voices;
-    state.voices = (Array.isArray(list) ? list : []).map(v => {
+    state.voices = labelVoices((Array.isArray(list) ? list : []).map(v => {
       const library = Object.hasOwn(meta, v.id) ? meta[v.id] : {};
       return { ...v, library, metadata: { ...v.metadata, display_name: library.displayName || v.metadata?.display_name || v.id } };
-    });
+    }));
     renderVoices();
     bus.emit('voices:changed', state.voices);
     return state.voices;
   }
 
-  const voiceDisplayName = v => v?.metadata?.display_name || v?.id || '';
+  const voiceDisplayName = v => v?.label || v?.metadata?.display_name || v?.id || '';
 
   function stopLibPreview() {
     libPreviewAbort?.abort();
@@ -136,7 +167,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   }
   function edit(v) {
     const m = v.library;
-    const name = el('input', { value: voiceDisplayName(v), maxlength: 80, required: true });
+    const name = el('input', { value: v.metadata.display_name, maxlength: 80, required: true });
     const tags = el('input', { value: (m.tags || []).join('，'), placeholder: '女声，旁白，英语' });
     const note = el('textarea', { maxlength: 500, rows: 3 }, m.note || '');
     const save = el('button', { class: 'btn btn-primary', type: 'submit' }, '保存');
@@ -184,7 +215,13 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       id.className = 'lib-id';
       id.textContent = voiceDisplayName(v);
       if (!v.saved) { var c = document.createElement('span'); c.className = 'lib-cached'; c.textContent = '缓存'; id.appendChild(c); }
+      id.title = v.id;
       left.appendChild(id);
+      const imported = new Date(v.metadata.imported_at || '');
+      const info = [];
+      if (v.label === v.metadata.display_name) info.push('#' + v.shortId);
+      if (Number.isFinite(imported.getTime())) info.push('导入于 ' + imported.toLocaleString('zh-CN', { hour12: false }));
+      if (info.length) left.append(el('div', { class: 'lib-desc', title: v.id }, info.join(' · ')));
       var d = document.createElement('div');
       d.className = 'lib-desc';
       d.textContent = v.description || (v.ref_text ? ('「' + String(v.ref_text).slice(0, 40) + '」') : '无描述');
@@ -249,7 +286,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       var sel = $(pair[0]);
       var prev = sel.value;
       sel.innerHTML = '';
-      if (!opts.length) {
+      if (!opts.length && !prev) {
         var o = document.createElement('option');
         o.value = ''; o.textContent = '（音色库为空）';
         sel.appendChild(o);
@@ -260,14 +297,14 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
         o.value = o1.id; o.textContent = o1.t;
         sel.appendChild(o);
       });
-      if (prev && opts.some(function (x) { return x.id === prev; })) sel.value = prev;
+      if (prev) restoreVoiceSelection(sel, prev);
     });
     [['r-voice', '不使用（仅靠指令）'], ['b-voice', '使用模型默认音色']].forEach(function (pair) {
       var select = $(pair[0]);
       var previous = select.value;
       select.replaceChildren(new Option(pair[1], ''));
       opts.forEach(function (option) { select.add(new Option(option.t, option.id)); });
-      if (opts.some(function (option) { return option.id === previous; })) select.value = previous;
+      restoreVoiceSelection(select, previous);
     });
   }
 
@@ -275,16 +312,11 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   var impQueue = [];
   var IMP_MAX_SECONDS = 30;
 
-  // The engine treats "name" as a file identifier. Keep the original label
-  // separately so non-ASCII names and repeated imports survive a restart.
-  function appendVoiceIdentity(form, displayName, reserved = new Set()) {
-    const free = /^[a-zA-Z0-9_-]{1,64}$/.test(displayName) &&
-      !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(displayName) &&
-      !reserved.has(displayName.toLowerCase()) && !state.voices.some(v => v.id.toLowerCase() === displayName.toLowerCase());
-    const id = free ? displayName : 'voice-' + crypto.randomUUID();
-    reserved.add(id.toLowerCase());
+  // A removed voice may still be referenced by projects or retained on disk.
+  function appendVoiceIdentity(form, displayName) {
+    const id = 'voice-' + crypto.randomUUID();
     form.set('name', id);
-    form.set('metadata', JSON.stringify({ display_name: displayName }));
+    form.set('metadata', JSON.stringify({ display_name: displayName, imported_at: new Date().toISOString() }));
     return id;
   }
 
@@ -303,9 +335,13 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     row.className = 'imp-row';
     var head = document.createElement('div');
     head.className = 'imp-row-head';
-    var nm = document.createElement('div');
+    var nm = document.createElement('input');
+    nm.type = 'text';
+    nm.maxLength = 80;
+    nm.setAttribute('aria-label', '导入音色名称');
+    nm.oninput = () => { it.name = nm.value.trim(); };
     nm.className = 'imp-row-name';
-    nm.textContent = it.name;
+    nm.value = it.name = it.name.slice(0, 80);
     nm.title = it.file ? it.file.name : it.name;
     var meta = document.createElement('div');
     meta.className = 'imp-row-meta';
@@ -323,7 +359,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     st.textContent = '读取中';
 
     row.appendChild(head); row.appendChild(txt); row.appendChild(st);
-    it.el = { row: row, meta: meta, state: st, text: txt };
+    it.el = { name: nm, row: row, meta: meta, state: st, text: txt };
     $('imp-list').appendChild(row);
     return it;
   }
@@ -331,6 +367,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   function impUpdate(it) {
     if (!it.el) return;
     var st = it.el.state, meta = it.el.meta;
+    it.el.name.disabled = it.status !== 'ready';
     if (it.status === 'reading') { st.className = 'imp-state'; st.textContent = '读取中'; meta.textContent = '解码中…'; return; }
     if (it.status === 'error') { st.className = 'imp-state err'; st.textContent = '失败'; meta.textContent = it.error || '无法解码'; return; }
     if (it.status === 'running') { st.className = 'imp-state'; st.textContent = '导入中'; return; }
@@ -383,11 +420,11 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     }).then(function (pack) {
       var meta = pack.meta || {};
       holder.file = pack.file;
-      if (typeof meta.name === 'string' && meta.name.trim()) holder.name = meta.name.trim();
+      if (typeof meta.name === 'string' && meta.name.trim()) holder.name = meta.name.trim().slice(0, 80);
       if (typeof meta.description === 'string') holder.description = meta.description.trim();
       holder.refText = meta.ref_text || '';
       if (holder.el.text) holder.el.text.value = holder.refText;
-      if (holder.el.row.firstChild.firstChild) holder.el.row.firstChild.firstChild.textContent = holder.name;
+      holder.el.name.value = holder.name;
       return BreezeAudio.prepare(pack.file, IMP_MAX_SECONDS);
     }).then(function (res) {
       holder.blob = res.blob; holder.seconds = res.seconds; holder.trimmed = res.trimmed; holder.status = 'ready';
@@ -415,6 +452,8 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   function impRun() {
     var todo = impQueue.filter(function (it) { return it.status === 'ready'; });
     if (!todo.length) { toast('没有待导入的文件'); return; }
+    const unnamed = todo.find(it => !it.name);
+    if (unnamed) { toast('请填写音色名称。'); unnamed.el.name.focus(); return; }
     var missingText = todo.filter(function (it) { return !String(it.refText || '').trim(); });
     if (missingText.length) {
       toast('还有 ' + missingText.length + ' 个文件未填写参考文本，请先补全逐字稿。');
@@ -423,13 +462,12 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     }
     $('imp-go').disabled = true;
     var ok = 0, fail = 0;
-    const reserved = new Set();
     var chain = Promise.resolve();
     todo.forEach(function (it) {
       chain = chain.then(function () {
         it.status = 'running'; impUpdate(it);
         var fd = new FormData();
-        const id = appendVoiceIdentity(fd, it.name, reserved);
+        const id = appendVoiceIdentity(fd, it.name);
         fd.append('ref_audio', it.blob, id + '.wav');
         fd.append('ref_text', it.refText || '');
         if (it.description) fd.append('description', it.description.slice(0, 1000));

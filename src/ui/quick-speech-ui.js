@@ -91,7 +91,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
   var PREBUFFER_SAMPLES = Math.round(SR * 0.75);
 
   function streamSpeech(url, form, ui, onDone, opts) {
-    if (state.job) { toast('已有合成任务，完成或停止后再生成。'); return; }
+    if (busy()) { toast('已有合成任务，完成或停止后再生成。'); return; }
     opts = opts || {};
     var parts = [];
     var originalText = form.get('text') || opts.saveText || '';
@@ -110,6 +110,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     var ac = new AbortController();
     resetPlayback();
     ui.player?.pause();
+    referenceUI?.pause();
     state.job = { ui, ac };
     if (!ui.out.closest('[data-panel]')?.hidden) state.monitor = ui;
     ui.stop.disabled = false;
@@ -139,6 +140,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     player.onplay = function () {
       if (ui.player !== player || ui.out.closest('[data-panel]')?.hidden) return player.pause();
       if (state.monitor === ui) resetPlayback();
+      referenceUI?.pause();
       updateStop(ui);
     };
     player.onpause = player.onended = function () { updateStop(ui); };
@@ -201,9 +203,8 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       var fd = new FormData();
       fd.append('ref_audio', finalBlob, safeId + '.wav');
       fd.append('ref_text', String(spoken).trim());
-      fd.append('name', safeId + '-' + Math.random().toString(36).slice(2, 6));
+      voicesUI.appendVoiceIdentity(fd, displayName);
       if (opts.saveDescription) fd.append('description', String(opts.saveDescription).slice(0, 1000));
-      fd.append('metadata', JSON.stringify({ display_name: displayName }));
       fetch('/api/voices', { method: 'POST', body: fd })
         .then(function (r) { if (!r.ok) throw new Error('保存失败 HTTP ' + r.status); return r.json(); })
         .then(() => voicesUI.keepReference(fd.get('name'), finalBlob))
@@ -289,6 +290,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
             title: opts.archiveTitle || '',
             source: source,
             voice: archiveVoice,
+            voiceRefs: voiceId ? [{ voiceId, displayName: archiveVoice }] : undefined,
             text: originalText,
             durationSec: audio,
             format: 'wav',
@@ -489,10 +491,13 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     };
   }
 
+  let referenceUI;
+  const busy = () => Boolean(state.job || referenceUI?.busy());
   var cloneMode = 'library';
   function syncCloneMode() {
     $('c-library').hidden = cloneMode !== 'library';
     $('c-upload').hidden = cloneMode !== 'upload';
+    referenceUI?.mode(cloneMode === 'upload');
     Array.prototype.forEach.call(document.querySelectorAll('#c-src .seg-item'), function (b) {
       b.classList.toggle('is-on', b.dataset.mode === cloneMode);
     });
@@ -503,25 +508,25 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     Array.prototype.forEach.call(document.querySelectorAll('#c-src .seg-item'), function (b) {
       b.onclick = function () { cloneMode = b.dataset.mode; syncCloneMode(); };
     });
-    function prepareUploadWav(file, maxSec) {
-      return BreezeAudio.prepare(file, maxSec).then(function (res) {
-        var base = String(file.name || 'audio').replace(/\.[^.]+$/, '') || 'audio';
-        return new File([res.blob], base + '.wav', { type: 'audio/wav' });
-      });
-    }
+    referenceUI = bindCloneReference({
+      $, ui: u, toast, busy, resetPlayback,
+      trialForm: (text, file, transcript) => buildSpeechForm(text, '', '', file, transcript, readGenOpts('c'))
+    });
 
-    $('c-save').onclick = async function () {
+    async function saveVoice(apply) {
+      if (busy()) return toast('请等待当前合成结束后再保存。');
+      if (apply && $('b-voice').disabled) return toast('长文正在处理，请稍后再应用音色。');
       var file = fileOf($('c-file'));
       var refText = $('c-reftext').value.trim();
       var name = $('c-name').value.trim();
       if (!file) { toast('请先选择参考音频'); return; }
       if (!refText) { toast('逐字稿必须填写'); return; }
-      if (!name) { toast('请填写保存名'); return; }
+      if (!name) { $('c-name').focus(); toast('请填写保存名'); return; }
       const description = $('c-desc').value.trim();
-      $('c-save').disabled = true;
+      $('c-apply').disabled = $('c-save').disabled = true;
       setStatus('busy', '正在转码并保存音色');
       try {
-        const wavFile = await prepareUploadWav(file, 30);
+        const wavFile = referenceUI.reference();
         const f = new FormData();
         const id = voicesUI.appendVoiceIdentity(f, name);
         f.append('ref_audio', wavFile, id + '.wav');
@@ -531,15 +536,35 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         const voiceId = saved.id || id;
         await voicesUI.keepReference(voiceId, wavFile);
         await loadVoices();
-        if (cloneMode === 'upload') $('c-voice').value = voiceId;
+        if (!referenceUI.isCurrent(wavFile) || $('c-reftext').value.trim() !== refText ||
+            $('c-upload').hidden || $('c-upload').closest('[data-panel]').hidden) {
+          return toast('已保存「' + name + '」。');
+        }
+        $('c-voice').value = voiceId;
+        if (apply) {
+          const target = $('b-voice');
+          if (target.disabled || !Array.from(target.options).some(option => option.value === voiceId)) {
+            return toast('已保存音色，长文暂时无法应用，请稍后在长文中选择。');
+          }
+          target.value = voiceId;
+          target.dispatchEvent(new Event('change'));
+          if (!$('b-text').value.trim() && $('c-text').value.trim()) {
+            $('b-text').value = $('c-text').value;
+            $('b-text').dispatchEvent(new Event('input'));
+          }
+          switchTab('longform');
+          return toast('已选用「' + name + '」，确认文稿后即可生成。');
+        }
         toast('已保存「' + name + '」，可切换到音色库使用。');
       } catch (e) {
         toast('保存音色失败：' + e.message);
       } finally {
-        $('c-save').disabled = false;
+        $('c-apply').disabled = $('c-save').disabled = false;
         if (!state.job) setStatus('ok', '就绪');
       }
-    };
+    }
+    $('c-save').onclick = () => saveVoice(false);
+    $('c-apply').onclick = () => saveVoice(true);
     var exportBtv = $('c-export-btv');
     if (exportBtv) {
       exportBtv.onclick = function () {
@@ -550,9 +575,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         if (!file) { toast('请先选择参考音频'); return; }
         if (!refText) { toast('请先填写与录音一致的逐字稿'); return; }
         exportBtv.disabled = true;
-        BreezeAudio.prepare(file, 30).then(function (res) {
-          return res.blob.arrayBuffer();
-        }).then(function (wavBuf) {
+        Promise.resolve().then(() => referenceUI.reference().arrayBuffer()).then(function (wavBuf) {
           var meta = JSON.stringify({ name: name, ref_text: refText, description: desc, audio: 'ref.wav' }, null, 2) + '\n';
           var zipBlob = BreezeAudio.buildZip([
             { name: 'voice.json', data: new TextEncoder().encode(meta) },
@@ -570,6 +593,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       if (!text) { toast('台词不能为空'); return; }
       var opts = readGenOpts('c');
       if (cloneMode === 'library') {
+        if ($('c-voice').selectedOptions[0]?.dataset.missing) return toast('原音色缺失，请重新选择。');
         var vid = $('c-voice').value;
         if (!vid) { toast('音色库为空，请改用上传录音'); return; }
         streamSpeech('/api/speech', buildSpeechForm(text, '', vid, null, '', opts), u);
@@ -579,9 +603,10 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         if (!file) { toast('请先选择参考音频'); return; }
         if (!refText) { toast('逐字稿必须填写'); return; }
         const archiveVoice = $('c-name').value.trim() || '上传录音';
-        prepareUploadWav(file, 30).then(function (wavFile) {
+        try {
+          const wavFile = referenceUI.reference();
           streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText, opts), u, null, { archiveVoice });
-        }).catch(function (e) { toast('参考音频解码失败：' + String((e && e.message) || e)); });
+        } catch (error) { toast(error.message); }
       }
     };
   }
@@ -597,6 +622,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       var text = $('r-text').value.trim();
       if (!text) { toast('台词不能为空'); return; }
       var inst = $('r-inst').value.trim();
+      if ($('r-voice').selectedOptions[0]?.dataset.missing) return toast('原音色缺失，请重新选择。');
       var vid = $('r-voice').value;
       streamSpeech('/api/speech', buildSpeechForm(text, inst, vid, null, '', readGenOpts('r')), u, null, {
         saveText: vid ? '' : text, saveDescription: inst
@@ -615,5 +641,5 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     bindDirect();
   }
 
-  return { bind, ui, stopStream, streamSpeech, syncCloneMode, buildSpeechForm, fileOf, spokenText, resetPlayback, busy: () => Boolean(state.job) };
+  return { bind, ui, stopStream, streamSpeech, syncCloneMode, buildSpeechForm, fileOf, spokenText, resetPlayback, busy };
 }

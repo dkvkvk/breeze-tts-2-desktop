@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { timingSafeEqual } = require('node:crypto');
 const { setTimeout: sleep } = require('node:timers/promises');
+const { voiceNames } = require('./routes/voices');
 const { createChapterJobs, JobError } = require('./chapter-jobs');
 const { createChapterAI } = require('./chapter-ai');
 
@@ -12,6 +13,12 @@ const { streamFile, attachment, meterHeaders } = require('./routes/http-utils');
 const { Worker } = require('node:worker_threads');
 const formats = { wav: 'chapter.wav', mp3: 'chapter.mp3', stems: 'chapter-stems.zip' };
 const presetNames = ['raw', 'audiobook', 'podcast'];
+
+function fileVersion(file) {
+  if (!file) return '';
+  const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+  return stat?.isFile() ? stat.size + ':' + stat.mtimeNs : '';
+}
 
 function requireValid(value) {
   if (!value) throw new JobError(400, 'invalid_parameter', '参数名称、类型或范围无效。');
@@ -61,13 +68,14 @@ function filterOutputs(url, store, base) {
   const items = store.list().items.filter(item => {
     if (source && item.source !== source) return false;
     if (favorite !== undefined && item.favorite !== (favorite === 'true')) return false;
-    const haystack = [item.title, item.voice, item.text, item.source, ...item.tags].join(' ').toLowerCase();
+    const haystack = [item.title, item.voice, item.text, item.source, ...item.tags,
+      ...(item.voiceRefs || []).flatMap(ref => [ref.role, ref.displayName, ref.voiceId])].join(' ').toLowerCase();
     return words.every(word => haystack.includes(word));
   });
   return {
     total: items.length,
-    items: items.slice(+offset, +offset + +limit).map(({ id, title, voice, source, favorite, format, bytes, createdAt, durationSec, tags, srtFile }) => ({
-      id, title, voice, source, favorite, format, bytes, createdAt, durationSec, tags,
+    items: items.slice(+offset, +offset + +limit).map(({ id, title, voice, voiceRefs, source, favorite, format, bytes, createdAt, durationSec, tags, srtFile }) => ({
+      id, title, voice, voiceRefs, source, favorite, format, bytes, createdAt, durationSec, tags,
       audioUrl: base + id + '/audio', srtUrl: srtFile ? base + id + '/srt' : null
     }))
   };
@@ -118,8 +126,19 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       chapter, audio,
       modelPath: () => backend.getPaths().modelPath || '',
       archiveOutput,
-      createRequest: () => {
-        const speak = spokenSnapshot();
+      resolveVoices: async () => {
+        // Older backends can accept voice_id without providing a list.
+        const voices = await listVoices(true).catch(() => null);
+        return voices && voiceNames(backend.getPaths().dataRoot, voices);
+      },
+      spokenSnapshot,
+      materialVersion: voiceId => {
+        const { modelPath, voicesDir, dataRoot } = backend.getPaths();
+        const file = /^[A-Za-z0-9._-]{1,128}$/.test(voiceId)
+          ? path.join(voicesDir || path.join(dataRoot, 'voices'), voiceId + '.breeze') : '';
+        return [fileVersion(modelPath), fileVersion(file)];
+      },
+      createRequest: speak => {
         return async (piece, signal) => {
           const form = new FormData();
           form.append('text', speak(piece.text));
@@ -140,15 +159,24 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
     });
   }
 
-  async function listVoices() {
+  async function listVoices(includeCached = false) {
     try {
       const upstream = await fetch(inferUrl() + '/v1/voices', { signal: AbortSignal.timeout(5000) });
       if (!upstream.ok) throw new Error('Voice list unavailable');
       const voices = await upstream.json();
-      return voices.filter(voice => voice.saved);
+      if (!Array.isArray(voices)) throw new Error('Invalid voice list');
+      return includeCached ? voices : voices.filter(voice => voice.saved);
     } catch {
       throw new JobError(503, 'engine_unavailable', '请先加载配音模型，读取可用音色。');
     }
+  }
+
+  async function namedVoices() {
+    const voices = await listVoices();
+    const names = voiceNames(backend.getPaths().dataRoot, voices);
+    return voices.map(({ id }) => ({
+      id, name: names.get(id).replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 120) || id
+    }));
   }
 
   function initAI() {
@@ -156,9 +184,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
       root: backend.getPaths().dataRoot,
       chapter: require(path.resolve(uiDir, 'chapter.js')),
       secureStorage,
-      listVoices: async () => (await listVoices()).map(({ id, metadata }) => ({
-        id, name: typeof metadata?.display_name === 'string' ? metadata.display_name : id
-      }))
+      listVoices: namedVoices
     });
     return chapterAI;
   }
@@ -327,12 +353,8 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         return json(res, { apiVersion: 1, modelPresent: status.modelPresent, serverReady: status.serverReady });
       }
       if (pathname === '/api/v1/voices' && method === 'GET') {
-        const names = url.searchParams.get('names') === '1';
-        return json(res, (await listVoices()).map(({ id, metadata }) => {
-          const name = typeof metadata?.display_name === 'string'
-            ? metadata.display_name.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim().slice(0, 120) : '';
-          return names ? { id, name: name || id } : { id };
-        }));
+        if (url.searchParams.get('names') === '1') return json(res, await namedVoices());
+        return json(res, (await listVoices()).map(({ id }) => ({ id })));
       }
       if (pathname === '/api/v1/jobs' && method === 'POST') {
         init();
@@ -349,10 +371,17 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
         init();
         return json(res, jobs.list());
       }
-      const route = pathname.match(/^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|resume|artifacts|project|partial|preview|stems)(?:\/([^/]+))?)?$/);
+      const route = pathname.match(/^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|resume|plan|retake|artifacts|project|partial|preview|stems)(?:\/([^/]+))?)?$/);
       if (route) {
         init();
         const [, id, action, filename] = route;
+        if (action === 'retake' && !filename && method === 'POST' && origin === 'desktop') {
+          checkAvailable();
+          return json(res, jobs.retake(id, await jsonBody(req)), 202);
+        }
+        if (action === 'plan' && !filename && method === 'POST' && origin === 'desktop') {
+          return json(res, jobs.planLongform(id, await jsonBody(req)));
+        }
         if (!action && method === 'GET') return json(res, jobs.status(id));
         if (!action && method === 'PATCH' && origin === 'desktop') {
           const body = await jsonBody(req);
@@ -364,7 +393,7 @@ function createAgentApi({ token, desktopToken, uiDir, backend, srvPort, json, fo
           return json(res, jobs.remove(id));
         }
         if (origin === 'desktop' && method === 'GET') {
-          if (action === 'project' && !filename) return json(res, jobs.project(id));
+          if (action === 'project' && !filename) return json(res, jobs.project(id, url.searchParams));
           if (action === 'preview' && /^(0|[1-9]\d{0,2})$/.test(filename || '')) {
             return await sendArtifact(res, id, 'chapter.wav', { segment: Number(filename) });
           }

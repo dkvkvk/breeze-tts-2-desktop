@@ -40,6 +40,7 @@ function bindLongform() {
   const voice = $('b-voice');
   const gap = $('b-gap');
   const go = $('b-go');
+  const full = $('b-full');
   const stop = $('b-stop');
   const player = $('b-player');
   const playAll = $('b-play');
@@ -60,7 +61,9 @@ function bindLongform() {
   let job = null;
   let jobPieces = [];
   let jobKey = '';
-  let segmentSeeds = [];
+  let planTimer, planGeneration = 0;
+  let plan = null;
+  let materialsChanged = false;
   let submitting = false;
   let locking = false;
   let importing = false;
@@ -104,6 +107,51 @@ function bindLongform() {
     return api + '/' + job.id + '/partial/chapter.' + ext + (query ? '?' + query : '');
   }
 
+  function buildSpec() {
+    const settings = inputs();
+    return {
+      title: name, workspace: 'longform', source: settings.text, mode: 'novel',
+      pauseMs: settings.pauseMs, includeSpeakers: false,
+      roles: [{ id: 'narrator', name: '旁白', voiceId: settings.voiceId, instruction: settings.instruction }],
+      segments: pieces.map(line => ({ speakerId: 'narrator', text: line }))
+    };
+  }
+
+  function schedulePlan() {
+    clearTimeout(planTimer);
+    const generation = ++planGeneration;
+    plan = null;
+    if (!job || isBusy() || submitting || importing || locking || !pieces.length ||
+        (sameSettings() && !materialsChanged)) return;
+    go.disabled = true;
+    go.textContent = '核对录音…';
+    planTimer = setTimeout(async () => {
+      try {
+        const result = await (await req(api + '/' + job.id + '/plan', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildSpec())
+        })).json();
+        if (generation !== planGeneration) return;
+        plan = result;
+        const reused = new Set(plan.readySegments);
+        const changed = pieces.map((_, i) => i + 1).filter(i => !reused.has(i - 1));
+        const count = changed.length;
+        const detail = count && reused.size ? '（第 ' + changed.slice(0, 8).join('、') + (count > 8 ? ' 等' : '') + ' 段）' : '';
+        const reason = plan.modelChanged ? '已更换模型。' : plan.legacy ? '旧工程缺少录音参数，首次更新需全部重录。' : '';
+        $('b-plan').textContent = reason + '沿用 ' + reused.size + ' 段，重录 ' + count + ' 段' + detail;
+        go.textContent = count ? (reused.size ? '只重录 ' + count + ' 段' : '重新生成') : '更新音频和字幕';
+        go.disabled = !count && sameSettings() && job.state === 'complete';
+        if (go.disabled) go.textContent = '已生成';
+        if (plan.legacy || plan.modelChanged || !reused.size) rows.forEach(({ redo }) => { redo.hidden = true; });
+        full.hidden = !reused.size;
+      } catch (error) {
+        if (generation !== planGeneration) return;
+        $('b-plan').textContent = '未能核对上次录音。' + error.message;
+        go.textContent = '重试核对';
+        go.disabled = false;
+      }
+    }, 220);
+  }
+
   function refresh() {
     try {
       pieces = BreezeLongform.splitScript(text.value);
@@ -120,6 +168,7 @@ function bindLongform() {
       lockVoice.disabled = running || importing;
     }
     go.disabled = running || importing || !pieces.length || (sameSettings() && job.state === 'complete');
+    full.hidden = !job || running || importing || !pieces.length;
     stop.disabled = submitting || !isBusy();
     saveDraft.disabled = importing || !pieces.length;
     go.textContent = canResume() ? '继续生成' : sameSettings() ? '已生成' : job ? '重新生成' : '开始生成';
@@ -132,9 +181,10 @@ function bindLongform() {
     list.hidden = progress.hidden = stale;
     if (stale) {
       if (!player.hidden) clearPlayer();
-      status.textContent = '文稿或配音设置已更改，请重新生成。恢复原设置后可继续使用上次的录音。';
+      status.textContent = '文稿或配音设置已更改。生成后可试听并导出新稿。';
     } else if (job && !submitting) showProgress();
     else if (submitting) status.textContent = '正在提交任务…';
+    schedulePlan();
   }
 
   function makeRows(segmentTexts) {
@@ -232,32 +282,18 @@ function bindLongform() {
     schedulePoll();
   }
 
-  async function startOrUpdate(redoSegment = null) {
+  async function startOrUpdate(redoSegment = null, force = false) {
     if (QuickSpeech.busy()) { toast('已有合成任务，完成或停止后再生成。'); return; }
     if (importing || submitting || locking || isBusy() || !pieces.length) return;
-    const settings = inputs();
+    if (voice.selectedOptions[0]?.dataset.missing) return toast('原音色缺失，请重新选择后再生成。');
     if (redoSegment !== null && !sameSettings()) return;
-    if (!sameSettings() || segmentSeeds.length !== pieces.length) segmentSeeds = pieces.map(() => undefined);
-    if (redoSegment !== null) {
-      segmentSeeds[redoSegment] = Math.floor(Math.random() * 999999) + 1;
-    }
-    const spec = {
-      title: name,
-      workspace: 'longform',
-      source: settings.text,
-      mode: 'novel',
-      pauseMs: settings.pauseMs,
-      includeSpeakers: false,
-      roles: [{ id: 'narrator', name: '旁白', voiceId: settings.voiceId, instruction: settings.instruction }],
-      segments: pieces.map((line, i) => {
-        const seg = { speakerId: 'narrator', text: line };
-        if (Number.isInteger(segmentSeeds[i])) seg.seed = segmentSeeds[i];
-        return seg;
-      })
-    };
-
-    const resuming = redoSegment === null && canResume();
-    const revising = Boolean(job) && (redoSegment !== null || sameSettings());
+    if (!force && job && (!sameSettings() || materialsChanged) && !plan) return schedulePlan();
+    const spec = buildSpec();
+    if (redoSegment !== null) spec.segments[redoSegment].seed = Math.floor(Math.random() * 999999) + 1;
+    const resuming = !force && redoSegment === null && !materialsChanged && canResume();
+    const revising = Boolean(job) && !force && (!plan || plan.readySegments.length > 0) &&
+      !plan?.modelChanged && !plan?.legacy;
+    if (revising && !resuming) spec.incremental = true;
     const route = resuming ? (api + '/' + job.id + '/resume')
       : revising ? (api + '/' + job.id)
       : api;
@@ -281,7 +317,8 @@ function bindLongform() {
       });
       job = await res.json();
       jobKey = settingsKey();
-      if (!revising || jobPieces.length !== pieces.length) makeRows(pieces);
+      materialsChanged = false;
+      if (!resuming) makeRows(spec.segments.map(segment => segment.text));
       try { localStorage.setItem(STORAGE_KEY, job.id); } catch (e) {}
     } catch (error) {
       errMsg = error.message;
@@ -307,25 +344,17 @@ function bindLongform() {
       const { chapter: spec, editor: meta, job: record } = await res.json();
       if (!spec || spec.roles?.length !== 1 || spec.roles[0]?.id !== 'narrator') return;
       if (text.value.trim()) return; // Don't overwrite if user already typed.
-      const role = spec.roles[0];
-      text.value = meta?.source || spec.segments.map(s => s.text).join('\n');
-      instruction.value = role.instruction || '';
-      gap.value = String(spec.pauseMs ?? 500);
-      if (role.voiceId && Array.from(voice.options).some(o => o.value === role.voiceId)) {
-        voice.value = role.voiceId;
-      }
-      name = meta?.title || record.title || 'breeze-单音色长文';
-      job = record;
-      segmentSeeds = spec.segments.map(segment => segment.seed);
-      jobKey = JSON.stringify({ ...inputs(), voiceId: role.voiceId || '' });
-      makeRows(spec.segments.map(s => s.text));
-      $('b-result').hidden = false;
-      refresh();
-      schedulePoll();
+      showProject({ chapter: spec, editor: meta, job: record });
     } catch (e) { /* Ignore offline/missing history on initial boot. */ }
   }
 
   VoiceTrackCore.bus.on('voices:changed', refresh);
+  for (const event of ['lexicon:changed', 'models:changed']) {
+    VoiceTrackCore.bus.on(event, () => {
+      if (job) materialsChanged = true;
+      refresh();
+    });
+  }
   text.addEventListener('input', refresh);
   instruction.addEventListener('input', refresh);
   voice.addEventListener('change', refresh);
@@ -399,9 +428,8 @@ function bindLongform() {
         text.value = draft.text;
         instruction.value = draft.instruction;
         gap.value = String(draft.pauseMs);
-        const foundVoice = Array.from(voice.options).some(option => option.value === draft.voiceId);
-        voice.value = foundVoice ? draft.voiceId : '';
-        if (!foundVoice) toast('草稿中的参考音色不在当前音色库，请重新选择。');
+        restoreVoiceSelection(voice, draft.voiceId);
+        if (voice.selectedOptions[0]?.dataset.missing) toast('草稿中的参考音色不在当前音色库，请重新选择。');
       } else {
         if (!BreezeLongform.splitScript(value).length) throw new Error('TXT 中没有可合成的台词。');
         text.value = value;
@@ -470,7 +498,39 @@ function bindLongform() {
   if (mp3) mp3.onclick = () => downloadOutput('mp3');
   subtitles.onclick = () => downloadOutput('srt');
   go.onclick = () => startOrUpdate(null);
+  full.onclick = () => startOrUpdate(null, true);
 
   refresh();
-  return restoreLastJob;
+  function showProject({ chapter: spec, editor: meta, job: record }) {
+    clearPlayer();
+    const role = spec.roles[0];
+    text.value = meta?.source || spec.segments.map(s => s.text).join('\n');
+    instruction.value = role.instruction || '';
+    gap.value = String(spec.pauseMs ?? 500);
+    restoreVoiceSelection(voice, role.voiceId);
+    name = meta?.title || record.title || 'breeze-单音色长文';
+    job = record;
+    materialsChanged = record.state === 'complete';
+    jobKey = JSON.stringify({ ...inputs(), voiceId: role.voiceId || '' });
+    makeRows(spec.segments.map(s => s.text));
+    $('b-result').hidden = false;
+    refresh();
+    schedulePoll();
+  }
+
+  const origin = {
+    busy: () => importing || submitting || locking || isBusy(),
+    dirty: () => job ? !sameSettings() : Boolean(text.value.trim() || instruction.value.trim()),
+    show(project, index) {
+      showProject(project);
+      try { localStorage.setItem(STORAGE_KEY, job.id); } catch (e) {}
+      if (index === undefined) return;
+      const { source, ranges } = project.editor;
+      const { start, end } = VoiceTrackChapter.restoreDocument(source, project.chapter.segments, ranges).segments[index];
+      text.focus();
+      text.setSelectionRange(start, end);
+      text.scrollIntoView({ block: 'center' });
+    }
+  };
+  return { restoreLastJob, origin };
 }

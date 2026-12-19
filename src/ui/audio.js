@@ -203,6 +203,7 @@
     prepare: prepare,
     encodeWav: encodeWav,
     decode: decode,
+    toMono24k: toMono24k,
     zipEntries: zipEntries,
     readEntry: readEntry,
     buildZip: buildZip

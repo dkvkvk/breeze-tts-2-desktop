@@ -6,6 +6,9 @@ const { randomUUID } = require('node:crypto');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { setTimeout: sleep } = require('node:timers/promises');
 
+const { describeSpeakers } = require('./chapter-jobs');
+const { voiceNames } = require('./routes/voices');
+
 const maxBytes = 10 * 1024 * 1024;
 const defaults = Object.freeze({
   enabled: false, inputDir: '', outputDir: '', castSheetName: '', mode: 'dialogue', format: 'wav',
@@ -180,7 +183,8 @@ async function renderDocument(opts, { name, data, config, signal, update }) {
   }
   const voicesResponse = await fetchEngine('voices');
   if (!voicesResponse.ok) throw new WatchError('无法读取音色库。');
-  const savedIds = (await voicesResponse.json()).filter(v => v.saved).map(v => v.id);
+  const voices = (await voicesResponse.json()).filter(v => v.saved);
+  const savedIds = voices.map(v => v.id);
   if (config.castSheetName) {
     let sheet;
     try {
@@ -195,6 +199,7 @@ async function renderDocument(opts, { name, data, config, signal, update }) {
     if (!role.voiceId && role.id !== chapter.narratorId) role.voiceId = savedIds[0] || '';
   }
   const pieces = chapter.prepare(project), clips = new Map();
+  const attribution = describeSpeakers(pieces, voiceNames(dataRoot, voices));
   update({ total: pieces.length + 1, waiting: false });
   await chapter.synthesize(pieces, clips, config.pauseMs, piece => {
     const form = new FormData();
@@ -215,7 +220,7 @@ async function renderDocument(opts, { name, data, config, signal, update }) {
         options: { preset: config.masterPreset, deEsser: config.deEss, tone: config.tone } }
     }, [voiceWav], signal, 600000);
     return { audioBuffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), srtText,
-      voice: project.roles.map(r => r.name).join(' / '), durationSec: timeline.samples / audio.sampleRate, text };
+      ...attribution, durationSec: timeline.samples / audio.sampleRate, text };
   } finally { renderLock.busy = false; }
 }
 

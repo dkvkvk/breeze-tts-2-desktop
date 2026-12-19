@@ -167,6 +167,7 @@ function bindConvertUI({ $, toast, speech }) {
   });
   bus.on('convert:files', files => { try { accept(files); } catch (error) { toast(error.message); } });
   const archive = result => VoiceTrackOutputs.save({ source: '变声转换', title: result.name, voice: result.voice,
+    voiceRefs: [{ voiceId: result.voiceId, displayName: result.voice }],
     durationSec: result.seconds, text: result.text, audioBlob: result.audio });
   function lock(value) {
     go.disabled = source.disabled = get('voice').disabled = get('options').disabled = value;
@@ -176,6 +177,7 @@ function bindConvertUI({ $, toast, speech }) {
     if (controller || masterBusy || speech.busy()) return toast('请先等待当前音频任务结束。');
     const files = [...source.files];
     try { VoiceConversion.validate(files); } catch (error) { return toast(error.message); }
+    if (get('voice').selectedOptions[0]?.dataset.missing) return toast('原音色缺失，请重新选择。');
     const voice = get('voice').value;
     if (!voice) return toast('请先选择目标音色。');
     if (['keep', 'temp', 'seed'].some(key => !get(key).checkValidity())) return toast('请检查高级参数的填写范围。');
@@ -204,7 +206,7 @@ function bindConvertUI({ $, toast, speech }) {
       const clip = await BreezeLongform.readPcm(response, 120 * 24000, signal);
       const audio = BreezeLongform.wav([{ ...clip, start: 0 }], 0);
       const peaks = await Promise.all([original.blob, audio].map(async blob => VoiceConversion.waveform(await blob.arrayBuffer())));
-      return { name, source: original.blob, audio, peaks, seconds: clip.samples / 24000, voice: displayVoice, text };
+      return { name, source: original.blob, audio, peaks, seconds: clip.samples / 24000, voice: displayVoice, voiceId: voice, text };
     }
     function progress(index, label, result) {
       status.textContent = '第 ' + (index + 1) + ' / ' + files.length + ' 条 · ' + label;

@@ -423,7 +423,7 @@ audio{width:100%;height:34px;filter:grayscale(1)}
 .lib-list{border-bottom:1px solid var(--line)}
 .lib-row{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:center;padding:14px 2px;border-bottom:1px solid var(--line)}
 .lib-row:last-child{border-bottom:0}
-.lib-id{font-family:var(--mono);font-size:13px;letter-spacing:.02em}
+.lib-id{overflow-wrap:anywhere;font-family:var(--mono);font-size:13px;letter-spacing:.02em}
 .lib-cached{font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--muted);border:1px solid var(--line);padding:1px 5px;margin-left:8px;vertical-align:1px}
 .lib-desc{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
 .lib-len{font-family:var(--mono);font-size:11px;color:var(--muted)}
@@ -547,13 +547,18 @@ audio{width:100%;height:34px;filter:grayscale(1)}
 #out-wave-status:empty { display: none; }
 #out-subtitles { position: relative; max-height: 165px; overflow-y: auto; border-top: 1px solid var(--line); }
 #out-subtitles button { display: block; width: 100%; text-align: left; padding: 8px; border: 0; background: transparent; white-space: pre-line; color: inherit; cursor: pointer; }
-#out-subtitles button[aria-current] { background: var(--accent-soft); font-weight: 600; }
+#out-subtitles .out-linked-cue { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; }
+#out-subtitles .out-linked-cue button:last-child { color:var(--accent); font-size:13px; }
+#out-subtitles .out-linked-cue[aria-current], #out-subtitles button[aria-current] { background: var(--accent-soft); font-weight: 600; }
 .out-row.is-playing { border-color: var(--fg); background: var(--soft); }
 .out-play-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
 .out-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .out-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .out-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 340px; }
 .out-badge { font-size: 11px; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 99px; color: var(--muted); background: var(--soft); }
+.out-voices { font-size:12px; color:var(--muted); overflow-wrap:anywhere; margin-top:4px; }
+.out-voices summary { cursor:pointer; }
+.out-voices[open] div { margin:4px 0 0 1em; user-select:text; }
 .out-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .out-snippet { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .out-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -756,3 +761,21 @@ select.delivery-menu { width: 124px; max-width: 100%; text-overflow: ellipsis; c
 .key-table dt { font-weight: 650; color: var(--accent); }
 .key-table dd { margin: 5px 0 16px; line-height: 1.65; }
 #export-status { overflow-wrap: anywhere; }
+
+/* 录音克隆选区与小样 */
+.clone-check { margin:0 0 18px; background:var(--surface-raised); font-size:13px; }
+.clone-heading, .clone-times, #c-upload .btn-row, #c-trial .btn-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.clone-heading { justify-content:space-between; }
+.clone-heading span, .clone-times label, .clone-check p { color:var(--muted); font-size:12px; line-height:1.65; }
+.clone-check p:not(:empty), .clone-check audio, .clone-times { margin-top:10px; }
+.clone-times label { display:flex; align-items:center; gap:4px; }
+.clone-times input[type=number] { width:96px; padding:6px 8px; font-family:var(--mono); }
+#c-wave { display:block; width:100%; height:62px; background:var(--surface-subtle); cursor:crosshair; touch-action:none; margin-top:12px; border-radius:var(--r-sm); }
+#c-sentence { flex:1 1 220px; min-width:0; }
+#c-quality[data-tone=ok] { color:var(--ok); }
+#c-quality[data-tone=warn] { color:var(--warn); }
+#c-quality[data-tone=error] { color:var(--danger); }
+#c-selection { font-variant-numeric:tabular-nums; color:var(--fg-secondary); }
+#c-upload .btn-row { margin-bottom:18px; }
+#c-upload .label em { color:var(--muted); }
+#c-apply { margin-inline-start:auto; }

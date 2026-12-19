@@ -48,16 +48,26 @@ test('Release assets match exact version and checksum, including API URL paramet
   assert.equal(result.sha256Url, info.sha256Url + '?raw=1');
 });
 
-test('API without assets, release redirects and both package sources build official download links', async () => {
-  for (const source of ['api.github.com', '/releases/latest', 'cdn.jsdelivr.net', 'raw.githubusercontent.com']) {
+test('API without assets and release redirects build official download links', async () => {
+  for (const source of ['api.github.com', '/releases/latest']) {
     const result = await checkForUpdates('2.8.0', async url => {
       if (source === '/releases/latest' && url === RELEASES_PAGE + '/latest') return redirect(RELEASES_PAGE + '/tag/v2.9.0');
       if (source !== '/releases/latest' && url.includes(source)) return Response.json({ tag_name: 'v2.9.0', version: '2.9.0' });
       return new Response(null, { status: 403 });
     });
+    assert.equal(result.hasUpdate, true);
     assert.equal(result.downloadUrl, info.downloadUrl);
     assert.equal(result.sha256Url, info.sha256Url);
     assert.equal(result.assetSize, 0);
+  }
+});
+
+test('rejects draft, preview and unrelated release redirects', async () => {
+  for (const flags of [{ draft: true }, { prerelease: true }, { tag_name: 'v4.0.0-rc1' }]) {
+    for (const url of [RELEASES_PAGE + '/tag/v4.0.0-rc1', 'https://github.com/other/repo/releases/tag/v4.0.0']) {
+      await assert.rejects(checkForUpdates('3.1.0', async u => u.includes('api.github.com')
+        ? Response.json({ tag_name: 'v4.0.0', ...flags }) : redirect(url)), /无法获取最新版本/);
+    }
   }
 });
 

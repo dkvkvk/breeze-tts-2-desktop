@@ -48,7 +48,7 @@ npm run selftest:offline
 
 ## Windows 安装包
 
-当前验收记录见 [3.1.1 验证记录](verification-3.1.1.md)。[2.9.0 开发阶段](history/2.9.0-preview.md)和 [3.0.0 发布前](history/3.0.0-preview.md)的报告仅供追溯。
+参阅 [3.2.0 本地验证范围](优化与新功能计划.md#本地验证范围)和 [3.1.1 冻结基线验证记录](verification-3.1.1.md)。[2.9.0 开发阶段](history/2.9.0-preview.md)和 [3.0.0 发布前](history/3.0.0-preview.md)的报告仅供追溯。
 
 宿主版本以 `shell/package.json` 为准。`node check.js` 检查锁文件的两处版本号，在 GitHub Actions 的版本标签构建中还会检查标签。发布前请同步[更新日志](../CHANGELOG.md)和首页的下载状态。各插件的独立版本见[插件说明](plugins.md)。
 
