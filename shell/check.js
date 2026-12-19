@@ -11,6 +11,15 @@ const backend = require('./backend');
 
 const errors = [];
 const fail = msg => errors.push(msg);
+const lock = require('./package-lock.json');
+if (!pkg.version || lock.version !== pkg.version || lock.packages?.['']?.version !== pkg.version) {
+  fail('宿主版本不一致，请同步 package.json 与 package-lock.json 的两处版本号');
+}
+const releaseTag = process.env.GITHUB_REF;
+if (process.env.GITHUB_ACTIONS === 'true' && releaseTag?.startsWith('refs/tags/v') &&
+    releaseTag !== 'refs/tags/v' + pkg.version) {
+  fail('发布标签与安装包版本不一致: ' + releaseTag + ' / ' + pkg.version);
+}
 
 const repo = path.dirname(shellDir);
 const pluginsDir = path.join(repo, 'plugins');
@@ -119,4 +128,4 @@ if (errors.length) {
   console.error('静态检查失败：\n' + errors.map(e => ' - ' + e).join('\n'));
   process.exit(1);
 }
-console.log('CHECK PASS | ' + jsFiles.length + ' files syntax ok | build.files, backend exports, and DOM IDs verified');
+console.log('CHECK PASS | v' + pkg.version + ' | ' + jsFiles.length + ' files syntax ok | build.files, backend exports, and DOM IDs verified');

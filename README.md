@@ -7,7 +7,12 @@
   · <a href="docs/plugins.md"><strong>插件中心与开发</strong></a>
   · <a href="docs/guide.md">使用手册</a>
   · <a href="docs/development.md">开发文档</a>
+  · <a href="CHANGELOG.md">更新日志</a>
 </p>
+
+> **3.1.1 稳定性修复版正在本地验证，尚未发布。** 当前公开下载的是 [3.1.0](https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v3.1.0)。使用旧版时，请在成品库接近 500 条前备份音频与字幕，旧版满库后新增作品可能移除最早的成品，包括加星项。
+>
+> 3.1.1 会保留满库时的已有作品。新录音未能归档时，可在「成品库 → 待保存」下载文件或重试。若只缺字幕，重试只补 SRT。整篇配音可从工程导出。[取回作品](docs/guide.md#归档失败后如何取回作品) · [升级兼容性与验证范围](docs/verification-3.1.1.md)
 
 **声轨工坊**是一款 Windows 本地开源配音软件，使用 Breeze TTS 2 和 Breeze-TTS-2.cpp（Vulkan GPU / CPU）。语音合成、音色克隆、母带处理与成品归档在本机完成。选择在线 AI 分镜、质检或章节标定时，文稿由已配置的模型服务处理。[Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp)
 
@@ -125,6 +130,6 @@ npm run dist             # 打包 Windows NSIS 安装包
 
 > 声轨工坊是独立开发的开源桌面应用，与 Breeze TTS 2 上游作者无隶属关系。
 
-## 3.1 工作台更新（本地验收）
+## 3.1.0 工作台功能
 
 固定种子合成可复用本地 PCM，随机种子和上传参考录音不缓存。模型管理可关闭或清空。整篇配音、AI 导演可一键接力分轨到场景混音台；成品库还能把录音送去变声。视频对轨支持点击时间轴、批量绑定角色与可撤销的 AI 缩句。按 **?** 查看快捷键，在「帮助」选择默认快捷导出目录。

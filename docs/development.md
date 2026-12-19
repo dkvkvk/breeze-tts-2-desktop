@@ -21,13 +21,12 @@ AI Agent 和脚本可参阅[本机 Agent 接入](agent-api.md)，包括角色音
 
 ## 本地开发
 
-使用 Windows 和 Node.js 24。在 `shell` 目录运行以下命令。将 `BREEZE_RUNTIME` 指向含有 `breeze-server.exe` 的实际目录，再选择已有模型或通过界面下载。
+使用 Windows 和 Node.js 24。在 `shell` 目录运行以下命令。开发版默认使用 `shell/runtime/breeze-server.exe`，也可以将 `BREEZE_RUNTIME` 指向其他包含该程序的目录。启动后选择已有模型或通过界面下载。
 
 ```powershell
 cd shell
 npm ci
 npm test
-$env:BREEZE_RUNTIME = (Resolve-Path .\runtime).Path
 npm start
 ```
 
@@ -46,6 +45,10 @@ npm run selftest:offline
 更新文档截图时，可在同一次离线自检前将 `VOICETRACK_DOC_SCREENSHOTS` 设为已有的 `docs/screenshots` 绝对路径，运行时会用测试文稿刷新三张 1440×860 PNG。
 
 ## Windows 安装包
+
+宿主版本以 `shell/package.json` 为准。`node check.js` 检查锁文件的两处版本号，在 GitHub Actions 的版本标签构建中还会检查标签。发布前请同步[更新日志](../CHANGELOG.md)和首页的下载状态。各插件的独立版本见[插件说明](plugins.md)。
+
+在具有三个历史版本提交的本地仓库中，从 `shell` 执行 `npm run test:upgrade`。该套件使用固定的 Git 对象生成旧工程，在隔离目录中模拟安装器清单的数据转移，再由当前源码打开。普通浅克隆缺少历史对象时，此套件会明确失败。详见 [3.1.1 验证记录](verification-3.1.1.md)。
 
 [GitHub Actions 构建工作流](../.github/workflows/build.yml)下载上游 `v0.1.3` Windows x64 Vulkan 运行时，执行 `npm ci`、`npm test` 和 `npm run dist`，再静默安装并运行首次启动自检。产物 `VoiceTrackStudio-Setup` 包含安装包和 `SHA256SUMS.txt`。以 `v` 开头的 Git 标签会触发产物上传到对应 Release。
 

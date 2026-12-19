@@ -1,13 +1,14 @@
 {
   "name": "breeze-tts-2-desktop",
   "productName": "声轨工坊",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "声轨工坊是基于 Breeze TTS 2 模型的 Windows 本地配音应用",
   "main": "main.js",
   "author": "dkvkvk",
   "license": "Apache-2.0",
   "scripts": {
     "check": "node check.js",
+    "test:upgrade": "node --test test/upgrade-compat.cjs",
     "test": "npm run check && npm run build:mcp && npm run build:cli && node --test test/*.test.js",
     "build:mcp": "node build-mcp.js",
     "build:cli": "node build-cli.js",
