@@ -1,0 +1,4435 @@
+diff --git a/plugins/ai-director/panel.js b/plugins/ai-director/panel.js
+index 952a730..e41ccbb 100644
+--- a/plugins/ai-director/panel.js
++++ b/plugins/ai-director/panel.js
+@@ -654,7 +654,8 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
+       }
+       setStatus(failed
+         ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
+-        : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请手动导出 WAV。', Boolean(failed || !saved));
++        : saved?.srtFailed ? '音频已归档，字幕未保存，请下载 SRT。'
++        : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请下载 WAV 和 SRT。', Boolean(failed || !saved || saved.srtFailed));
+       if (!failed) api.toast('全篇自动配音完成');
+     } catch (e) {
+       if (e && e.name === 'AbortError') {
+diff --git a/plugins/ai-director/plugin.json b/plugins/ai-director/plugin.json
+index bd6323c..7797b00 100644
+--- a/plugins/ai-director/plugin.json
++++ b/plugins/ai-director/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "id": "ai-director",
+   "name": "AI 导演（Agent 自动分镜工作台）",
+-  "version": "3.1.7",
++  "version": "3.1.8",
+   "category": "AI 自动化",
+   "author": "VoiceTrack Studio",
+   "tabTitle": "AI 导演",
+diff --git a/plugins/english-listening-studio/panel.js b/plugins/english-listening-studio/panel.js
+index 5a9ec9e..86b3295 100644
+--- a/plugins/english-listening-studio/panel.js
++++ b/plugins/english-listening-studio/panel.js
+@@ -305,7 +305,8 @@ VoiceTrackPlugins.register('english-listening-studio', function (root, api) {
+         });
+       }
+       statusEl.textContent = '完成：共 ' + timelineSegments.length + ' 句，总时长 ' + totalSec + ' 秒。' +
+-        (saved ? '已归档至「成品库」。' : '未能自动归档，请下载 WAV 和字幕。');
++        (saved?.srtFailed ? '音频已归档，字幕未保存，请下载 SRT。'
++          : saved ? '已归档至「成品库」。' : '未能自动归档，请下载 WAV 和字幕。');
+     } catch (e) {
+       if (e && e.name === 'AbortError') statusEl.textContent = '已停止生成。';
+       else {
+diff --git a/plugins/english-listening-studio/plugin.json b/plugins/english-listening-studio/plugin.json
+index e1f97af..3d2b190 100644
+--- a/plugins/english-listening-studio/plugin.json
++++ b/plugins/english-listening-studio/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "id": "english-listening-studio",
+   "name": "英语听力工坊",
+-  "version": "1.0.4",
++  "version": "1.0.5",
+   "category": "英语学习",
+   "author": "VoiceTrack Studio",
+   "tabTitle": "英语听力",
+diff --git a/plugins/registry.json b/plugins/registry.json
+index 1b87491..e55c1b3 100644
+--- a/plugins/registry.json
++++ b/plugins/registry.json
+@@ -5,7 +5,7 @@
+     {
+       "id": "ai-director",
+       "name": "AI 导演（Agent 自动分镜工作台）",
+-      "version": "3.1.7",
++      "version": "3.1.8",
+       "category": "AI 自动化",
+       "author": "VoiceTrack Studio",
+       "tabTitle": "AI 导演",
+@@ -75,13 +75,13 @@
+         },
+         {
+           "path": "panel.js",
+-          "bytes": 29769,
+-          "sha256": "3d605292ea44c0d11cedf23b94baa477821de51a892abbe860f0d23e06c585ff"
++          "bytes": 29874,
++          "sha256": "ef9c5d5fc31b57c0a60209286bcb44ba6ddff8be000ab0fa6faa22b803abb2cb"
+         },
+         {
+           "path": "plugin.json",
+           "bytes": 572,
+-          "sha256": "56623e9f7e6fb9decf58ab979c850f2a5669403d49a66cbc20bc2048b0622478"
++          "sha256": "920973073eb3a8f5486e016f5c179077f76a4ee8c74967dea6bee50bd7097e66"
+         },
+         {
+           "path": "projects.js",
+@@ -98,7 +98,7 @@
+     {
+       "id": "english-listening-studio",
+       "name": "英语听力工坊",
+-      "version": "1.0.4",
++      "version": "1.0.5",
+       "category": "英语学习",
+       "author": "VoiceTrack Studio",
+       "tabTitle": "英语听力",
+@@ -122,13 +122,66 @@
+         },
+         {
+           "path": "panel.js",
+-          "bytes": 14966,
+-          "sha256": "ed71035d99f01c7a5a01bbdcaeebaa2eeef7596fe6c6b870c3bcdb7ebd575c82"
++          "bytes": 15052,
++          "sha256": "d43eb982908892c13aa7389ca00c48d93888b18b06e52457e7d09546348b6d7f"
+         },
+         {
+           "path": "plugin.json",
+           "bytes": 585,
+-          "sha256": "fcedc6c411b4a25d698cc9942f05b8e51e0f1491768e7ebe1d33d4a2ed7d20e0"
++          "sha256": "f0430ad118179bda9f64bcb8f4d1a88bd07ba1db84124f2d51c77329bc03d2ee"
++        }
++      ]
++    },
++    {
++      "id": "soundscape-mixer",
++      "name": "场景混音台",
++      "version": "1.1.3",
++      "category": "声音创作",
++      "author": "VoiceTrack Studio",
++      "tabTitle": "场景混音台",
++      "tabDesc": "把对白、环境声与节点音效混成一条立体声广播剧。",
++      "description": "导入成品、分角色 ZIP 或多条人声；为角色摆位，铺上细雨、壁炉、夜风或室内底声，在字幕节点添加音效，导出立体声 WAV / MP3 与 SRT。",
++      "entry": {
++        "html": "panel.html",
++        "js": "panel.js",
++        "css": "panel.css",
++        "server": "server.js"
++      },
++      "files": [
++        {
++          "path": "mix.js",
++          "bytes": 7823,
++          "sha256": "0be57b0600fde94f36c2382cc4332de31b372c309ce7173c6b1f16b960248fa8"
++        },
++        {
++          "path": "panel.css",
++          "bytes": 3643,
++          "sha256": "221827bf26fae5d68e0aa3daaf54784d10d1f3f1bbf10fea09a2b0b3c99a0919"
++        },
++        {
++          "path": "panel.html",
++          "bytes": 6328,
++          "sha256": "f3482b3f420976697b72317a03e9cd3830ea5e796007d7961caee4aeb660b25b"
++        },
++        {
++          "path": "panel.js",
++          "bytes": 27633,
++          "sha256": "93e16720222ae45719603b50ffba8729c70b03d9a4a02a311af1e9405d4cc1f6"
++        },
++        {
++          "path": "plugin.json",
++          "bytes": 580,
++          "sha256": "e7cd176b128d58753f020dbeb99de7399deb4282a0493b09450b66a93e4b00ac"
++        },
++        {
++          "path": "server.js",
++          "bytes": 6454,
++          "sha256": "d1d03dba4bc1d9c0836f50a8373a297ca4e84f537503ed81a9c7235320e1e2ae"
++        },
++        {
++          "path": "synth-ambience.js",
++          "bytes": 4079,
++          "sha256": "91e07923db4000486f8ac466531a7359ec5be813925212aab30778ed00c30024"
+         }
+       ]
+     },
+@@ -175,6 +228,79 @@
+         }
+       ]
+     },
++    {
++      "id": "video-dubbing-studio",
++      "name": "视频对轨配音工作台",
++      "version": "1.1.2",
++      "category": "视频创作",
++      "author": "VoiceTrack Studio",
++      "tabTitle": "视频对轨配音",
++      "tabDesc": "按原片时间窗配音，逐句调节音色、语气和译文。",
++      "description": "在本机打开视频和 SRT / VTT，自动微缩超长台词、双语混听，导出与原片对齐的独立配音轨和字幕。",
++      "entry": {
++        "html": "panel.html",
++        "js": "panel.js",
++        "css": "panel.css",
++        "server": "server.js"
++      },
++      "files": [
++        {
++          "path": "assets/assist.js",
++          "bytes": 2218,
++          "sha256": "d80575c94dfd61239deeadeb41bee9e8ccb9a2cbb2fb30c54650cc10d81125e9"
++        },
++        {
++          "path": "assets/cues.js",
++          "bytes": 5606,
++          "sha256": "1263e73b16f181a0701bd4e4268bdb6dee68a084f1cffbb5632814e643283890"
++        },
++        {
++          "path": "assets/editor.js",
++          "bytes": 4792,
++          "sha256": "5763e0f9d7d0f6b5c53c5c3100578ed14134147aaa541668034936bc3f9c8f61"
++        },
++        {
++          "path": "assets/monitor.js",
++          "bytes": 5109,
++          "sha256": "920a46b08b1b0403ff11c96185ef732caac5e88d21f433d14d6102af772237a4"
++        },
++        {
++          "path": "assets/render.js",
++          "bytes": 3532,
++          "sha256": "89c1dd5f7433c6543f469661da9958b309646e9028d503a6f3ae6bf1123d3909"
++        },
++        {
++          "path": "panel.css",
++          "bytes": 4451,
++          "sha256": "efa469bbda2c71a8a3b0b51759edab0af1622bd1a3e32b10fffd1ba20162d45d"
++        },
++        {
++          "path": "panel.html",
++          "bytes": 4497,
++          "sha256": "7f5f75afc13197ff452cb7f1ae084d9512cbb72230279d6fca4dc5a76c06b3d2"
++        },
++        {
++          "path": "panel.js",
++          "bytes": 15198,
++          "sha256": "3876aedffd5c74f13fa0c95f90126dcf587869bb34b23b2cee9103a6c26a81f3"
++        },
++        {
++          "path": "plugin.json",
++          "bytes": 547,
++          "sha256": "7990f8f2f200ec03ab9413163e1bbc7bf9929e068dd0b9a573e3b4a28d682480"
++        },
++        {
++          "path": "server.js",
++          "bytes": 2572,
++          "sha256": "f0a6e7557ad84aaba03fb3fa1ec1e8507d2544db5e3a89de3516819409b9c08f"
++        },
++        {
++          "path": "timeline.js",
++          "bytes": 1388,
++          "sha256": "9a9cbacd2bb082ff73c48cdc6e46a2351ecfb58d7fc7005df66fe2431f237489"
++        }
++      ]
++    },
+     {
+       "id": "voice-director-pro",
+       "name": "声音实验室",
+diff --git a/plugins/soundscape-mixer/mix.js b/plugins/soundscape-mixer/mix.js
+new file mode 100644
+index 0000000..07c3127
+--- /dev/null
++++ b/plugins/soundscape-mixer/mix.js
+@@ -0,0 +1,170 @@
++'use strict';
++const { RATE, AMBIENCE, EFFECTS, ambienceLoop, synthEffect } = require('./synth-ambience');
++const MAX_FRAMES = 1200 * RATE;
++const MAX_TRACKS = 32;
++const MAX_MARKERS = 64;
++const MB = 1048576;
++const db = gain => 10 ** (gain / 20);
++
++function check(condition, message = '混音参数无效。') {
++  if (!condition) throw new Error(message);
++}
++function fields(obj, names) {
++  check(obj && typeof obj === 'object' && !Array.isArray(obj) &&
++    Object.keys(obj).every(key => names.includes(key)));
++}
++function range(value, min, max) {
++  check(Number.isFinite(value) && value >= min && value <= max);
++}
++function validateOptions(o) {
++  fields(o, ['tracks', 'markers', 'ambience', 'seed', 'level', 'duck', 'fadeIn', 'fadeOut',
++    'room', 'wet', 'format', 'preset', 'deEsser', 'title', 'preview']);
++  check(['dry', 'studio', 'living', 'hall'].includes(o.room ?? 'dry'));
++  range(o.wet ?? 0, 0, 35);
++  const validFx = fx => ['clean', 'phone', 'radio', 'megaphone'].includes(fx ?? 'clean');
++  check(typeof o.preview === 'boolean' && typeof o.deEsser === 'boolean');
++  check(typeof o.title === 'string' && o.title.length <= 80 && !/[\0-\x1f]/.test(o.title));
++  check(['wav', 'mp3'].includes(o.format) && ['raw', 'audiobook', 'podcast'].includes(o.preset));
++  check(o.ambience === 'none' || AMBIENCE.includes(o.ambience));
++  check(Number.isInteger(o.seed) && o.seed >= 0 && o.seed <= 4294967295);
++  range(o.level, -48, 0);
++  range(o.fadeIn, 0, 15);
++  range(o.fadeOut, 0, 15);
++  check(o.duck === 0 || Number.isFinite(o.duck) && o.duck >= 3 && o.duck <= 6);
++  check(Array.isArray(o.tracks) && o.tracks.length > 0 && o.tracks.length <= MAX_TRACKS,
++    '需要 1–32 条人声轨。');
++  check(Array.isArray(o.markers) && o.markers.length <= MAX_MARKERS, '最多添加 64 个音效。');
++  for (const t of o.tracks) {
++    fields(t, ['pan', 'gain', 'fx']);
++    check(validFx(t.fx));
++    range(t.pan, -1, 1);
++    range(t.gain, -12, 6);
++  }
++  for (const m of o.markers) {
++    fields(m, ['type', 'time', 'pan', 'gain', 'fx']);
++    check(validFx(m.fx));
++    check(m.type === 'file' || EFFECTS.includes(m.type));
++    range(m.pan, -1, 1);
++    range(m.gain, -36, 6);
++    range(m.time, 0, MAX_FRAMES / RATE);
++  }
++}
++
++async function readForm(form, audio) {
++  const json = form.get('options');
++  check(typeof json === 'string' && json.length < 32768);
++  let o;
++  try { o = JSON.parse(json); } catch { throw new Error('混音设置格式无效。'); }
++  validateOptions(o);
++  const files = new Set(['options', 'srt']);
++  o.tracks.forEach((_, i) => files.add('track' + i));
++  o.markers.forEach((m, i) => { if (m.type === 'file') files.add('sound' + i); });
++  for (const key of form.keys()) check(files.delete(key), '混音表单包含重复或未知字段。');
++  check(files.size === 0, '缺少音轨或字幕字段。');
++  // HTML multipart normalizes all text fields to CRLF. Match the renderer's
++  // canonical LF text so downloaded and archived SRT files stay identical.
++  const captions = form.get('srt');
++  const srt = typeof captions === 'string' ? captions.replace(/\r\n?/gu, '\n') : null;
++  check(typeof srt === 'string' && Buffer.byteLength(srt) <= MB, '字幕超过 1 MiB。');
++  const cues = srt.trim() ? audio.parseSrtCues(srt) : [];
++  check(cues.length <= 10000, '字幕最多 10000 句。');
++  let total = 0;
++  async function read(name, limit) {
++    const file = form.get(name);
++    check(file instanceof File && file.size <= limit * 2 + 8192, '每条人声限 20 分钟，贴片限 15 秒。');
++    total += file.size;
++    check(total <= 128 * MB, '解码后的音轨总量不得超过 128 MiB。');
++    const wav = Buffer.from(await file.arrayBuffer());
++    const pcm = audio.pcm24kWav(wav);
++    check(pcm.length / 2 <= limit, '每条人声限 20 分钟，贴片限 15 秒。');
++    return new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
++  }
++  const tracks = [], markers = [];
++  let frames = 0;
++  function position(t, pcm, start = 0) {
++    if (t.fx && t.fx !== 'clean') {
++      check(audio.voiceFx, '需升级声轨工坊才能使用戏剧滤镜。');
++      pcm = audio.voiceFx(pcm, t.fx);
++    }
++    const [l, r] = audio.equalPowerPan(t.pan);
++    const scale = db(t.gain) / (pcm instanceof Int16Array ? 32768 : 1);
++    frames = Math.max(frames, start + pcm.length);
++    check(frames <= MAX_FRAMES, '包含贴片尾音的混音总时长不能超过 20 分钟。');
++    return { pcm, l: l * scale, r: r * scale, start };
++  }
++  for (const [index, t] of o.tracks.entries()) tracks.push(position(t, await read('track' + index, MAX_FRAMES)));
++  for (const [index, m] of o.markers.entries()) {
++    const pcm = m.type === 'file' ? await read('sound' + index, RATE * 15) : synthEffect(m.type, o.seed + index);
++    markers.push(position(m, pcm, Math.round(m.time * RATE)));
++  }
++  check(cues.every(cue => cue.end <= 1000 * frames / RATE + 2), '字幕超出人声与音效时长，请核对配套字幕。');
++  if (o.room && o.room !== 'dry') check(audio.createRoom, '需升级声轨工坊才能使用空间混响。');
++  return { o, frames, tracks, markers, srt, createRoom: audio.createRoom };
++}
++
++// Yield one second at a time so monitor playback can start before the last
++// samples are mixed. Mastering instead measures the complete stereo programme.
++function* blocks({ o, frames, tracks, markers, createRoom }) {
++  const room = createRoom?.(o.room, o.wet);
++  const bed = o.ambience !== 'none' && ambienceLoop(o.ambience, o.seed);
++  const gain = db(o.level), duck = db(-o.duck);
++  const attack = 1 - Math.exp(-1 / (RATE * 0.035));
++  const release = 1 - Math.exp(-1 / (RATE * 0.330));
++  const threshold = db(-42);
++  const intro = o.fadeIn * RATE, outro = o.fadeOut * RATE;
++  let env = 0;
++  for (let offset = 0; offset < frames; offset += RATE) {
++    const n = Math.min(RATE, frames - offset);
++    const left = new Float32Array(n), right = new Float32Array(n);
++    function add({ pcm, start, l, r }) {
++      const last = Math.min(n, start + pcm.length - offset);
++      for (let j = Math.max(0, start - offset); j < last; j++) {
++        const v = pcm[offset + j - start];
++        left[j] += v * l;
++        right[j] += v * r;
++      }
++    }
++    tracks.forEach(add);
++    if (bed) {
++      for (let j = 0; j < n; j++) {
++        const i = offset + j, k = i % bed[0].length;
++        const trigger = Math.min(1, Math.max(Math.abs(left[j]), Math.abs(right[j])) / threshold);
++        env += (trigger - env) * (trigger > env ? attack : release);
++        const fade = Math.min(1, intro ? i / intro : 1, outro ? (frames - i - 1) / outro : 1);
++        const g = gain * fade * (1 + (duck - 1) * env);
++        left[j] += g * bed[0][k];
++        right[j] += g * bed[1][k];
++      }
++    }
++    markers.forEach(add);
++    room?.(left, right);
++    yield { left, right, offset };
++  }
++}
++
++async function render(scene, audio) {
++  const { o, frames } = scene;
++  const left = new Float32Array(frames), right = new Float32Array(frames);
++  for (const b of blocks(scene)) {
++    left.set(b.left, b.offset);
++    right.set(b.right, b.offset);
++  }
++  const out = audio.masterStereo(left, right, { preset: o.preset, deEsser: o.deEsser });
++  const bytes = o.format === 'mp3' ? await audio.encodeStereoMp3(out.left, out.right) :
++    audio.wavFromStereoPcm(out.left, out.right);
++  return { bytes, measuredLufs: out.measuredLufs, truePeakDbtp: out.truePeakDbtp };
++}
++
++function monitorBytes(block) {
++  // Joint emergency ceiling for pre-master monitoring; do not shift pan.
++  const { left, right } = block;
++  const pcm = new Int16Array(left.length * 2);
++  for (let i = 0; i < left.length; i++) {
++    const gain = 32767 / Math.max(1, Math.abs(left[i]), Math.abs(right[i]));
++    pcm[i * 2] = Math.round(left[i] * gain);
++    pcm[i * 2 + 1] = Math.round(right[i] * gain);
++  }
++  return pcm;
++}
++
++module.exports = { validateOptions, readForm, blocks, render, monitorBytes };
+diff --git a/plugins/soundscape-mixer/panel.css b/plugins/soundscape-mixer/panel.css
+new file mode 100644
+index 0000000..097f396
+--- /dev/null
++++ b/plugins/soundscape-mixer/panel.css
+@@ -0,0 +1,65 @@
++.scm, #scm-desk, .scm-card, .scm-grid, #scm-tracks, #scm-markers {
++  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); min-width: 0;
++}
++.scm { container-type: inline-size; padding-block-end: 16px; }
++.scm [hidden] { display: none !important; }
++#scm-desk { border: 0; margin: 0; padding: 0; }
++.scm-card {
++  padding: 16px; align-content: start;
++  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
++}
++.scm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++.scm-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
++.scm-line > *, .scm-grid > * { min-width: 0; max-width: 100%; }
++.scm .scm-fill { flex: 1 1 135px; min-width: 0; }
++.scm h3 { margin: 0 auto 0 0; font-size: 15px; color: var(--fg); }
++.scm h3 span {
++  display: inline-block; font: 600 12px var(--mono); color: var(--accent);
++  margin-right: 4px; background: var(--accent-soft); padding: 5px 7px; border-radius: 6px;
++}
++.scm label, .scm p { color: var(--fg-secondary); margin: 0; font-size: 13px; line-height: 1.6; }
++.scm label:not(.scm-line) { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
++.scm label input[type=number], .scm label select { flex: 1 1 76px; }
++.scm input, .scm select { min-width: 0; max-width: 100%; accent-color: var(--accent); }
++.scm select, .scm input[type=text], .scm input[type=number] {
++  padding: 6px 9px; font-size: 13px; color: var(--fg);
++  border: 1px solid var(--line-strong); border-radius: 7px; background-color: var(--surface-raised);
++}
++.scm select { padding-right: 28px; }
++#scm-preset, #scm-ambience, #scm-sound, #scm-format, #scm-master { width: auto; flex: 0 1 auto; min-width: 0; }
++.scm input[type=range] { width: 100%; padding: 0; }
++.scm .scm-drop {
++  color: var(--accent); border: 1px dashed var(--line-strong); background: var(--surface-subtle);
++  padding: 11px; font-size: 13px; border-radius: 8px; overflow-wrap: anywhere; cursor: pointer;
++}
++.scm-drop:is(:hover, :focus-visible, .scm-over) { border-color: var(--accent); background: var(--accent-soft); }
++.scm-row {
++  display: grid; gap: 12px; align-items: center; padding-top: 10px;
++  border-top: 1px solid var(--line); grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, 1fr)) auto;
++}
++.scm-row > * { min-width: 0; }
++.scm-row strong { font-size: 13px; overflow-wrap: anywhere; }
++.scm-row small { color: var(--muted); font-weight: 400; }
++.scm-row input[type=number] { width: 90px; }
++.scm label.scm-slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; }
++.scm-slider output, #scm-db { color: var(--accent); font: 12px var(--mono); }
++.scm .scm-slider input { grid-column: 1 / -1; }
++#scm-tracks:empty { display: none; }
++#scm-cues { overflow: auto; max-height: 148px; }
++#scm-cues .scm-line { flex-wrap: nowrap; border-top: 1px solid var(--line); padding: 5px 2px; }
++#scm-cues span { font-size: 12px; overflow-wrap: anywhere; }
++#scm-cues button { font-size: 12px; flex-shrink: 0; }
++#scm-page, #scm-status { font-size: 13px; color: var(--fg-secondary); overflow-wrap: anywhere; }
++#scm-status.scm-error { color: var(--danger); }
++#scm-audio { width: 100%; height: 38px; }
++@container (max-width: 760px) {
++  #scm-desk > .scm-grid, .scm-card:first-child > .scm-grid { grid-template-columns: minmax(0, 1fr); }
++  .scm-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
++  .scm-row > :first-child { grid-column: 1 / -1; }
++  .scm-card { padding: 12px; }
++}
++@container (max-width: 430px) {
++  .scm-grid, .scm-row { grid-template-columns: minmax(0, 1fr); }
++}
++
++.scm-row select.scm-fx { display: block; max-width: 100%; margin-top: 5px; font-weight: normal; }
+diff --git a/plugins/soundscape-mixer/panel.html b/plugins/soundscape-mixer/panel.html
+new file mode 100644
+index 0000000..770842d
+--- /dev/null
++++ b/plugins/soundscape-mixer/panel.html
+@@ -0,0 +1,110 @@
++<div class="scm">
++  <fieldset id="scm-desk">
++    <div class="scm-card">
++      <div class="scm-line">
++        <h3><span>01</span> 对白与声像</h3>
++        <select id="scm-preset" aria-label="角色摆位">
++          <option value="">一键摆位…</option>
++          <option value="duo">双人对谈 · 左右 35%</option>
++          <option value="stage">旁白居中 · 角色分列</option>
++          <option value="center">全部居中</option>
++        </select>
++        <button id="scm-clear" type="button" class="btn btn-sm" disabled>清空素材</button>
++      </div>
++      <div class="scm-grid">
++        <button id="scm-drop" type="button" class="scm-drop">点选或拖入分轨 ZIP、多条 WAV / MP3 与 SRT</button>
++        <input type="file" id="scm-files" accept=".wav,.mp3,.srt,.zip" multiple hidden>
++        <div class="scm-line">
++          <select id="scm-library" class="scm-fill" aria-label="成品库作品"><option value="">从成品库添加…</option></select>
++          <button id="scm-refresh" type="button" class="btn btn-sm">刷新</button>
++          <button id="scm-import" type="button" class="btn btn-sm" disabled>加入</button>
++        </div>
++      </div>
++      <div id="scm-tracks"></div>
++      <p id="scm-summary">各轨按单声道从 0 秒对齐。最多 32 轨，混音总长 20 分钟，解码后合计 128 MiB。</p>
++    </div>
++    <div class="scm-grid">
++      <div class="scm-card">
++        <div class="scm-line">
++          <h3><span>02</span> 环境声</h3>
++          <select id="scm-ambience" aria-label="环境声">
++            <option value="none">不铺底声</option>
++            <option value="rain">窗外细雨</option>
++            <option value="fireplace">温暖壁炉</option>
++            <option value="night-wind">夜晚微风</option>
++            <option value="warm-room">柔和室内</option>
++          </select>
++        </div>
++        <label class="scm-line">底声音量
++          <input id="scm-level" class="scm-fill" type="range" min="-48" max="0" value="-22">
++          <output id="scm-db" for="scm-level">−22 dB</output>
++        </label>
++        <div class="scm-grid">
++          <label>渐入（秒）<input id="scm-in" type="number" min="0" max="15" step="0.1" value="1"></label>
++          <label>渐出（秒）<input id="scm-out" type="number" min="0" max="15" step="0.1" value="1.5"></label>
++          <label>对白闪避<select id="scm-duck">
++            <option value="0">关闭</option><option value="3">−3 dB</option>
++            <option value="4" selected>−4 dB</option><option value="5">−5 dB</option><option value="6">−6 dB</option>
++          </select></label>
++          <label>随机种子<input id="scm-seed" type="number" min="0" max="4294967295" step="1" value="42"></label>
++        </div>
++        <p>相同种子可重现同一片雨声、炉火或风声。</p>
++      </div>
++      <div class="scm-card">
++        <div class="scm-line">
++          <h3><span>03</span> 音效贴片</h3>
++          <select id="scm-sound" aria-label="音效类型">
++            <option value="bell">清脆门铃</option><option value="knock">轻敲木门</option>
++            <option value="thunder">远方闷雷</option><option value="file" disabled>本地音效</option>
++          </select>
++        </div>
++        <button id="scm-sfx-drop" class="scm-drop" type="button">点选或拖入本地音效 · WAV / MP3 ≤ 15 秒</button>
++        <input type="file" id="scm-sfx" accept=".wav,.mp3" hidden>
++        <div class="scm-line">
++          <label class="scm-fill">时间（秒）<input id="scm-time" type="number" min="0" max="1200" step="0.001" value="0"></label>
++          <button id="scm-add" class="btn btn-sm" type="button">添加音效</button>
++        </div>
++        <p id="scm-subtitle">导入 SRT 后，点句首或句尾即可放入当前音效。</p>
++        <div id="scm-cues" hidden></div>
++        <div id="scm-pager" class="scm-line" hidden>
++          <button id="scm-prev" class="btn btn-sm" type="button">上一页</button>
++          <output id="scm-page"></output>
++          <button id="scm-next" class="btn btn-sm" type="button">下一页</button>
++          <button id="scm-remove-srt" class="btn btn-sm" type="button">移除字幕</button>
++        </div>
++      </div>
++    </div>
++    <div id="scm-markers" class="scm-card" hidden></div>
++    <div class="scm-card">
++      <div class="scm-line">
++        <h3><span>04</span> 立体声成品</h3>
++        <input id="scm-title" class="scm-fill" type="text" aria-label="作品名称" maxlength="80" placeholder="作品名称" value="场景混音台">
++        <select id="scm-format" aria-label="导出格式">
++          <option value="wav">WAV · 24 kHz</option><option value="mp3">MP3 · 24 kHz</option>
++        </select>
++        <label>空间<select id="scm-room">
++          <option value="dry">干声</option><option value="studio">小型演播室</option>
++          <option value="living">书店 / 客厅</option><option value="hall">空旷大厅</option>
++        </select></label>
++        <label>湿声<input id="scm-wet" type="range" min="0" max="35" value="15"><output id="scm-wet-label">15%</output></label>
++        <select id="scm-master" aria-label="母带预设">
++          <option value="raw">保留动态</option><option value="audiobook">有声书 · −18 LUFS</option>
++          <option value="podcast">播客 · −16 LUFS</option>
++        </select>
++        <label><input id="scm-deess" type="checkbox">去齿音</label>
++      </div>
++      <div class="scm-line">
++        <p class="scm-fill">试听为母带前的混音。导出会连同配套字幕一起存入成品库。</p>
++        <button id="scm-preview" class="btn" type="button" disabled>试听混音</button>
++        <button id="scm-export" class="btn btn-primary" type="button" disabled>导出并归档</button>
++      </div>
++    </div>
++  </fieldset>
++  <div class="scm-line">
++    <output class="scm-fill" id="scm-status" role="status" aria-live="polite">请先添加人声。</output>
++    <button id="scm-stop" class="btn btn-sm" type="button" hidden>停止</button>
++    <button id="scm-download" class="btn btn-sm" type="button" hidden>保存音频</button>
++    <button id="scm-srt-download" class="btn btn-sm" type="button" hidden>保存字幕</button>
++  </div>
++  <audio controls id="scm-audio" hidden></audio>
++</div>
+diff --git a/plugins/soundscape-mixer/panel.js b/plugins/soundscape-mixer/panel.js
+new file mode 100644
+index 0000000..b3ad41b
+--- /dev/null
++++ b/plugins/soundscape-mixer/panel.js
+@@ -0,0 +1,607 @@
++'use strict';
++
++(function (global) {
++  const MB = 1048576;
++  const utf8 = new TextDecoder('utf-8', { fatal: true });
++  const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
++    let c = n;
++    for (let j = 0; j < 8; j++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : (c >>> 1);
++    return c;
++  });
++  function crc32(data) {
++    let c = -1;
++    for (let i = 0; i < data.length; i++) c = (c >>> 8) ^ crcTable[(c ^ data[i]) & 255];
++    return (c ^ -1) >>> 0;
++  }
++
++  // The two studio exporters produce the same flat, uncompressed STORE archive.
++  // Reject other ZIP dialects rather than extracting arbitrary files or expanding data.
++  function parseStems(buffer) {
++    function check(ok) {
++      if (!ok) throw new Error('分轨 ZIP 无效，请使用整篇配音或 AI 导演导出的原始分轨包。');
++    }
++    const d = new DataView(buffer);
++    const u16 = i => d.getUint16(i, true), u32 = i => d.getUint32(i, true);
++    const end = d.byteLength - 22;
++    check(end > 0 && d.byteLength <= 160 * MB && u32(end) === 0x06054b50 &&
++      u32(end + 4) === 0 && u16(end + 20) === 0);
++    const count = u16(end + 10), central = u32(end + 16);
++    check(count > 0 && count <= 35 && count === u16(end + 8) && central + u32(end + 12) === end);
++    let ptr = central, local = 0, total = 0;
++    const names = new Set(), entries = [];
++    for (let i = 0; i < count; i++) {
++      check(ptr + 46 <= end && u32(ptr) === 0x02014b50 && u16(ptr + 8) === 0x0800 &&
++        u16(ptr + 10) === 0 && u32(ptr + 30) === 0 && u16(ptr + 34) === 0 && u32(ptr + 42) === local);
++      const n = u16(ptr + 28), size = u32(ptr + 20);
++      check(n > 0 && n <= 512 && ptr + 46 + n <= end && size === u32(ptr + 24) &&
++        local + 30 + n + size <= central && u32(local) === 0x04034b50 && u16(local + 6) === 0x0800 &&
++        u16(local + 8) === 0 && u16(local + 26) === n && u16(local + 28) === 0 &&
++        u32(local + 14) === u32(ptr + 16) && u32(local + 18) === size && u32(local + 22) === size);
++      const name = utf8.decode(new Uint8Array(buffer, ptr + 46, n));
++      check(name === utf8.decode(new Uint8Array(buffer, local + 30, n)) &&
++        !/[\\/:*?"<>|\x00-\x1f]/u.test(name) && !names.has(name) &&
++        /^(?:\d{2}-.+\.wav|music\.wav|chapter\.srt)$/iu.test(name));
++      names.add(name);
++      const bytes = new Uint8Array(buffer, local + 30 + n, size);
++      check(crc32(bytes) === u32(ptr + 16));
++      if (name !== '00-master.wav' && name !== 'music.wav') {
++        total += size;
++        check(total <= 129 * MB);
++        entries.push(new File([bytes], name));
++      }
++      ptr += 46 + n;
++      local += 30 + n + size;
++    }
++    check(ptr === end && local === central && entries.some(f => /\.wav$/iu.test(f.name)));
++    return entries;
++  }
++
++  function arrange(tracks, preset) {
++    if (preset === 'duo') {
++      tracks.forEach((track, i) => { track.pan = i === 0 ? -0.35 : i === 1 ? 0.35 : 0; });
++    } else if (preset === 'stage') {
++      const narrator = Math.max(0, tracks.findIndex(t => /旁白|叙述|narrator/iu.test(t.name)));
++      let role = 0;
++      tracks.forEach((t, i) => {
++        if (i === narrator) t.pan = 0;
++        else {
++          t.pan = (role % 2 ? 1 : -1) * Math.min(0.75, 0.3 + Math.floor(role / 2) * 0.12);
++          role++;
++        }
++      });
++    } else if (preset === 'center') tracks.forEach(track => { track.pan = 0; });
++  }
++
++  // Do not send a potentially hours-long compressed file to decodeAudioData
++  // just to learn its duration. The decoded frame count is checked again below.
++  async function preflight(file, limit, signal) {
++    const player = new Audio();
++    const url = URL.createObjectURL(file);
++    try {
++      await new Promise((resolve, reject) => {
++        const fail = () => finish(new Error('无法读取音频时长，请检查文件格式。'));
++        const timeout = setTimeout(fail, 10000);
++        function finish(error) {
++          clearTimeout(timeout);
++          signal?.removeEventListener('abort', fail);
++          player.onerror = player.onloadedmetadata = null;
++          if (error) reject(error);
++          else resolve();
++        }
++        signal?.addEventListener('abort', fail, { once: true });
++        player.onerror = fail;
++        player.onloadedmetadata = () => finish();
++        player.preload = 'metadata';
++        player.src = url;
++      });
++      if (!Number.isFinite(player.duration) || player.duration > limit + 1) {
++        throw new Error('音频超过 ' + limit + ' 秒，请先裁剪。');
++      }
++    } finally {
++      player.removeAttribute('src');
++      player.load();
++      URL.revokeObjectURL(url);
++    }
++  }
++
++  async function voiceFile(file, limit, audio, signal) {
++    if (!/\.(wav|mp3)$/iu.test(file.name) || !file.size || file.size > (limit === 15 ? 12 : 128) * MB) {
++      throw new Error('请选择有效的 WAV / MP3 音频。');
++    }
++    const view = new DataView(await file.slice(0, 44).arrayBuffer());
++    // Already-aligned native stems bypass Chromium decoding and resampling.
++    if (view.byteLength === 44 && view.getUint32(0) === 0x52494646 && view.getUint32(8) === 0x57415645 &&
++        view.getUint32(12) === 0x666d7420 && view.getUint32(16, true) === 16 &&
++        view.getUint16(20, true) === 1 && view.getUint16(22, true) === 1 &&
++        view.getUint32(24, true) === 24000 && view.getUint16(34, true) === 16 &&
++        view.getUint32(36) === 0x64617461 && view.getUint32(40, true) === file.size - 44) {
++      if (file.size > 44 && file.size % 2 === 0 && file.size <= limit * 48000 + 44) {
++        return { blob: file, seconds: (file.size - 44) / 48000 };
++      }
++    } else {
++      signal?.throwIfAborted();
++      if (global && file.size > (limit === 15 ? 1 : 8) * MB) await preflight(file, limit, signal);
++      const prepared = await audio.prepare(file, limit);
++      if (!prepared.trimmed && prepared.seconds > 0 && prepared.seconds <= limit) return prepared;
++    }
++    throw new Error('音频为空或超过时长上限（' + limit + ' 秒），请先裁剪。');
++  }
++
++  if (!global) {
++    module.exports = { parseStems, arrange, voiceFile };
++    return;
++  }
++
++  global.VoiceTrackPlugins.register('soundscape-mixer', (root, api) => {
++    const { el, bus, blobRegistry, api: request } = api.core;
++    const $ = key => root.querySelector('#scm-' + key);
++    const player = $('audio'), status = $('status');
++    const id = 'soundscape-mixer', page = 'plugin:' + id;
++    const pageSize = 32;
++    let tracks = [], markers = [], cues = [], cuePage = 0, srt = '', effect = null;
++    const menu = api.core.subtitleMenu?.(() => srt, 'soundscape');
++    if (menu) {
++      menu.hidden = !srt;
++      $('srt-download').after(menu);
++    }
++    let job, monitor, playerUrl, disposed = false, library = [], lookup;
++    const message = (text, error = false) => {
++      status.textContent = text;
++      status.classList.toggle('scm-error', error);
++    };
++    const button = (text, onclick, title) =>
++      el('button', { type: 'button', class: 'btn btn-sm', onclick, title }, text);
++    const value = key => $(key).value;
++    function numeric(key) {
++      const node = $(key);
++      if (!node.validity.valid || node.value === '') throw new Error('请检查时间、音量和随机种子的数值范围。');
++      return node.valueAsNumber;
++    }
++
++    function stopMonitor() {
++      if (!monitor) return;
++      clearInterval(monitor.timer);
++      monitor.ctx.close().catch(() => {});
++      monitor = null;
++      $('stop').hidden = !job;
++      player.hidden = !playerUrl;
++    }
++    function resetPlayback() {
++      stopMonitor();
++      if (playerUrl) {
++        player.pause();
++        player.removeAttribute('src');
++        player.load();
++        blobRegistry.revoke(playerUrl);
++        playerUrl = null;
++      }
++      player.hidden = true;
++      $('download').hidden = $('srt-download').hidden = true;
++      $('download').onclick = $('srt-download').onclick = null;
++      delete status.dataset.outputId;
++    }
++    function changed() {
++      if (playerUrl || monitor) {
++        resetPlayback();
++        message('设置已修改，请重新试听或导出。');
++      }
++    }
++    function ready() {
++      if (menu) menu.hidden = !srt;
++      $('clear').disabled = !(tracks.length || markers.length || srt || effect);
++      $('preview').disabled = $('export').disabled = !tracks.length;
++      $('import').disabled = !value('library');
++    }
++    function stop() {
++      job?.abort();
++      stopMonitor();
++      player.pause();
++      if (!job && playerUrl) message('已停止试听，可使用播放器回听。');
++    }
++    $('stop').onclick = stop;
++    async function task(label, action) {
++      if (job || disposed) return;
++      const controller = new AbortController();
++      job = controller;
++      $('desk').disabled = true;
++      $('stop').hidden = false;
++      let failed = true;
++      message(label + '…');
++      bus.emit('task:progress', { id, page, label: '场景混音台', count: label, stop });
++      try {
++        await action(controller.signal);
++        failed = false;
++      } catch (error) {
++        stopMonitor();
++        message(controller.signal.aborted ? '已停止。' : error.message || '无法处理该音频。', !controller.signal.aborted);
++      } finally {
++        bus.emit('task:finish', { id, failed });
++        job = null;
++        $('stop').hidden = !monitor;
++        $('desk').disabled = false;
++        ready();
++      }
++    }
++
++    function slider(row, key, min, max, title) {
++      const pan = key === 'pan', factor = pan ? 100 : 1;
++      const field = el('input', { type: 'range', min, max, value: Math.round(row[key] * factor),
++        'aria-label': row.name + ' · ' + title });
++      const readout = el('output');
++      function display() {
++        readout.textContent = (pan ? +field.value === 0 ? '居中 ' : +field.value < 0 ? '左 ' : '右 ' : '') +
++          (+field.value > 0 ? '+' : '') + field.value + (pan ? '%' : ' dB');
++      }
++      display();
++      field.oninput = () => {
++        row[key] = +field.value / factor;
++        display();
++        changed();
++      };
++      return el('label', { class: 'scm-slider' }, title, readout, field);
++    }
++
++    function rows(list, isSfx) {
++      return list.map((item, index) => {
++        const name = el('strong', {}, item.name);
++        if (isSfx) {
++          const input = el('input', { type: 'number', min: 0, max: 1200, step: 0.001,
++            value: Number.isFinite(item.time) ? item.time : '', 'aria-label': item.name + '位置（秒）' });
++          input.oninput = () => {
++            item.time = input.validity.valid ? input.valueAsNumber : NaN;
++            changed();
++          };
++          name.append(el('label', {}, input, '秒'));
++        } else {
++          name.append(el('small', {}, ' · ' + item.seconds.toFixed(2) + ' 秒'));
++        }
++        const fx = el('select', { 'aria-label': item.name + ' · 戏剧滤镜', class: 'scm-fx' });
++        for (const [key, title] of [['clean', '原声'], ['phone', '电话听筒'], ['radio', '对讲机'], ['megaphone', '广播喇叭']]) {
++          fx.add(new Option(title, key));
++        }
++        fx.value = item.fx || 'clean';
++        fx.onchange = () => { item.fx = fx.value; changed(); };
++        name.append(fx);
++        return el('div', { class: 'scm-row' }, name,
++          slider(item, 'pan', -100, 100, '声像'), slider(item, 'gain', isSfx ? -36 : -12, 6, '音量'),
++          button('移除', () => {
++            changed();
++            list.splice(index, 1);
++            redraw();
++          }, '移除 ' + item.name));
++      });
++    }
++    function redraw() {
++      $('tracks').replaceChildren(...rows(tracks, false));
++      $('markers').hidden = !markers.length;
++      $('markers').replaceChildren(...rows(markers, true));
++      $('summary').textContent = (tracks.length ? tracks.length + ' 条人声 · ' + markers.length + ' 个贴片。' : '') +
++        '各轨按单声道从 0 秒对齐。最多 32 轨，混音总长 20 分钟，解码后合计 128 MiB。';
++      ready();
++    }
++    $('wet').addEventListener('input', () => { $('wet-label').textContent = value('wet') + '%'; });
++    $('preset').onchange = () => {
++      if (!tracks.length) message('请先添加人声，再套用摆位。');
++      else if (value('preset')) {
++        changed();
++        arrange(tracks, value('preset'));
++        redraw();
++        message('已应用' + $('preset').selectedOptions[0].textContent + '。');
++      }
++      $('preset').value = '';
++    };
++    $('level').oninput = () => { $('db').textContent = value('level') + ' dB'; };
++    for (const key of ['room', 'wet', 'level', 'in', 'out', 'duck', 'seed', 'ambience', 'master', 'deess', 'format', 'title']) {
++      $(key).addEventListener('input', changed);
++    }
++
++    function add(time) {
++      const type = value('sound');
++      if (markers.length >= 64) return message('最多可放置 64 个贴片。', true);
++      if (!(time >= 0 && time < 1200)) return message('请填写 0 到 1200 秒之间的时间。', true);
++      if (type === 'file' && !effect) return message('请先选择本地音效。', true);
++      const name = type === 'file' ? effect.name : $('sound').selectedOptions[0].textContent;
++      const blob = type === 'file' ? effect.blob : null;
++      if (totalBytes() + (blob?.size || 0) > 128 * MB) return message('音轨总量已达上限。', true);
++      changed();
++      markers.push({ type, name, blob, time, pan: 0, gain: -6 });
++      $('time').value = String(time);
++      redraw();
++      message('已在 ' + time.toFixed(3) + ' 秒加入' + name + '。');
++    }
++    $('add').onclick = () => add($('time').validity.valid ? $('time').valueAsNumber : NaN);
++    function showCues() {
++      $('subtitle').textContent = srt ? cues.length + ' 句字幕 · 点句首或句尾添加当前音效。' :
++        '导入 SRT 后，点句首或句尾即可放入当前音效。';
++      $('cues').hidden = $('pager').hidden = !srt;
++      const start = cuePage * pageSize;
++      $('cues').replaceChildren(...cues.slice(start, start + pageSize).map(({ start, end, text }) =>
++        el('div', { class: 'scm-line' },
++          button('首 ' + start.toFixed(3), () => add(start), '在句首添加'),
++          el('span', { class: 'scm-fill' }, text),
++          button('尾 ' + end.toFixed(3), () => add(end), '在句尾添加'))));
++      $('cues').scrollTop = 0;
++      $('page').textContent = (cuePage + 1) + ' / ' + Math.ceil(cues.length / pageSize);
++      $('prev').disabled = !cuePage;
++      $('next').disabled = start + pageSize >= cues.length;
++    }
++    $('prev').onclick = () => { cuePage--; showCues(); };
++    $('next').onclick = () => { cuePage++; showCues(); };
++    $('remove-srt').onclick = () => {
++      changed();
++      cues = [];
++      cuePage = 0;
++      srt = '';
++      showCues();
++      ready();
++      message('已移除字幕，已有音效位置不变。');
++    };
++    $('clear').onclick = async () => {
++      if (!(await api.core.confirmDialog({ title: '清空当前场景？', message: '将移除所有素材和贴片，成品库里的作品不受影响。',
++        confirmText: '清空素材' })) || job || disposed) return;
++      resetPlayback();
++      tracks = [];
++      markers = [];
++      $('remove-srt').click();
++      effect = null;
++      $('sound').value = 'bell';
++      $('sound').querySelector('[value=file]').disabled = true;
++      $('sfx-drop').textContent = '点选或拖入本地音效 · WAV / MP3 ≤ 15 秒';
++      redraw();
++      message('请先添加人声。');
++    };
++
++    function totalBytes() {
++      return [...tracks, ...markers].reduce((sum, entry) => sum + (entry.blob?.size || 0), 0);
++    }
++    async function importFiles(files, signal) {
++      if (files.length > 33 || files.reduce((n, f) => n + f.size, 0) > 160 * MB) {
++        throw new Error('请选择一个原始分轨 ZIP，或最多 32 轨与 1 份 SRT，合计不超过 160 MiB。');
++      }
++      const incoming = [];
++      for (const file of files) {
++        if (/\.zip$/iu.test(file.name)) incoming.push(...parseStems(await file.arrayBuffer()));
++        else incoming.push(file);
++        signal.throwIfAborted();
++      }
++      const batch = [];
++      let captions = '', parsed = [], size = totalBytes();
++      for (const file of incoming) {
++        if (/\.srt$/iu.test(file.name)) {
++          if (file.size > MB || captions) throw new Error('一次只能添加一份 1 MiB 内的 UTF-8 SRT 字幕。');
++          captions = utf8.decode(await file.arrayBuffer()).replace(/\r\n?/gu, '\n');
++          if (srt && srt.trim() !== captions.trim()) throw new Error('已有另一份字幕，请先点击「移除字幕」。');
++          parsed = global.VoiceTrackOutputPlayer.parseSrt(captions);
++          if (!parsed.length || parsed.length > 10000) throw new Error('字幕须为 1–10000 句有效 SRT。');
++        } else {
++          if (tracks.length + batch.length >= 32) throw new Error('最多添加 32 条人声轨。');
++          const { blob, seconds } = await voiceFile(file, 1200, api.audio, signal);
++          size += blob.size;
++          if (size > 128 * MB) throw new Error('解码后的音轨总量不能超过 128 MiB。');
++          const name = file.name.replace(/\.(wav|mp3)$/iu, '').replace(/^\d{2}-/u, '') || '人声';
++          batch.push({ name, blob, seconds, gain: 0, pan: 0 });
++        }
++        signal.throwIfAborted();
++      }
++      resetPlayback();
++      tracks.push(...batch);
++      if (captions) {
++        srt = captions;
++        cues = parsed;
++        cuePage = 0;
++        showCues();
++      }
++      redraw();
++      message('当前共有 ' + tracks.length + ' 条人声，' + cues.length + ' 句字幕。');
++    }
++    function drop(zoneKey, inputKey, handler) {
++      const zone = $(zoneKey), input = $(inputKey);
++      const accept = files => {
++        if (files.length) task('正在载入音频', signal => handler(files, signal));
++      };
++      zone.onclick = () => input.click();
++      input.onchange = () => { accept(Array.from(input.files)); input.value = ''; };
++      zone.ondragover = event => { event.preventDefault(); zone.classList.add('scm-over'); };
++      zone.ondragleave = () => zone.classList.remove('scm-over');
++      zone.ondrop = event => {
++        event.preventDefault();
++        event.stopPropagation();
++        zone.classList.remove('scm-over');
++        accept(Array.from(event.dataTransfer.files));
++      };
++    }
++    drop('drop', 'files', importFiles);
++    drop('sfx-drop', 'sfx', async (files, signal) => {
++      if (files.length !== 1) throw new Error('每次请选一个本地音效。');
++      const { blob } = await voiceFile(files[0], 15, api.audio, signal);
++      signal.throwIfAborted();
++      effect = { name: files[0].name, blob };
++      $('sound').querySelector('[value=file]').disabled = false;
++      $('sound').value = 'file';
++      $('sfx-drop').textContent = effect.name + ' · 点选更换';
++      message('已载入音效，请点选字幕时间或输入秒数添加。');
++    });
++
++    async function refresh() {
++      lookup?.abort();
++      const controller = new AbortController();
++      lookup = controller;
++      const { signal } = controller;
++      try {
++        const { items } = await request.json('/local/outputs', { signal });
++        signal.throwIfAborted();
++        library = items.filter(item => /^[a-z0-9-]{8,48}$/u.test(item.id) && ['wav', 'mp3'].includes(item.format));
++        const selected = value('library');
++        $('library').replaceChildren(el('option', { value: '' }, library.length ? '从成品库添加…' : '成品库暂无音频'),
++          ...library.map(item => el('option', { value: item.id }, item.title + (item.srtFile ? ' · 字幕' : ''))));
++        if (library.some(item => item.id === selected)) $('library').value = selected;
++        ready();
++      } catch (err) {
++        if (!signal.aborted) message('成品库暂时不可用，请刷新重试。', true);
++      }
++    }
++    $('library').onchange = ready;
++    $('refresh').onclick = refresh;
++    $('import').onclick = () => task('正在读取成品', async signal => {
++      const item = library.find(item => item.id === value('library'));
++      if (!item) throw new Error('请重新选择成品。');
++      if (item.durationSec > 1200 || item.bytes > 128 * MB) throw new Error('作品过长，请先在成品库裁剪。');
++      const route = '/local/outputs/' + encodeURIComponent(item.id);
++      const audio = await (await request(route + '/audio', { signal })).blob();
++      const files = [new File([audio], (item.title || '成品') + '.' + item.format)];
++      if (item.srtFile) {
++        const captions = await (await request(route + '/srt', { signal })).blob();
++        files.push(new File([captions], 'chapter.srt'));
++      }
++      await importFiles(files, signal);
++    });
++
++    // Listen to the first block as soon as it arrives. The short Web Audio
++    // queue keeps at most a few seconds expanded; retain PCM for native replay.
++    async function stream(response, signal) {
++      if (!monitor || !response.body) return response.blob();
++      const state = monitor, { ctx } = state;
++      if (ctx.state !== 'running') {
++        stopMonitor();
++        return response.blob();
++      }
++      const reader = response.body.getReader();
++      const chunks = [];
++      let received = 0, head = 0, cursor = 44, queued = 44, next = 0, ended = false;
++      const pump = () => {
++        if (monitor !== state || signal.aborted) return;
++        while (next < ctx.currentTime + 1.5 && (received - queued >= 24000 || (ended && received > queued))) {
++          const n = Math.min(24000, received - queued);
++          const data = new Uint8Array(n);
++          let off = 0;
++          while (off < n) {
++            const chunk = chunks[head];
++            if (cursor >= chunk.length) {
++              cursor -= chunk.length;
++              head++;
++              continue;
++            }
++            const length = Math.min(n - off, chunk.length - cursor);
++            data.set(chunk.subarray(cursor, cursor + length), off);
++            cursor += length;
++            off += length;
++          }
++          queued += n;
++          const samples = new Int16Array(data.buffer);
++          const buffer = ctx.createBuffer(2, n / 4, 24000);
++          for (let ch = 0; ch < 2; ch++) {
++            const dest = buffer.getChannelData(ch);
++            for (let i = 0; i < dest.length; i++) dest[i] = samples[2 * i + ch] / 32768;
++          }
++          const source = ctx.createBufferSource();
++          source.buffer = buffer;
++          source.connect(ctx.destination);
++          next = Math.max(next, ctx.currentTime + 0.02);
++          source.start(next);
++          next += buffer.duration;
++        }
++        if (ended && queued === received && ctx.currentTime >= next) {
++          stopMonitor();
++          message('试听结束，可使用播放器回听。');
++        }
++      };
++      state.timer = setInterval(pump, 80);
++      for (;;) {
++        const { value, done } = await reader.read();
++        if (done) break;
++        chunks.push(value);
++        received += value.length;
++        pump();
++      }
++      if (received <= 44 || received % 4 || received !== Number(response.headers.get('Content-Length'))) {
++        throw new Error('试听流不完整，请重试。');
++      }
++      ended = true;
++      pump();
++      return new Blob(chunks, { type: 'audio/wav' });
++    }
++    function mix(preview) {
++      task(preview ? '正在混合试听流' : '正在混音并归档', async signal => {
++        resetPlayback();
++        const o = {
++          tracks: tracks.map(({ pan, gain, fx }) => ({ pan, gain, fx })),
++          markers: markers.map(({ pan, gain, type, time, fx }) => ({ pan, gain, type, time, fx })),
++          ambience: value('ambience'), level: numeric('level'), seed: numeric('seed'), duck: +value('duck'),
++          room: value('room'), wet: numeric('wet'), fadeIn: numeric('in'), fadeOut: numeric('out'), format: value('format'), preset: value('master'),
++          deEsser: $('deess').checked, title: value('title').trim() || '场景混音台', preview
++        };
++        if (markers.some(m => !Number.isFinite(m.time))) throw new Error('请填写有效的贴片时间。');
++        const body = new FormData();
++        body.set('options', JSON.stringify(o));
++        body.set('srt', srt);
++        tracks.forEach((t, i) => body.set('track' + i, t.blob, 'voice.wav'));
++        markers.forEach((m, i) => { if (m.blob) body.set('sound' + i, m.blob, 'sound.wav'); });
++        if (preview && global.AudioContext) {
++          try {
++            const ctx = new global.AudioContext();
++            monitor = { ctx };
++            ctx.resume().catch(() => { if (monitor?.ctx === ctx) stopMonitor(); });
++          } catch { stopMonitor(); }
++        }
++        const response = await request(api.apiBase + '/mix', { method: 'POST', body, signal });
++        const blob = preview ? await stream(response, signal) : await response.blob();
++        signal.throwIfAborted();
++        playerUrl = blobRegistry.create(blob, root);
++        player.src = playerUrl;
++        player.hidden = !!monitor;
++        if (preview) {
++          message(monitor ? '正在试听母带前混音，可随时停止。' : '混音已就绪，点击播放器试听。');
++          return;
++        }
++        const outputId = response.headers.get('X-VoiceTrack-Output-Id');
++        const lufs = parseFloat(response.headers.get('X-VoiceTrack-Measured-Lufs'));
++        const peak = parseFloat(response.headers.get('X-VoiceTrack-True-Peak-Dbtp'));
++        const file = o.title.replace(/[\\/:*?"<>|\x00-\x1f]/gu, '_');
++        $('download').hidden = false;
++        $('download').onclick = () => api.downloadBlob(blob, file + '.' + o.format);
++        const srtText = body.get('srt');
++        $('srt-download').hidden = !srtText;
++        $('srt-download').onclick = () => api.downloadBlob(new Blob([srtText], { type: 'text/plain;charset=utf-8' }), file + '.srt');
++        if (!outputId) {
++          const error = response.headers.get('X-VoiceTrack-Archive-Error');
++          const reason = error === 'full' ? '成品库已满。' : error === 'index' ? '成品库索引异常。' : '成品库写入失败。';
++          message(reason + '混音已完成，未归档，请下载音频' + (srtText ? '和字幕' : '') + '。', true);
++          const durationSec = Number(response.headers.get('X-VoiceTrack-Duration-Sec'));
++          await api.keepOutput?.({ title: o.title, source: '场景混音台', audioBlob: blob, format: o.format, srtText, durationSec }, reason);
++          return;
++        }
++        status.dataset.outputId = outputId;
++        message('已存入成品库 · 24 kHz 立体声 ' + o.format.toUpperCase() + (srt ? ' + SRT' : '') +
++          (Number.isFinite(lufs) ? ' · ' + lufs.toFixed(1) + ' LUFS' : '') +
++          (Number.isFinite(peak) ? ' · ' + peak.toFixed(1) + ' dBTP' : ''));
++        bus.emit('outputs:saved', { id: outputId, title: o.title, format: o.format, source: '场景混音台' });
++        refresh();
++      });
++    }
++    $('preview').onclick = () => mix(true);
++    $('export').onclick = () => mix(false);
++    const offReceive = api.core.handoff?.receive(page, files => {
++      if (job || disposed) throw Error('请先完成当前混音任务。');
++      api.switchTab(page);
++      return task('正在接收分轨', signal => importFiles(files, signal));
++    });
++    const off = bus.on('page:changed', current => {
++      if (current === page) refresh();
++      else {
++        player.pause();
++        if (monitor) stop();
++      }
++    });
++    if (!root.hidden) refresh();
++    return {
++      dispose() {
++        disposed = true;
++        off();
++        offReceive?.();
++        lookup?.abort();
++        stop();
++        resetPlayback();
++      }
++    };
++  });
++})(typeof window === 'undefined' ? null : window);
+diff --git a/plugins/soundscape-mixer/plugin.json b/plugins/soundscape-mixer/plugin.json
+new file mode 100644
+index 0000000..b3c7099
+--- /dev/null
++++ b/plugins/soundscape-mixer/plugin.json
+@@ -0,0 +1,16 @@
++{
++  "id": "soundscape-mixer",
++  "name": "场景混音台",
++  "version": "1.1.3",
++  "category": "声音创作",
++  "author": "VoiceTrack Studio",
++  "tabTitle": "场景混音台",
++  "tabDesc": "把对白、环境声与节点音效混成一条立体声广播剧。",
++  "description": "导入成品、分角色 ZIP 或多条人声；为角色摆位，铺上细雨、壁炉、夜风或室内底声，在字幕节点添加音效，导出立体声 WAV / MP3 与 SRT。",
++  "entry": {
++    "html": "panel.html",
++    "js": "panel.js",
++    "css": "panel.css",
++    "server": "server.js"
++  }
++}
+diff --git a/plugins/soundscape-mixer/server.js b/plugins/soundscape-mixer/server.js
+new file mode 100644
+index 0000000..bc978e9
+--- /dev/null
++++ b/plugins/soundscape-mixer/server.js
+@@ -0,0 +1,147 @@
++'use strict';
++const { Worker, parentPort, workerData } = require('node:worker_threads');
++const { once } = require('node:events');
++const { readForm, blocks, render, monitorBytes } = require('./mix');
++
++async function run({ audioExportPath, type, raw }) {
++  // These module paths come only from the trusted host, never from the form.
++  const audio = require(audioExportPath);
++  const input = await new Response(raw, { headers: { 'Content-Type': type } }).formData();
++  const scene = await readForm(input, audio);
++  const { frames, o, srt } = scene;
++  if (o.preview) {
++    const header = audio.wavFromStereoPcm(new Int16Array(1), new Int16Array(1)).subarray(0, 44);
++    header.writeUInt32LE(frames * 4 + 36, 4);
++    header.writeUInt32LE(frames * 4, 40);
++    parentPort.postMessage({ header, frames });
++    for (const block of blocks(scene)) {
++      const pcm = monitorBytes(block);
++      parentPort.postMessage({ pcm }, [pcm.buffer]);
++      await once(parentPort, 'message'); // bounded queue, honour HTTP backpressure
++    }
++    parentPort.postMessage({ done: true });
++    return;
++  }
++  const { bytes, measuredLufs, truePeakDbtp } = await render(scene, audio);
++  const payload = Uint8Array.from(bytes);
++  parentPort.postMessage({
++    bytes: payload, measuredLufs, truePeakDbtp, frames, format: o.format, title: o.title, srt
++  }, [payload.buffer]);
++}
++
++if (workerData?.soundscape) {
++  run(workerData.soundscape).catch(error => {
++    const safe = /^(?:[\u4e00-\u9fff]|WAV )[^\r\n\\/:]{1,128}$/u.test(error.message)
++      ? error.message : '混音表单或音频数据无效。';
++    parentPort.postMessage({ error: safe });
++  });
++}
++
++function startWorker({ req, res, ctx, worker, cancelled }) {
++  return new Promise((resolve, reject) => {
++    let finished = false;
++    function fail(error) {
++      if (finished) return;
++      finished = true;
++      reject(error);
++    }
++    const resume = () => { if (!res.destroyed && !finished) worker.postMessage(true); };
++    worker.once('error', () => fail(new Error('混音线程异常，请重试。')));
++    worker.once('exit', () => fail(new Error('混音已中止。')));
++    worker.on('message', result => {
++      if (finished || res.destroyed || req.aborted || cancelled()) return;
++      try {
++        if (result.error) throw new Error(result.error);
++        if (result.header) {
++          res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': 44 + 4 * result.frames,
++            'Cache-Control': 'no-store' });
++          res.write(result.header);
++          return;
++        }
++        if (result.pcm) {
++          if (res.write(Buffer.from(result.pcm.buffer))) resume();
++          else res.once('drain', resume);
++          return;
++        }
++        if (result.done) res.end();
++        else {
++          const bytes = Buffer.from(result.bytes.buffer);
++          // Rendering already succeeded. Always return those bytes, even if
++          // the optional library write fails. Keep filesystem errors private.
++          let item, failure = 'write';
++          try {
++            item = ctx.getOutputs?.()?.save({
++              noEviction: true, title: result.title, source: '场景混音台', format: result.format,
++              durationSec: result.frames / 24000, audioBuffer: bytes, srtText: result.srt
++            });
++          } catch (error) {
++            if (error?.code === 'OUTPUT_INDEX_UNSAFE') failure = 'index';
++            else if (error?.status === 409) failure = 'full';
++          }
++          const meter = n => Number.isFinite(n) ? n.toFixed(3) : 'null';
++          res.writeHead(200, {
++            'Content-Type': result.format === 'mp3' ? 'audio/mpeg' : 'audio/wav',
++            'Content-Length': bytes.length, 'Cache-Control': 'no-store',
++            ...(item?.id ? { 'X-VoiceTrack-Output-Id': item.id } : { 'X-VoiceTrack-Archive-Error': failure }),
++            'X-VoiceTrack-Duration-Sec': String(result.frames / 24000),
++            'X-VoiceTrack-Measured-Lufs': meter(result.measuredLufs),
++            'X-VoiceTrack-True-Peak-Dbtp': meter(result.truePeakDbtp)
++          });
++          res.end(bytes);
++        }
++        finished = true;
++        resolve();
++      } catch (error) { fail(error); }
++    });
++  });
++}
++
++module.exports = function createMixer(ctx) {
++  const { json, readBody, renderLock, audioExportPath } = ctx;
++  let active;
++  return {
++    dispose() { active?.abort(); },
++    async handle(req, res, url, route) {
++      if (route !== '/mix') return false;
++      if (req.method !== 'POST') return json(res, { error: '请使用 POST。' }, 405);
++      if (!renderLock || !audioExportPath) return json(res, { error: '请先更新声轨工坊主程序。' }, 503);
++      if (renderLock.busy) return json(res, { error: '另一项混音或母带任务正在运行。' }, 409);
++      const type = req.headers['content-type'] || '';
++      if (!/^multipart\/form-data;/i.test(type)) return json(res, { error: '需要混音表单。' }, 415);
++      const max = 130 * 1048576;
++      if (Number(req.headers['content-length']) > max) return json(res, { error: '混音文件过大。' }, 413);
++      let worker, termination, cancelled;
++      const stop = () => { if (worker) termination ||= worker.terminate(); };
++      const abort = () => {
++        if (res.writableEnded) return;
++        cancelled = true;
++        if (!worker && !req.complete) req.destroy();
++        stop();
++      };
++      active = { abort };
++      renderLock.busy = true;
++      res.once('close', abort);
++      try {
++        const body = await readBody(req, max);
++        if (res.destroyed || cancelled) return;
++        const raw = body.byteOffset === 0 && body.byteLength === body.buffer.byteLength &&
++          body.length >= 8192 ? body.buffer : Uint8Array.from(body).buffer;
++        worker = new Worker(__filename, {
++          workerData: { soundscape: { audioExportPath, type, raw } }, transferList: [raw]
++        });
++        await startWorker({ req, res, ctx, worker, cancelled: () => cancelled });
++      } catch (err) {
++        if (res.destroyed || res.writableEnded) return;
++        if (res.headersSent) return res.destroy();
++        const message = err.code ? '无法完成混音或归档，请检查磁盘空间后重试。' : err.message;
++        return json(res, { error: message }, err.status || 400);
++      } finally {
++        res.removeListener('close', abort);
++        stop();
++        if (termination) await termination.catch(() => {});
++        renderLock.busy = false;
++        active = null;
++      }
++    }
++  };
++};
+diff --git a/plugins/soundscape-mixer/synth-ambience.js b/plugins/soundscape-mixer/synth-ambience.js
+new file mode 100644
+index 0000000..93326b0
+--- /dev/null
++++ b/plugins/soundscape-mixer/synth-ambience.js
+@@ -0,0 +1,108 @@
++'use strict';
++
++// All synthesis takes place in the mixing worker. No samples or network sources.
++const RATE = 24000;
++const TAU = 2 * Math.PI;
++const AMBIENCE = ['rain', 'fireplace', 'night-wind', 'warm-room'];
++const EFFECTS = ['bell', 'knock', 'thunder'];
++function random(seed) {
++  let s = (seed >>> 0) || 0x243f6a88;
++  return () => {
++    s ^= s << 13;
++    s ^= s >>> 17;
++    s ^= s << 5;
++    return (s >>> 0) / 4294967296;
++  };
++}
++
++function channel(kind, rng, phase) {
++  let low = 0, band = 0, mid = 0, slow = 0, smooth = 0;
++  let drop = 0, angle = 0, freq = 0;
++  return (t, shared) => {
++    const n = 0.74 * (2 * rng() - 1) + 0.26 * shared;
++    // Three octaves of leaky noise for the rain and background air.
++    low += 0.006 * (n - low);
++    mid += 0.056 * (n - mid);
++    slow += 0.0015 * (n - slow);
++    if (kind === 'rain') {
++      if (rng() < 15 / RATE) {
++        drop = 0.05 + 0.18 * rng();
++        freq = TAU * (800 + 1800 * rng()) / RATE;
++        angle = 0;
++      }
++      angle += freq;
++      drop *= 0.995;
++      smooth += 0.47 * (0.26 * n + 0.6 * mid + 1.7 * low - smooth);
++      return smooth + Math.sin(angle) * drop;
++    }
++    if (kind === 'fireplace') {
++      if (rng() < 4.3 / RATE) drop = 0.22 + 0.55 * rng();
++      drop *= 0.988;
++      return (1 + 0.35 * Math.sin(TAU * 1.31 * t + phase)) * (2.1 * low + slow) + (0.07 + drop) * n;
++    }
++    if (kind === 'night-wind') {
++      const lfo = Math.sin(TAU * 0.18 * t + phase);
++      const k = 2 * Math.sin(Math.PI * (370 + 195 * lfo) / RATE);
++      // Chamberlin band-pass with a slowly moving centre frequency.
++      smooth += k * band;
++      band += k * (n - smooth - 0.46 * band);
++      return (0.6 + 0.18 * lfo) * band;
++    }
++    return 0.13 * mid + 0.38 * low + 0.1 * slow;
++  };
++}
++
++function ambienceLoop(kind, seed = 42, frames = 7 * RATE) {
++  if (!AMBIENCE.includes(kind) || !Number.isSafeInteger(frames) || frames < 16 || frames > RATE * 10) {
++    throw new Error('环境声参数无效。');
++  }
++  const rng = random(seed);
++  const sides = [channel(kind, rng, 0), channel(kind, rng, 1.6)];
++  const cross = Math.min(Math.floor(frames / 4), 4200);
++  const channels = sides.map(() => new Float32Array(frames + cross));
++  for (let i = 0; i < frames + cross; i++) {
++    const shared = 2 * rng() - 1;
++    for (let s = 0; s < 2; s++) channels[s][i] = Math.tanh(sides[s](i / RATE, shared));
++  }
++  // Fold the warm-up into the tail using an equal-power crossfade. The last
++  // result is adjacent to the first sample in the original (uncut) stream.
++  return channels.map(data => {
++    for (let i = 0; i < cross; i++) {
++      const angle = i * Math.PI / (2 * (cross - 1));
++      data[frames + i] = Math.max(-0.97, Math.min(0.97,
++        data[frames + i] * Math.cos(angle) + data[i] * Math.sin(angle)));
++    }
++    return data.subarray(cross);
++  });
++}
++
++function synthEffect(kind, seed = 42) {
++  if (!EFFECTS.includes(kind)) throw new Error('音效类型无效。');
++  const rng = random(seed);
++  const duration = { bell: 1.45, knock: 0.48, thunder: 2.5 }[kind];
++  const pcm = new Float32Array(Math.round(duration * RATE));
++  let low = 0, mid = 0;
++  for (let i = 0; i < pcm.length; i++) {
++    const t = i / RATE;
++    const noise = 2 * rng() - 1;
++    let sample;
++    if (kind === 'bell') {
++      const chime = (x, hz) => x < 0 ? 0 : Math.min(1, x * 450) * Math.exp(-4.9 * x) *
++        (0.58 * Math.sin(TAU * hz * x) + 0.15 * Math.sin(TAU * hz * 2.02 * x));
++      sample = chime(t, 987.77) + chime(t - 0.29, 783.99);
++    } else if (kind === 'knock') {
++      const x = t >= 0.185 ? t - 0.185 : t;
++      sample = Math.min(1, 1400 * x) * Math.exp(-30 * x) *
++        (0.56 * Math.sin(TAU * 196 * x) + 0.27 * Math.sin(TAU * 346 * x) + noise * 0.19);
++    } else {
++      low += 0.024 * (noise - low);
++      mid += 0.07 * (noise - mid);
++      sample = (3.2 * low + mid) * (0.68 + 0.26 * Math.sin(24 * t)) *
++        Math.min(1, t * 12) * Math.exp(-1.16 * t);
++    }
++    pcm[i] = Math.tanh(sample) * Math.min(1, (pcm.length - i - 1) / 640);
++  }
++  return pcm;
++}
++
++module.exports = { RATE, AMBIENCE, EFFECTS, ambienceLoop, synthEffect };
+diff --git a/plugins/video-dubbing-studio/assets/assist.js b/plugins/video-dubbing-studio/assets/assist.js
+new file mode 100644
+index 0000000..7ffe458
+--- /dev/null
++++ b/plugins/video-dubbing-studio/assets/assist.js
+@@ -0,0 +1,50 @@
++const prefix = /^(?:\[([^\]\r\n]{1,32})\]|([\p{L}\p{N}·_ -]{1,24})：)\s*(.+)$/u;
++export function speaker(text) {
++  const match = prefix.exec(text.trim());
++  return match ? { role: (match[1] || match[2]).trim(), text: match[3].trim() } : { role: '', text };
++}
++export function prepare(cue) {
++  const spoken = speaker(cue.text);
++  const reference = speaker(cue.original);
++  return { ...cue, role: spoken.role || reference.role, text: spoken.text };
++}
++export function bindRole(cues, role, voiceId, instruction) {
++  let count = 0;
++  for (const cue of cues) {
++    if (!role || cue.role !== role || cue.voiceId === voiceId && cue.instruction === instruction) continue;
++    Object.assign(cue, { voiceId, instruction, raw: null, fitted: null });
++    count++;
++  }
++  return count;
++}
++export function adopt(cues, drafts) {
++  const saved = [];
++  for (const { index, before, after } of drafts) {
++    const cue = cues[index];
++    if (!cue || cue.text !== before || !after.trim() || after.length > 1000) throw Error('该句已修改，请重新生成建议。');
++    saved.push({ index, cue: { ...cue } });
++  }
++  for (const { index, after } of drafts) Object.assign(cues[index], { text: after, raw: null, fitted: null });
++  return saved;
++}
++export function restore(cues, saved) {
++  for (const { index, cue } of saved) Object.assign(cues[index], cue);
++}
++const colors = { pending: '#9095a0', fit: '#349667', borrow: '#529756', over: '#d04947', shrink: '#3196a5', shrunk: '#1bacc7' };
++export function draw(canvas, cues, plans, movieMs, jump) {
++  const duration = movieMs || cues.at(-1)?.endMs || 1;
++  const ctx = canvas.getContext('2d');
++  ctx.clearRect(0, 0, canvas.width, canvas.height);
++  canvas.hidden = !cues.length;
++  const scale = canvas.width / duration;
++  for (const [i, cue] of cues.entries()) {
++    ctx.fillStyle = colors[plans[i]?.state] || colors.pending;
++    ctx.fillRect(cue.startMs * scale, 3, Math.max(1, (cue.endMs - cue.startMs) * scale - 1), canvas.height - 6);
++  }
++  canvas.onclick = e => {
++    const rect = canvas.getBoundingClientRect();
++    const ms = (e.clientX - rect.left) * duration / rect.width;
++    const index = cues.findIndex(c => c.startMs <= ms && c.endMs > ms);
++    if (index >= 0) jump(index);
++  };
++}
+diff --git a/plugins/video-dubbing-studio/assets/cues.js b/plugins/video-dubbing-studio/assets/cues.js
+new file mode 100644
+index 0000000..e7e2f59
+--- /dev/null
++++ b/plugins/video-dubbing-studio/assets/cues.js
+@@ -0,0 +1,113 @@
++// Pure timeline math. Times in subtitle files are milliseconds, PCM indices are samples.
++export const HZ = 24000;
++const PER_MS = HZ / 1000;
++export const MAX_SAMPLES = 40 * 60 * HZ;
++export const MAX_CLIP = 60 * HZ;
++const two = n => String(n).padStart(2, '0');
++
++function readTime(value) {
++  const m = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{1,3})$/.exec(value);
++  if (!m) throw new Error('不能识别字幕时间：' + value.slice(0, 32));
++  return ((+(m[1] || 0) * 60 + +m[2]) * 60 + +m[3]) * 1000 + +m[4].padEnd(3, '0');
++}
++
++function captionText(line) {
++  return line.replace(/<\/?(?:b|i|u|c|v|font|lang|ruby|rt)(?:[. ][^<>]*)?>/gi, '')
++    .replace(/<[\d:.]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
++}
++
++export function parseCaptions(input) {
++  if (typeof input !== 'string' || input.length > 1024 * 1024) throw new Error('请使用 1 MB 以内的 UTF-8 字幕。');
++  const cues = [];
++  for (const block of input.replace(/\r\n?/g, '\n').trim().split(/\n[ \t]*\n+/)) {
++    if (!block || /^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/.test(block)) continue;
++    const lines = block.split('\n');
++    if (!lines[0].includes('-->')) lines.shift(); // optional SRT index / WebVTT cue ID
++    const timing = /^(\S+)\s*-->\s*(\S+)(?:\s.*)?$/.exec(lines.shift()?.trim() || '');
++    if (!timing || lines.some(line => line.includes('-->'))) throw new Error('第 ' + (cues.length + 1) + ' 条时间格式不正确，字幕块间请留空行。');
++    const startMs = readTime(timing[1]), endMs = readTime(timing[2]);
++    if (startMs >= endMs || endMs * PER_MS > MAX_SAMPLES) throw new Error('结束时间须晚于开始时间，单片最多 40 分钟。');
++    const text = lines.map(captionText).filter(Boolean);
++    if (!text.length || text.join(' ').length > 1000) throw new Error('每条字幕需含 1–1000 个字符。');
++    const original = text.length > 1 ? text.shift() : '';
++    cues.push({ startMs, endMs, original, text: text.join(' '), voiceId: '', instruction: '' });
++    if (cues.length > 1000) throw new Error('最多导入 1000 条字幕，请分批制作。');
++  }
++  if (!cues.length) throw new Error('请粘贴含时间码的 SRT / VTT 字幕。');
++  cues.sort((a, b) => a.startMs - b.startMs);
++  for (let i = 1; i < cues.length; i++) {
++    if (cues[i].startMs < cues[i - 1].endMs) throw new Error('第 ' + i + '、' + (i + 1) + ' 条字幕重叠，请合并或修正时间。');
++  }
++  return cues;
++}
++
++export function windowLabel(cue) {
++  const clock = ms => two(Math.floor(ms / 60000)) + ':' + two(Math.floor(ms / 1000) % 60) + '.' + String(ms % 1000).padStart(3, '0').replace(/0{1,2}$/, '');
++  return clock(cue.startMs) + '–' + clock(cue.endMs) + ' · ' + ((cue.endMs - cue.startMs) / 1000).toFixed(2) + 's';
++}
++
++// Borrowing extends only the current end, never shifts future cues or truncates speech.
++export function plan(cue, next, { shrink, borrow, movieSamples }) {
++  const start = cue.startMs * PER_MS, end = cue.endMs * PER_MS, target = end - start;
++  const samples = cue.raw?.length || 0;
++  const result = { state: 'pending', start, target, endMs: cue.endMs };
++  if (!samples) return result;
++  if (samples <= target) return { ...result, state: 'fit', pcm: cue.raw };
++  if (shrink && samples >= 3600 && samples * 10 <= target * 13) {
++    return cue.fitted?.length === target
++      ? { ...result, state: 'shrunk', pcm: cue.fitted }
++      : { ...result, state: 'shrink' };
++  }
++  const limit = next ? next.startMs * PER_MS : (movieSamples || end);
++  const endMs = cue.startMs + Math.ceil(samples / PER_MS);
++  if (borrow && endMs * PER_MS <= limit) return { ...result, state: 'borrow', pcm: cue.raw, endMs };
++  return { ...result, state: 'over' };
++}
++
++export function assemble(plans, movieSamples) {
++  const length = movieSamples || plans.at(-1)?.endMs * PER_MS;
++  if (!plans.length || !Number.isSafeInteger(length) || length <= 0 || length > MAX_SAMPLES) {
++    throw new Error('音轨时长无效，单片最多 40 分钟。');
++  }
++  const result = new Int16Array(length);
++  let cursor = 0;
++  for (const { pcm, start, endMs } of plans) {
++    if (!(pcm instanceof Int16Array) || !pcm.length || !Number.isSafeInteger(start) || start < cursor ||
++        !Number.isSafeInteger(endMs) || start + pcm.length > endMs * PER_MS || endMs * PER_MS > length) {
++      throw new Error('请完成全部对轨，检查字幕是否超出片长。');
++    }
++    result.set(pcm, start);
++    cursor = endMs * PER_MS;
++  }
++  return result;
++}
++
++function srtTime(ms) {
++  return '00:' + two(Math.floor(ms / 60000)) + ':' + two(Math.floor(ms / 1000) % 60) + ',' + String(ms % 1000).padStart(3, '0');
++}
++
++export function makeSrt(cues, plans, bilingual) {
++  return cues.map((cue, i) => [
++    i + 1, srtTime(cue.startMs) + ' --> ' + srtTime(plans[i].endMs),
++    ...(bilingual && cue.original ? [cue.original] : []), cue.text.trim().replace(/\s*\n\s*/g, ' ')
++  ].join('\n')).join('\n\n') + '\n';
++}
++
++export async function retryBusy(job, signal, waiting, baseDelay = 450) {
++  for (let attempt = 0; ; attempt++) {
++    signal.throwIfAborted();
++    try { return await job(); } catch (error) {
++      if (error.status !== 409 || attempt >= 5) throw error;
++      waiting(attempt + 1);
++      signal.throwIfAborted();
++      await new Promise((resolve, reject) => {
++        function abort() { clearTimeout(timer); reject(signal.reason); }
++        const timer = setTimeout(() => {
++          signal.removeEventListener('abort', abort);
++          resolve();
++        }, Math.min(baseDelay * 2 ** attempt, 4000));
++        signal.addEventListener('abort', abort, { once: true });
++      });
++    }
++  }
++}
+diff --git a/plugins/video-dubbing-studio/assets/editor.js b/plugins/video-dubbing-studio/assets/editor.js
+new file mode 100644
+index 0000000..9bc57c7
+--- /dev/null
++++ b/plugins/video-dubbing-studio/assets/editor.js
+@@ -0,0 +1,102 @@
++import { HZ, windowLabel } from './cues.js';
++
++const statuses = {
++  pending: '待配音', fit: '贴合', shrink: '待微缩',
++  shrunk: '已自动微缩', borrow: '已借位', over: '超时需精简'
++};
++
++export function editor(root, api, { rerecord, edit, seek, shorten }) {
++  const { el } = api.core;
++  const list = root.querySelector('#vd-list');
++  const fold = root.querySelector('#vd-fold');
++  const caption = root.querySelector('#vd-caption');
++  let rows = [], current, folded = false;
++
++  function voices() {
++    const options = api.getVoices();
++    for (const { cue, select } of rows) {
++      select.replaceChildren(el('option', { value: '' }, '默认音色'),
++        ...options.map(v => el('option', { value: v.id }, v.metadata?.display_name || v.id)));
++      if (cue.voiceId && !options.some(v => v.id === cue.voiceId)) {
++        select.append(el('option', { value: cue.voiceId }, '音色已移除 · 请选择'));
++      }
++      select.value = cue.voiceId;
++    }
++  }
++
++  function collapse(row, close) {
++    row.body.hidden = close;
++    row.toggle.setAttribute('aria-expanded', String(!close));
++    row.toggle.textContent = close ? '▸ ' + row.cue.text : '▾ ' + (row.cue.original ? '原文与配音译文' : '配音台词');
++  }
++  fold.onclick = () => {
++    folded = !folded;
++    for (const row of rows) collapse(row, folded);
++    fold.textContent = folded ? '全部展开' : '全部折叠';
++  };
++
++  function rowFor(cue, index) {
++    const label = '第 ' + (index + 1) + ' 句';
++    const badge = el('span', { class: 'vd-badge' });
++    const jump = el('button', { class: 'vd-seek', title: '定位到' + label,
++      onclick: () => seek(cue.startMs / 1000) }, (index + 1) + ' · ' + windowLabel(cue));
++    const toggle = el('button', { class: 'vd-toggle', title: '展开或折叠' + label });
++    const select = el('select', { class: 'vd-voice', 'aria-label': label + '角色音色' });
++    const instruction = el('input', { class: 'vd-instruction', placeholder: '语气，如轻声', maxlength: 300, 'aria-label': label + '语气提示' });
++    const text = el('textarea', { class: 'vd-translation', rows: 2, maxlength: 1000, 'aria-label': label + '配音译文' });
++    text.value = cue.text;
++    instruction.value = cue.instruction;
++    const reduce = el('button', { class: 'btn btn-sm vd-shorten', onclick: () => shorten([index]) }, 'AI 缩句贴合');
++    reduce.hidden = true;
++    const record = el('button', { class: 'btn btn-sm vd-rerecord', onclick: () => rerecord(index) }, '录制');
++    const body = el('div', { class: 'vd-edit' }, cue.original ? el('div', { class: 'vd-reference' }, cue.original) : null,
++      text, el('div', { class: 'vd-fields' }, select, instruction, record));
++    const node = el('div', { class: 'vd-row' }, el('div', { class: 'vd-bar' }, jump, cue.role || '', badge, reduce), toggle, body);
++    const row = { node, toggle, body, select, badge, reduce, record, cue };
++    toggle.onclick = () => { seek(cue.startMs / 1000); collapse(row, !body.hidden); };
++    select.onchange = () => edit(index, 'voiceId', select.value);
++    text.oninput = () => edit(index, 'text', text.value);
++    instruction.oninput = () => edit(index, 'instruction', instruction.value);
++    collapse(row, folded);
++    return row;
++  }
++
++  function paint(index, plan) {
++    const { cue, node, badge, record } = rows[index];
++    record.textContent = cue.raw ? '重录' : '录制';
++    rows[index].reduce.hidden = true; // Desktop 2.9.1 has no AI shortening route.
++    node.dataset.state = plan.state;
++    badge.textContent = (cue.raw ? (cue.raw.length / HZ).toFixed(2) + 's · ' : '') + statuses[plan.state];
++    badge.title = plan.state === 'over' ? '精简台词后重录，或允许借用下一句前的静音。短于 150 ms 的片段不做微缩。' : '';
++  }
++
++  function position(seconds, plans) {
++    const ms = Math.round(seconds * 1000);
++    const next = rows.find((row, i) => row.cue.startMs <= ms && ms < (plans[i]?.endMs ?? row.cue.endMs));
++    if (next !== current) {
++      current?.node.classList.remove('is-current');
++      next?.node.classList.add('is-current');
++      current = next;
++    }
++    const text = next ? [next.cue.original, next.cue.text].filter(Boolean).join('\n') : '';
++    if (caption.textContent !== text) caption.textContent = text;
++  }
++
++  return {
++    voices, position, paint,
++    reveal(index) {
++      collapse(rows[index], false);
++      rows[index].node.scrollIntoView({ block: 'nearest' });
++    },
++    populate(cues) {
++      rows = cues.map(rowFor);
++      voices();
++      list.replaceChildren(...rows.map(row => row.node));
++      list.scrollTop = 0;
++      fold.disabled = false;
++    },
++    lock(busy) {
++      for (const control of list.querySelectorAll('textarea, input, select, .vd-rerecord, .vd-shorten')) control.disabled = busy;
++    }
++  };
++}
+diff --git a/plugins/video-dubbing-studio/assets/monitor.js b/plugins/video-dubbing-studio/assets/monitor.js
+new file mode 100644
+index 0000000..996014f
+--- /dev/null
++++ b/plugins/video-dubbing-studio/assets/monitor.js
+@@ -0,0 +1,156 @@
++// Both media sources stay in the renderer. Never read video bytes or send a path to the host.
++export function monitor(root, api, position, onDuration, message) {
++  const { blobRegistry } = api.core;
++  const get = id => root.querySelector('#vd-' + id);
++  const video = get('video'), review = get('review');
++  let file, audio, movieURL, trackURL, context, gain;
++  let visible = !root.hidden, resumeAt = 0, frame;
++
++  function release(player, url) {
++    if (!url) return;
++    player.pause();
++    player.removeAttribute('src');
++    player.load();
++    blobRegistry.revoke(url);
++  }
++
++  function attach() {
++    if (!visible) return;
++    if (file && !movieURL) video.src = movieURL = blobRegistry.create(file, api.id);
++    if (audio && !trackURL) review.src = trackURL = blobRegistry.create(audio, api.id);
++    review.hidden = !trackURL || !!movieURL;
++    video.hidden = !movieURL;
++    get('placeholder').hidden = !!movieURL;
++  }
++
++  function detach() {
++    stopFrames();
++    if (movieURL || trackURL) resumeAt = (movieURL ? video : review).currentTime;
++    release(video, movieURL);
++    release(review, trackURL);
++    movieURL = trackURL = null;
++  }
++
++  function mix() {
++    if (!context) {
++      context = new AudioContext();
++      gain = context.createGain();
++      context.createMediaElementSource(review).connect(gain).connect(context.destination);
++      gain.gain.value = get('volume').valueAsNumber / 100;
++      review.volume = 1;
++    }
++    if (context.state === 'suspended') context.resume().catch(() => {});
++  }
++
++  function sync(force = false) {
++    if (!movieURL || !trackURL) return;
++    review.playbackRate = video.playbackRate;
++    if (force || Math.abs(review.currentTime - video.currentTime) > 0.045) review.currentTime = video.currentTime;
++  }
++
++  function follow() {
++    if (!movieURL || !trackURL || video.paused || video.seeking || video.ended) return;
++    sync(true);
++    review.play().catch(error => {
++      if (error.name !== 'AbortError' && trackURL) message('配音预览未启动，请暂停后再次播放。', true);
++    });
++  }
++
++  // Native timeupdate can be 250 ms apart. Drive the overlay on actual decoded
++  // frames, including short subtitles; timeupdate remains the no-frame fallback.
++  function stopFrames() {
++    if (frame != null) video.cancelVideoFrameCallback(frame);
++    frame = null;
++  }
++  function showFrame(_, metadata) {
++    frame = null;
++    if (!movieURL || video.paused || video.ended) return;
++    position(metadata.mediaTime);
++    frame = video.requestVideoFrameCallback(showFrame);
++  }
++
++  video.onloadedmetadata = () => {
++    if (!movieURL) return;
++    const at = resumeAt;
++    onDuration(video.duration);
++    if (at && at < video.duration) video.currentTime = at;
++  };
++  review.onloadedmetadata = () => {
++    if (!trackURL) return;
++    if (movieURL) follow();
++    else if (resumeAt < review.duration) review.currentTime = resumeAt;
++  };
++  video.onerror = () => {
++    if (movieURL && video.error) message('当前系统无法播放该视频编码。可关闭视频继续字幕配音，或更换兼容的 MP4 / WebM。', true);
++  };
++  video.onplay = review.onplay = mix;
++  video.onplaying = () => {
++    stopFrames();
++    if (movieURL && video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(showFrame);
++    follow();
++  };
++  video.onwaiting = video.onpause = video.onended = () => {
++    stopFrames();
++    if (movieURL) review.pause();
++  };
++  video.onratechange = () => sync(true);
++  video.onseeking = () => {
++    if (!movieURL) return;
++    review.pause();
++    sync(true);
++    position(video.currentTime);
++  };
++  video.onseeked = follow;
++  video.ontimeupdate = () => {
++    if (!movieURL) return;
++    if (!video.seeking && !video.paused && !review.paused) sync();
++    if (frame == null) position(video.currentTime);
++  };
++  review.ontimeupdate = () => { if (trackURL && !movieURL) position(review.currentTime); };
++  for (const name of ['original', 'volume']) {
++    const slider = get(name);
++    slider.oninput = () => {
++      const value = slider.valueAsNumber / 100;
++      get(name + '-value').textContent = slider.value + '%';
++      if (name === 'original') { video.volume = value; video.muted = false; }
++      else if (gain) gain.gain.setTargetAtTime(value, context.currentTime, 0.01);
++      else review.volume = value;
++    };
++    slider.oninput();
++  }
++
++  return {
++    setMovie(next) {
++      detach();
++      file = next;
++      audio = null;
++      resumeAt = 0;
++      get('title').textContent = file?.name || '也可拖入视频和字幕 · 视频仅本机播放';
++      get('close').hidden = !file;
++      attach();
++    },
++    setTrack(blob) {
++      release(review, trackURL);
++      trackURL = null;
++      audio = blob;
++      attach();
++    },
++    seek(seconds) {
++      resumeAt = seconds;
++      if (movieURL) video.currentTime = seconds;
++      else if (trackURL) review.currentTime = seconds;
++      position(seconds);
++    },
++    show(next) {
++      visible = next;
++      if (visible) attach();
++      else detach();
++    },
++    dispose() {
++      visible = false;
++      detach();
++      file = audio = null;
++      context?.close().catch(() => {});
++    }
++  };
++}
+diff --git a/plugins/video-dubbing-studio/assets/render.js b/plugins/video-dubbing-studio/assets/render.js
+new file mode 100644
+index 0000000..640475b
+--- /dev/null
++++ b/plugins/video-dubbing-studio/assets/render.js
+@@ -0,0 +1,66 @@
++import { MAX_CLIP, retryBusy, assemble, makeSrt, HZ } from './cues.js';
++
++export async function speech(api, cue, signal, waiting) {
++  if (!cue.text.trim()) throw new Error('请先填写配音译文。');
++  if (cue.voiceId && !api.getVoices().some(v => v.id === cue.voiceId)) throw new Error('该音色已移除，请重新选择。');
++  // The regular speech route applies the pronunciation dictionary. Do not rewrite the subtitles.
++  const response = await retryBusy(() => api.core.api(api.speechUrl, {
++    method: 'POST', signal, headers: { 'X-VoiceTrack-Spoken': '1' },
++    body: api.buildSpeechForm(cue.text.trim(), cue.instruction.trim(), cue.voiceId, null, '')
++  }), signal, waiting);
++  const { chunks, samples } = await api.longform.readPcm(response, MAX_CLIP, signal).catch(error => {
++    if (error.message?.includes('分钟上限')) throw new Error('单句最长 60 秒，请拆分字幕后重试。');
++    throw error;
++  });
++  const pcm = new Uint8Array(samples * 2);
++  let at = 0;
++  for (const chunk of chunks) {
++    pcm.set(chunk, at);
++    at += chunk.byteLength;
++  }
++  return new Int16Array(pcm.buffer);
++}
++
++export async function fit(api, raw, target, signal, waiting) {
++  const response = await retryBusy(() => api.core.api(api.apiBase + '/fit?target=' + target, {
++    method: 'POST', signal, headers: { 'Content-Type': 'application/octet-stream' }, body: raw
++  }), signal, waiting);
++  const data = await response.arrayBuffer();
++  if (data.byteLength !== target * 2) throw new Error('返回的语音长度与时间窗不符。');
++  return new Int16Array(data);
++}
++
++export function wave(api, plans, movieSamples) {
++  const pcm = assemble(plans, movieSamples);
++  return new Blob([api.longform.wavHeader(pcm.byteLength), pcm], { type: 'audio/wav' });
++}
++
++export async function deliver(api, { track, format, preset, bilingual, cues, plans, signal }) {
++  const srtText = makeSrt(cues, plans, bilingual);
++  let audioBlob = track;
++  if (preset !== 'raw' || format !== 'wav') {
++    const form = new FormData();
++    form.set('voice', track, 'voice.wav');
++    form.set('format', format);
++    form.set('options', JSON.stringify({ preset, introSec: 0 }));
++    const response = await api.core.api('/local/master', { method: 'POST', body: form, signal });
++    audioBlob = await response.blob();
++  }
++  signal.throwIfAborted();
++  const text = cues.map(cue => cue.text.trim()).join('\n');
++  const title = '视频对轨 · ' + text.split('\n')[0].slice(0, 32);
++  const voice = [...new Set(cues.map(cue => cue.voiceId || '默认音色'))].join('、').slice(0, 100);
++  const payload = { title, source: '视频对轨配音', text, voice, format, audioBlob, srtText,
++    durationSec: (track.size - 44) / (2 * HZ) };
++  let item;
++  try { item = await api.saveOutput(payload); }
++  catch { /* A failed archive request must not cancel the two local downloads. */ }
++  signal.throwIfAborted();
++  api.downloadBlob(audioBlob, 'video-dubbing.' + format);
++  api.downloadBlob(new Blob([srtText], { type: 'text/plain;charset=utf-8' }), 'video-dubbing.srt');
++  if (!item) throw new Error('归档失败，已请求下载音频和字幕，请确认两个文件都已保存。');
++  if (item.srtFailed) throw new Error('音频已归档，字幕未保存，请保留下载的 SRT。');
++  const saved = await api.core.api('/local/outputs/' + encodeURIComponent(item.id) + '/srt', { signal }).catch(() => null);
++  if (!saved || await saved.text() !== srtText) throw new Error('已归档音频，字幕未能核验，请保留下载的 SRT。');
++  return item.id;
++}
+diff --git a/plugins/video-dubbing-studio/panel.css b/plugins/video-dubbing-studio/panel.css
+new file mode 100644
+index 0000000..94e94bb
+--- /dev/null
++++ b/plugins/video-dubbing-studio/panel.css
+@@ -0,0 +1,64 @@
++#vd-workbench {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  gap: 12px;
++  font-size: 13px;
++  overflow-wrap: anywhere;
++  container-type: inline-size;
++}
++#vd-workbench * { min-width: 0; box-sizing: border-box; }
++#vd-workbench [hidden] { display: none; }
++#vd-workbench :is(textarea, video, audio, select, input:not([type=checkbox])) { width: 100%; max-width: 100%; }
++#vd-workbench textarea { resize: vertical; min-height: 3.4em; line-height: 1.45; }
++#vd-workbench :is(textarea, select, input:not([type=range])) { font: inherit; }
++#vd-workbench :is(textarea, select, input:not([type=range],[type=checkbox])) {
++  padding: 7px 9px; background: var(--surface); color: inherit;
++  border: 1px solid var(--line); border-radius: var(--r-sm, 6px);
++}
++#vd-workbench :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
++#vd-workbench .btn { white-space: normal; }
++#vd-workbench label { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
++.vd-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
++#vd-title, #vd-duration { flex: 1 1 130px; }
++#vd-title, #vd-duration, #vd-count, #vd-workbench small, .vd-empty, .vd-reference { color: var(--muted); font-size: 12px; }
++.vd-columns { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); align-items: start; gap: 14px; }
++.vd-panel { background: var(--surface); padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); display: grid; gap: 12px; }
++.vd-monitor { overflow: hidden; border-radius: var(--r-md, 10px); text-align: center; background: var(--surface-subtle, var(--bg)); }
++#vd-placeholder, #vd-video { display: block; aspect-ratio: 16 / 9; max-height: 35vh; }
++#vd-placeholder { width: 100%; display: grid; align-content: center; padding: 14px; line-height: 1.7; font-weight: 600; }
++#vd-placeholder small { font-weight: 400; }
++#vd-video { object-fit: contain; background: var(--surface-subtle); }
++#vd-caption { white-space: pre-line; line-height: 1.55; min-height: 4.1em; padding: 6px 10px; font-weight: 550; }
++#vd-review { height: 36px; }
++.vd-faders, .vd-fields, .vd-delivery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
++.vd-delivery { grid-template-columns: 0.8fr 1.1fr 1.1fr; }
++#vd-workbench .vd-faders label { flex-wrap: wrap; justify-content: space-between; }
++#vd-workbench :is(input, progress) { accent-color: var(--accent); margin: 0; }
++#vd-workbench output { font-variant-numeric: tabular-nums; color: var(--accent); }
++#vd-status, .vd-empty { border-radius: 6px; padding: 9px 11px; line-height: 1.5; background: var(--surface-subtle, var(--bg)); }
++#vd-status[data-error=true], .vd-row[data-state=over] .vd-badge { color: var(--danger); }
++#vd-list { display: grid; gap: 8px; max-height: max(390px, calc(100vh - 315px)); overflow-y: auto; scrollbar-gutter: stable; padding-right: 3px; }
++.vd-empty { text-align: center; padding: 28px 10px; }
++.vd-row { border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 9px; display: grid; gap: 7px; }
++.vd-row.is-current { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
++.vd-seek, .vd-toggle { background: transparent; padding: 0; color: inherit; border: 0; text-align: left; line-height: 1.5; cursor: pointer; font: inherit; }
++.vd-seek { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
++.vd-seek:hover, .vd-toggle:hover { text-decoration: underline; }
++.vd-toggle { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; width: 100%; }
++.vd-badge { margin-left: auto; color: var(--muted); font-size: 12px; }
++.vd-row:is([data-state=fit],[data-state=shrunk],[data-state=borrow]) .vd-badge { color: var(--accent); }
++.vd-edit { display: grid; gap: 6px; }
++.vd-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; }
++@container (max-width: 650px) {
++  .vd-columns { grid-template-columns: minmax(0, 1fr); }
++  #vd-list { max-height: 65vh; }
++}
++@container (max-width: 370px) {
++  .vd-fields, .vd-delivery { grid-template-columns: minmax(0, 1fr); }
++}
++
++#vd-timeline { width: 100%; height: 32px; min-width: 0; cursor: pointer; }
++#vd-roles :is(select,input) { min-width: 0; max-width: 100%; }
++#vd-drafts { max-height: 200px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
++#vd-drafts p { margin: 5px 0; }
++#vd-drafts p + p { color: var(--accent); }
+diff --git a/plugins/video-dubbing-studio/panel.html b/plugins/video-dubbing-studio/panel.html
+new file mode 100644
+index 0000000..23ee8e3
+--- /dev/null
++++ b/plugins/video-dubbing-studio/panel.html
+@@ -0,0 +1,76 @@
++<div id="vd-workbench">
++  <div class="vd-bar">
++    <input id="vd-file" type="file" hidden accept=".mp4,.mov,.webm">
++    <input id="vd-subs" type="file" hidden accept=".srt,.vtt">
++    <button class="btn btn-sm" id="vd-open">选择视频</button>
++    <button class="btn btn-sm" id="vd-open-subs">导入字幕</button>
++    <button class="btn btn-sm" id="vd-open-text" aria-controls="vd-input" aria-expanded="false">粘贴字幕</button>
++    <span id="vd-title">也可拖入视频和字幕 · 视频仅本机播放</span>
++    <button class="btn btn-sm" id="vd-close" hidden>关闭视频</button>
++  </div>
++  <div id="vd-input" hidden>
++    <textarea rows="4" id="vd-paste" maxlength="1048576" aria-label="SRT 或 VTT 字幕" placeholder="粘贴 SRT 或 VTT。双语字幕：第一行原文，第二行译文。"></textarea>
++    <button class="btn btn-sm" id="vd-import">读取时间轴</button>
++  </div>
++  <div class="vd-columns">
++    <div class="vd-panel">
++      <div class="vd-monitor">
++        <video id="vd-video" controls playsinline preload="metadata" hidden aria-label="本地视频"></video>
++        <div id="vd-placeholder">MP4 · WebM · MOV<br><small>没有视频？导入 SRT / VTT 也能开始配音。</small></div>
++        <div id="vd-caption">播放或点击时间码预览双语字幕</div>
++      </div>
++      <canvas id="vd-timeline" width="1800" height="90" aria-label="绿色贴合、青色微缩、红色超时；点击定位" hidden></canvas>
++      <audio id="vd-review" controls hidden preload="auto" aria-label="配音预览"></audio>
++      <div class="vd-faders">
++        <label>原片 <output id="vd-original-value">35%</output><input id="vd-original" type="range" min="0" max="100" value="35"></label>
++        <label>新配音 <output id="vd-volume-value">100%</output><input id="vd-volume" type="range" min="0" max="100" value="100"></label>
++      </div>
++      <div class="vd-bar">
++        <label><input type="checkbox" id="vd-shrink" checked> 自动微缩 ≤ 130%</label>
++        <label><input type="checkbox" id="vd-borrow"> 允许向后续空隙借位</label>
++      </div>
++      <div class="vd-bar">
++        <button id="vd-run" class="btn btn-primary">全片对轨配音</button>
++        <button id="vd-pause" class="btn" disabled>暂停</button>
++        <span id="vd-count">0 / 0 句</span>
++      </div>
++      <div id="vd-status" role="status">先导入字幕，逐句确认译文与音色。</div>
++      <div class="vd-delivery">
++        <select id="vd-format" aria-label="音频格式"><option value="wav">WAV</option><option value="mp3">MP3</option></select>
++        <select id="vd-master" aria-label="响度母带">
++          <option value="raw">原始响度</option><option value="audiobook">−18 LUFS</option><option value="podcast">−16 LUFS</option>
++        </select>
++        <select id="vd-sub-mode" aria-label="导出字幕">
++          <option value="bilingual">双语 SRT</option><option value="single">译文 SRT</option>
++        </select>
++      </div>
++      <button id="vd-export" class="btn" disabled>导出配音轨与字幕 · 归档到成品库</button>
++      <small>仅导出独立配音轨，不改写原片。剪辑对齐建议使用 WAV。</small>
++    </div>
++    <div class="vd-panel">
++      <div class="vd-bar">
++        <strong>字幕对轨</strong>
++        <span id="vd-duration">最多 40 分钟 · 1000 句</span>
++        <button id="vd-fold" class="btn btn-sm" disabled>全部折叠</button>
++      </div>
++      <details id="vd-roles" hidden>
++        <summary>角色批量绑定音色</summary>
++        <div class="vd-bar">
++          <select id="vd-role" aria-label="选择角色"></select>
++          <select id="vd-voice" aria-label="绑定音色"></select>
++          <input id="vd-style" maxlength="300" placeholder="统一语气">
++          <button id="vd-bind" class="btn btn-sm">绑定并标记重录</button>
++        </div>
++      </details>
++      <div class="vd-bar">
++        <button id="vd-reduce" hidden class="btn btn-sm" disabled>批量缩写全部超时句</button>
++        <button id="vd-undo" class="btn btn-sm" hidden>撤销上次缩句</button>
++        <small>本版超时句请手动缩短译文并重录。绿：贴合 · 青：微缩 · 红：超时</small>
++      </div>
++      <div id="vd-drafts" hidden></div>
++      <div id="vd-list">
++        <div class="vd-empty">导入字幕后，点击时间码定位画面。<br>单句可更换角色音色，调整语气并单独重录。</div>
++      </div>
++    </div>
++  </div>
++</div>
+diff --git a/plugins/video-dubbing-studio/panel.js b/plugins/video-dubbing-studio/panel.js
+new file mode 100644
+index 0000000..59b5888
+--- /dev/null
++++ b/plugins/video-dubbing-studio/panel.js
+@@ -0,0 +1,364 @@
++'use strict';
++VoiceTrackPlugins.register('video-dubbing-studio', async function (root, api) {
++  const load = name => import(api.apiBase.replace(/\/api$/, '/assets/') + name + '.js?v=' + encodeURIComponent(api.version));
++  const [{ HZ, MAX_SAMPLES, parseCaptions, plan, makeSrt }, { monitor }, { editor }, render, assist] =
++    await Promise.all(['cues', 'monitor', 'editor', 'render', 'assist'].map(load));
++  const { bus } = api.core;
++  const get = id => root.querySelector('#vd-' + id);
++  const page = 'plugin:' + api.id;
++  let cues = [], plans = [], movieSamples = 0, position = 0;
++  let active, reading = false, disposed = false, track, moviePending = false;
++  const busy = () => !!active || reading;
++  const validDuration = () => !moviePending && movieSamples <= MAX_SAMPLES &&
++    (!movieSamples || (cues.at(-1)?.endMs || 0) * 24 <= movieSamples);
++  const complete = () => cues.length > 0 && plans.every(p => p.pcm) && validDuration();
++
++  function message(text, error = false) {
++    get('status').textContent = text;
++    get('status').dataset.error = String(error);
++  }
++  const player = monitor(root, api, seconds => {
++    position = seconds;
++    rows.position(position, plans);
++  }, duration => {
++    movieSamples = Math.round(duration * HZ);
++    moviePending = !Number.isSafeInteger(movieSamples) || movieSamples <= 0;
++    get('duration').textContent = moviePending ? '无法读取时长' : '片长 ' + duration.toFixed(2) + ' 秒';
++    refresh();
++  }, message);
++
++  let undo = [];
++  const drafts = get('drafts');
++  function resetSuggestions(clearUndo = true) {
++    drafts.replaceChildren();
++    drafts.hidden = true;
++    if (clearUndo) { undo = []; get('undo').hidden = true; }
++  }
++  function roles() {
++    const names = [...new Set(cues.map(c => c.role).filter(Boolean))];
++    get('roles').hidden = !names.length;
++    get('role').replaceChildren(...names.map(name => new Option(name, name)));
++    get('voice').replaceChildren(new Option('默认音色', ''),
++      ...api.getVoices().map(v => new Option(v.metadata?.display_name || v.id, v.id)));
++  }
++  get('bind').onclick = () => {
++    if (busy()) return;
++    const count = assist.bindRole(cues, get('role').value, get('voice').value, get('style').value.trim());
++    if (!count) return message('音色和语气未改变。');
++    resetSuggestions();
++    invalidate();
++    rows.populate(cues);
++    refresh();
++    message('已绑定 ' + count + ' 句，请点击继续配音。');
++  };
++  get('undo').onclick = () => {
++    if (busy() || !undo.length) return;
++    assist.restore(cues, undo);
++    resetSuggestions();
++    invalidate();
++    rows.populate(cues);
++    refresh();
++    message('已还原译文和原录音。');
++  };
++  get('reduce').onclick = () => shorten(plans.flatMap((plan, i) => plan.state === 'over' ? [i] : []));
++  async function shorten(indices) {
++    if (busy() || !indices.length) return;
++    const suggestions = [];
++    const controller = new AbortController();
++    active = { kind: 'shorten', controller };
++    resetSuggestions(false);
++    lock();
++    try {
++      for (const index of indices) {
++        const cue = cues[index];
++        if (plans[index].state !== 'over') continue;
++        message('正在精简 ' + (suggestions.length + 1) + ' / ' + indices.length + '…');
++        const result = await api.core.api.json('/local/video-shorten', {
++          method: 'POST', signal: controller.signal,
++          json: { original: cue.original, translation: cue.text, targetSeconds: plans[index].target / HZ, currentSeconds: cue.raw.length / HZ }
++        });
++        controller.signal.throwIfAborted();
++        suggestions.push({ index, before: cue.text, after: result.translation });
++      }
++      const { el } = api.core;
++      const apply = el('button', { class: 'btn btn-sm vd-adopt', onclick: async () => {
++        if (busy()) return;
++        undo = assist.adopt(cues, suggestions);
++        get('undo').hidden = false;
++        resetSuggestions(false);
++        invalidate();
++        rows.populate(cues);
++        refresh();
++        await record(suggestions.map(s => s.index));
++      } }, suggestions.length > 1 ? '全部采用并重录' : '采用并重录');
++      drafts.append(apply, el('button', { class: 'btn btn-sm', onclick: () => resetSuggestions(false) }, '放弃'));
++      for (const { index, before, after } of suggestions) {
++        drafts.append(el('div', {}, el('p', {}, (index + 1) + ' · 原译文：' + before), el('p', {}, '建议译文：' + after)));
++      }
++      drafts.hidden = false;
++      message('先对比建议，采用后才会重录。');
++    } catch (error) {
++      resetSuggestions(false);
++      message(controller.signal.aborted ? '已停止，未改动译文。' : error.message, true);
++    } finally { active = null; if (!disposed) lock(); }
++  }
++  const rows = editor(root, api, {
++    shorten,
++    seek: seconds => player.seek(seconds),
++    rerecord: index => record(index),
++    edit(index, name, value) {
++      if (busy() || cues[index][name] === value) return;
++      resetSuggestions();
++      Object.assign(cues[index], { [name]: value, raw: null, fitted: null });
++      invalidate();
++      updatePlan(index);
++      rows.position(position, plans);
++      controls();
++      message('第 ' + (index + 1) + ' 句已改动，需重新录制。');
++    }
++  });
++
++  function invalidate() {
++    delete get('status').dataset.outputId;
++    if (track) player.setTrack(null);
++    track = null;
++  }
++
++  function updatePlan(i) {
++    plans[i] = plan(cues[i], cues[i + 1], {
++      movieSamples, shrink: get('shrink').checked, borrow: get('borrow').checked
++    });
++    rows.paint(i, plans[i]);
++  }
++
++  const delivery = api.core.subtitleMenu?.(() => makeSrt(cues.map(c => ({
++    ...c, text: c.role ? '[' + c.role + '] ' + c.text : c.text
++  })), plans, get('sub-mode').value === 'bilingual'), 'video-dubbing');
++  const refine = api.core.el('button', { class: 'btn btn-sm', onclick: async () => {
++    try { await api.core.handoff.send('outputs', { id: get('status').dataset.outputId }); }
++    catch (err) { message(err.message, true); }
++  } }, '在成品库精修');
++  if (delivery) get('export').after(api.core.el('div', { class: 'vd-bar' }, delivery, refine));
++  function controls() {
++    if (delivery) delivery.disabled = busy() || !cues.length;
++    refine.hidden = !get('status').dataset.outputId;
++    assist.draw(get('timeline'), cues, plans, movieSamples / 24, i => {
++      player.seek(cues[i].startMs / 1000);
++      rows.reveal(i);
++    });
++    get('reduce').disabled = busy() || !plans.some(plan => plan.state === 'over');
++    const count = plans.filter(p => p.pcm).length;
++    get('count').textContent = count + ' / ' + cues.length + ' 句';
++    get('run').disabled = busy() || !cues.length || !validDuration() || complete();
++    get('run').textContent = cues.some(c => c.raw) && !complete() ? '继续对轨配音' : '全片对轨配音';
++    get('pause').disabled = !['speech', 'shorten'].includes(active?.kind);
++    get('export').disabled = busy() || !track || !complete();
++  }
++
++  function lock() {
++    for (const id of ['file', 'subs', 'paste', 'import', 'open', 'open-subs', 'close', 'shrink', 'borrow', 'format', 'master', 'sub-mode']) {
++      get(id).disabled = busy();
++    }
++    get('roles').inert = drafts.inert = busy();
++    get('undo').disabled = busy();
++    rows.lock(busy());
++    controls();
++  }
++
++  function refresh() {
++    for (let i = 0; i < cues.length; i++) updatePlan(i);
++    if (!validDuration()) {
++      invalidate();
++      message(moviePending ? '等待读取视频，无法播放时请更换兼容编码或关闭视频。' :
++        '视频超过 40 分钟，或最后一条字幕超出片长。请调整后重试。', true);
++    } else if (complete()) {
++      if (!track) {
++        track = render.wave(api, plans, movieSamples);
++        player.setTrack(track);
++      }
++      message('全部贴合，可混听检查或导出音轨和字幕。');
++    } else {
++      const index = plans.findIndex(p => p.state === 'over');
++      if (index >= 0) message('第 ' + (index + 1) + ' 句超时，请精简译文并重录，或允许向后续空隙借位。', true);
++      else if (plans.some(p => p.state === 'shrink')) message('点击继续对轨配音，使用已有录音重新微缩。');
++      else if (cues.length) message('请检查配音译文。已完成的句子会保留，无需重复录制。');
++    }
++    if (cues.length) rows.position(position, plans);
++    controls();
++  }
++
++  function progress(controller, done, total) {
++    bus.emit('task:progress', { id: api.id, page, kind: 'video', label: '视频对轨配音',
++      done, total, count: done + '/' + total + ' 句', stop: () => controller.abort() });
++  }
++
++  async function record(single) {
++    if (busy() || !cues.length) return;
++    if (!validDuration()) return refresh();
++    const queue = Array.isArray(single) ? single : single == null ? cues.map((_, i) => i).filter(i => !cues[i].raw || plans[i].state === 'shrink') : [single];
++    if (!queue.length) return refresh();
++    resetSuggestions(false);
++    const controller = new AbortController();
++    const { signal } = controller;
++    active = { controller, kind: 'speech' };
++    lock();
++    let done = 0, failure;
++    try {
++      for (const index of queue) {
++        signal.throwIfAborted();
++        progress(controller, done, queue.length);
++        const cue = cues[index];
++        const waiting = attempt => message('引擎忙，等待重试 ' + attempt + ' / 5…');
++        if (!cue.raw || single != null) {
++          message('正在录制第 ' + (index + 1) + ' 句…');
++          const raw = await render.speech(api, cue, signal, waiting);
++          signal.throwIfAborted();
++          const used = cues.reduce((sum, c) => sum + (c === cue ? 0 : c.raw?.length || 0), 0);
++          if (used + raw.length > MAX_SAMPLES) throw new Error('原始录音合计超出 40 分钟，请分批制作。');
++          invalidate();
++          cue.raw = raw;
++          cue.fitted = null;
++          updatePlan(index);
++        }
++        if (plans[index].state === 'shrink') {
++          message('第 ' + (index + 1) + ' 句 · 正在不变调微缩…');
++          const fitted = await render.fit(api, cue.raw, plans[index].target, signal, waiting);
++          signal.throwIfAborted();
++          cue.fitted = fitted;
++          updatePlan(index);
++        }
++        progress(controller, ++done, queue.length);
++        controls();
++      }
++    } catch (error) {
++      failure = signal.aborted ? '已暂停。已完成的句子已保留，可继续对轨配音。' :
++        '第 ' + (queue[done] + 1) + ' 句：' + error.message;
++    } finally {
++      bus.emit('task:finish', { id: api.id, failed: !!failure });
++      active = null;
++      if (!disposed) {
++        lock();
++        refresh();
++        if (failure) message(failure, !signal.aborted);
++      }
++    }
++  }
++
++  function setMovie(file) {
++    invalidate();
++    position = movieSamples = 0;
++    moviePending = !!file;
++    player.setMovie(file);
++    get('duration').textContent = file ? '读取视频中…' : '最多 40 分钟 · 1000 句';
++    refresh();
++  }
++
++  async function ingest(file, subtitles, pasted) {
++    if (busy()) return message('请先暂停当前任务，再更换文件。', true);
++    reading = true;
++    lock();
++    try {
++      if (file && !/\.(?:mp4|webm|mov)$/i.test(file.name)) throw new Error('请选择 MP4、WebM 或 MOV 文件。');
++      if (subtitles && (!/\.(?:srt|vtt)$/i.test(subtitles.name) || subtitles.size > 1024 * 1024)) {
++        throw new Error('请选择 1 MB 以内的 UTF-8 SRT / VTT 字幕文件。');
++      }
++      const next = subtitles || pasted != null ? parseCaptions(subtitles ? await subtitles.text() : pasted) : null;
++      if (next && cues.length && !await api.core.confirmDialog({
++        title: '替换字幕时间轴？', message: '当前译文、语气设置和已录制的台词将被替换。', confirmText: '替换字幕'
++      })) return;
++      if (disposed) return;
++      if (next) {
++        invalidate();
++        resetSuggestions();
++        cues = next.map(assist.prepare);
++        roles();
++        plans = [];
++        rows.populate(cues);
++        showText(false);
++        get('paste').value = '';
++      }
++      if (file) setMovie(file);
++      else refresh();
++    } catch (error) {
++      message(error.message, true);
++    } finally {
++      reading = false;
++      if (!disposed) lock();
++    }
++  }
++
++  function showText(open) {
++    get('input').hidden = !open;
++    get('open-text').setAttribute('aria-expanded', String(open));
++    if (open) get('paste').focus();
++  }
++
++  get('open').onclick = () => get('file').click();
++  get('open-subs').onclick = () => get('subs').click();
++  get('open-text').onclick = () => showText(get('input').hidden);
++  get('import').onclick = async () => ingest(null, null, get('paste').value);
++  get('close').onclick = () => setMovie(null);
++  for (const id of ['file', 'subs']) {
++    get(id).onchange = async event => {
++      const file = event.target.files[0];
++      event.target.value = '';
++      if (file) await (id === 'file' ? ingest(file) : ingest(null, file));
++    };
++  }
++  const bench = get('workbench');
++  bench.ondragover = event => { event.preventDefault(); event.stopPropagation(); };
++  bench.ondrop = async event => {
++    event.preventDefault();
++    event.stopPropagation();
++    const files = Array.from(event.dataTransfer.files);
++    const videos = files.filter(f => /\.(?:mp4|mov|webm)$/i.test(f.name));
++    const subtitles = files.filter(f => /\.(?:srt|vtt)$/i.test(f.name));
++    if (videos.length > 1 || subtitles.length > 1 || !videos.length && !subtitles.length) {
++      return message('每次可拖入一个视频和一份 SRT / VTT 字幕。', true);
++    }
++    await ingest(videos[0], subtitles[0]);
++  };
++
++  get('shrink').onchange = get('borrow').onchange = () => { resetSuggestions(false); invalidate(); refresh(); };
++  get('run').onclick = async () => record();
++  get('pause').onclick = () => active?.controller.abort();
++  get('export').onclick = async () => {
++    if (busy() || !complete() || !track) return;
++    const controller = new AbortController();
++    active = { controller, kind: 'export' };
++    lock();
++    delete get('status').dataset.outputId;
++    message('正在导出配音轨与字幕…');
++    try {
++      const id = await render.deliver(api, {
++        track, cues, plans, format: get('format').value, preset: get('master').value,
++        bilingual: get('sub-mode').value === 'bilingual', signal: controller.signal
++      });
++      if (!disposed) {
++        get('status').dataset.outputId = id;
++        message('配音轨和字幕已归档至成品库，已请求下载两个文件。');
++      }
++    } catch (error) {
++      if (!disposed) message(error.message, true);
++    } finally {
++      active = null;
++      if (!disposed) lock();
++    }
++  };
++  const unsubscribe = [
++    bus.on('page:changed', name => player.show(name === page)),
++    bus.on('voices:changed', () => { rows.voices(); roles(); }),
++    bus.on('video:from-drop', ({ file, subtitles }) => ingest(file, subtitles))
++  ];
++  controls();
++  return {
++    dispose() {
++      disposed = true;
++      active?.controller.abort();
++      for (const off of unsubscribe) off();
++      player.dispose();
++      track = null;
++      cues = plans = [];
++    }
++  };
++});
+diff --git a/plugins/video-dubbing-studio/plugin.json b/plugins/video-dubbing-studio/plugin.json
+new file mode 100644
+index 0000000..7aa36b9
+--- /dev/null
++++ b/plugins/video-dubbing-studio/plugin.json
+@@ -0,0 +1,16 @@
++{
++  "id": "video-dubbing-studio",
++  "name": "视频对轨配音工作台",
++  "version": "1.1.2",
++  "category": "视频创作",
++  "author": "VoiceTrack Studio",
++  "tabTitle": "视频对轨配音",
++  "tabDesc": "按原片时间窗配音，逐句调节音色、语气和译文。",
++  "description": "在本机打开视频和 SRT / VTT，自动微缩超长台词、双语混听，导出与原片对齐的独立配音轨和字幕。",
++  "entry": {
++    "html": "panel.html",
++    "js": "panel.js",
++    "css": "panel.css",
++    "server": "server.js"
++  }
++}
+diff --git a/plugins/video-dubbing-studio/server.js b/plugins/video-dubbing-studio/server.js
+new file mode 100644
+index 0000000..aff7751
+--- /dev/null
++++ b/plugins/video-dubbing-studio/server.js
+@@ -0,0 +1,63 @@
++'use strict';
++
++const { Worker } = require('node:worker_threads');
++const { validWindow } = require('./timeline');
++
++module.exports = function createDubbing(ctx) {
++  let busy = false;
++  let disposed = false;
++  let worker;
++  return {
++    async handle(req, res, url, routePath) {
++      if (routePath !== '/fit') return false;
++      const fail = (error, status) => ctx.json(res, { error }, status);
++      if (req.method !== 'POST') return fail('只接受 POST 请求。', 405);
++      if (disposed || !ctx.wsolaPath) return fail('请升级桌面端以使用自动微缩。', 503);
++      if (busy) return fail('上一句还在微缩。', 409);
++      const value = url.searchParams.get('target');
++      if (req.headers['content-type'] !== 'application/octet-stream' ||
++          url.searchParams.size !== 1 || !/^[1-9]\d{0,6}$/.test(value)) {
++        return fail('微缩参数无效。', 400);
++      }
++      busy = true;
++      let timer;
++      const cancel = () => worker?.terminate();
++      try {
++        const target = Number(value);
++        const body = await ctx.readBody(req, 60 * 24000 * 2);
++        if (res.destroyed || disposed) return;
++        if (body.length % 2 || !validWindow(body.length / 2, target)) return fail('语音长度或微缩比例无效。', 400);
++        const pcm = new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.length));
++        worker = new Worker(require.resolve('./timeline'), {
++          workerData: { target, pcm, wsolaPath: ctx.wsolaPath }, transferList: [pcm.buffer]
++        });
++        res.once('close', cancel);
++        timer = setTimeout(cancel, 30000);
++        const fitted = await new Promise((resolve, reject) => {
++          worker.once('message', resolve);
++          worker.once('error', reject);
++          worker.once('exit', () => reject(new Error('微缩已中断。')));
++        });
++        if (!res.destroyed) {
++          res.writeHead(200, { 'Content-Type': 'audio/pcm', 'Content-Length': fitted.byteLength, 'Cache-Control': 'no-store' });
++          res.end(Buffer.from(fitted.buffer));
++        }
++      } catch (error) {
++        if (!res.destroyed && !res.headersSent) {
++          if (error.status === 413) return fail('单句最长 60 秒。', 413);
++          return fail('微缩中断或失败，请重试或关闭自动微缩。', 500);
++        }
++      } finally {
++        clearTimeout(timer);
++        res.off('close', cancel);
++        await worker?.terminate();
++        worker = null;
++        busy = false;
++      }
++    },
++    dispose() {
++      disposed = true;
++      worker?.terminate();
++    }
++  };
++};
+diff --git a/plugins/video-dubbing-studio/timeline.js b/plugins/video-dubbing-studio/timeline.js
+new file mode 100644
+index 0000000..5ca45ea
+--- /dev/null
++++ b/plugins/video-dubbing-studio/timeline.js
+@@ -0,0 +1,32 @@
++'use strict';
++
++const { parentPort, workerData } = require('node:worker_threads');
++
++// Input is one speech response, never a video. Only the desktop supplies the DSP path.
++function validWindow(samples, target) {
++  return Number.isSafeInteger(target) && target > 0 && samples >= 3600 &&
++    samples <= 60 * 24000 && samples > target && samples * 10 <= target * 13;
++}
++
++function fitPcm(pcm, target, timeStretchPcm) {
++  if (!(pcm instanceof Int16Array) || !validWindow(pcm.length, target)) {
++    throw new RangeError('仅可微缩时长在 150 ms 至 60 秒、超出时间窗不超过 30% 的语音。');
++  }
++  // Phase 1 bypasses rates below 1.02. Use its minimum real rate and append
++  // silence for a tiny overshoot, rather than slicing the end of a word off.
++  const fitted = timeStretchPcm(pcm, Math.max(1.02, pcm.length / target));
++  if (!(fitted instanceof Int16Array) || !fitted.length || fitted.length > target) {
++    throw new Error('微缩未能贴合时间窗，请精简译文。');
++  }
++  if (fitted.length === target) return fitted;
++  const window = new Int16Array(target);
++  window.set(fitted);
++  return window;
++}
++
++if (require.main === module && parentPort) {
++  const { pcm, target, wsolaPath } = workerData;
++  const output = fitPcm(pcm, target, require(wsolaPath).timeStretchPcm);
++  parentPort.postMessage(output, [output.buffer]);
++}
++module.exports = { fitPcm, validWindow };
+diff --git a/shell/audio/dsp.js b/shell/audio/dsp.js
+new file mode 100644
+index 0000000..5c605ce
+--- /dev/null
++++ b/shell/audio/dsp.js
+@@ -0,0 +1,358 @@
++'use strict';
++
++const SAMPLE_RATE = 24000;
++const TARGETS = { audiobook: -18, podcast: -16 };
++const amplitude = db => 10 ** (db / 20);
++const db = value => 20 * Math.log10(value);
++
++function biquad(b0, b1, b2, a1, a2) {
++  let z1 = 0;
++  let z2 = 0;
++  return input => {
++    const output = b0 * input + z1;
++    z1 = b1 * input - a1 * output + z2;
++    z2 = b2 * input - a2 * output;
++    return output;
++  };
++}
++
++function highPass(freq, q, normalize = true) {
++  const k = Math.tan(Math.PI * freq / SAMPLE_RATE);
++  const a0 = 1 + k / q + k * k;
++  const b = normalize ? 1 / a0 : 1;
++  return biquad(b, -2 * b, b, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
++}
++
++function sibilanceBand() {
++  // Pre-warp both band edges before the bilinear transform. The sidechain
++  // is a peak-normalized band-pass: only its band-limited signal is removed.
++  const low = Math.tan(Math.PI * 6200 / SAMPLE_RATE);
++  const high = Math.tan(Math.PI * 8800 / SAMPLE_RATE);
++  const center = Math.sqrt(low * high);
++  const bandwidth = high - low;
++  const a0 = 1 + bandwidth + center * center;
++  return biquad(bandwidth / a0, 0, -bandwidth / a0,
++    2 * (center * center - 1) / a0, (1 - bandwidth + center * center) / a0);
++}
++
++function deEssGain() {
++  const attack = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.002));
++  const release = 1 - Math.exp(-1 / (SAMPLE_RATE * 0.035));
++  const threshold = amplitude(-27);
++  const floor = amplitude(-6);
++  let envelope = 0;
++  return level => {
++    envelope += (level - envelope) * (level > envelope ? attack : release);
++    // 2:1 soft reduction, capped at 6 dB in the sibilant band.
++    return envelope <= threshold ? 1 : Math.max(floor, Math.sqrt(threshold / envelope));
++  };
++}
++
++function deEsserFilter() {
++  const bandPass = sibilanceBand();
++  const gain = deEssGain();
++  return sample => {
++    const band = bandPass(sample);
++    return sample + band * (gain(Math.abs(band)) - 1);
++  };
++}
++
++function peaking(freq, amount, q) {
++  const w = 2 * Math.PI * freq / SAMPLE_RATE;
++  const alpha = Math.sin(w) / (2 * q);
++  const a = 10 ** (amount / 40);
++  const a0 = 1 + alpha / a;
++  const a1 = -2 * Math.cos(w) / a0;
++  return biquad((1 + alpha * a) / a0, a1, (1 - alpha * a) / a0, a1, (1 - alpha / a) / a0);
++}
++
++function highShelf(freq, amount) {
++  const w = 2 * Math.PI * freq / SAMPLE_RATE;
++  const c = Math.cos(w);
++  const a = 10 ** (amount / 40);
++  const p = a + 1;
++  const m = a - 1;
++  const slope = Math.sin(w) * Math.sqrt(2 * a);
++  const den = p - m * c + slope;
++  return biquad(a * (p + m * c + slope) / den, -2 * a * (m + p * c) / den,
++    a * (p + m * c - slope) / den, 2 * (m - p * c) / den, (p - m * c - slope) / den);
++}
++
++function toneFilter(tone) {
++  if (tone === 'warm') {
++    const near = peaking(180, 1.6, 0.8);
++    const soft = highShelf(6300, -1.5);
++    return value => soft(near(value));
++  }
++  if (tone === 'clear') return peaking(2800, 2.0, 0.85);
++  return null;
++}
++
++function kWeighting() {
++  // ITU-R BS.1770 K weighting adapted to 24 kHz; each channel has its own state.
++  const k = Math.tan(Math.PI * 1681.974450955533 / SAMPLE_RATE);
++  const q = 0.7071752369554196;
++  const vh = amplitude(3.999843853973347);
++  const vb = vh ** 0.4996667741545416;
++  const a0 = 1 + k / q + k * k;
++  const shelf = biquad((vh + vb * k / q + k * k) / a0, 2 * (k * k - vh) / a0,
++    (vh - vb * k / q + k * k) / a0, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0);
++  const rlb = highPass(38.13547087602444, 0.5003270373238773, false);
++  return sample => rlb(shelf(sample));
++}
++
++function measureLoudness(samples, right) {
++  if (right && samples.length !== right.length) throw new RangeError('左右声道长度不一致。');
++  const kLeft = kWeighting();
++  const kRight = right && kWeighting();
++  const step = SAMPLE_RATE / 10;
++  const blocks = [];
++  const recent = new Float64Array(4);
++  let sum = 0;
++  for (let i = 0; i < samples.length; i++) {
++    const weighted = kLeft(samples[i]);
++    sum += weighted * weighted;
++    // Gate the sum of channel energies (not a downmix or a mean of dB).
++    if (kRight) {
++      const other = kRight(right[i]);
++      sum += other * other;
++    }
++    if ((i + 1) % step === 0) {
++      const hop = (i + 1) / step - 1;
++      recent[hop % 4] = sum;
++      if (hop >= 3) blocks.push((recent[0] + recent[1] + recent[2] + recent[3]) / (4 * step));
++      sum = 0;
++    }
++  }
++  if (!blocks.length && samples.length) {
++    blocks.push((sum + recent[0] + recent[1] + recent[2]) / samples.length);
++  }
++  const absolute = blocks.filter(power => power > 10 ** ((-70 + 0.691) / 10));
++  if (!absolute.length) return -Infinity;
++  const mean = values => values.reduce((total, value) => total + value, 0) / values.length;
++  const relative = mean(absolute) / 10;
++  return -0.691 + 10 * Math.log10(mean(absolute.filter(power => power >= relative)));
++}
++
++function interpolationPhases(factor, radius) {
++  return Array.from({ length: factor - 1 }, (_, index) => {
++    const taps = Float64Array.from({ length: 2 * radius }, (_, tap) => {
++      const x = (index + 1) / factor - (tap - radius + 1);
++      return Math.sin(Math.PI * x) / (Math.PI * x) * (0.5 + 0.5 * Math.cos(Math.PI * x / radius));
++    });
++    const sum = taps.reduce((total, tap) => total + tap, 0);
++    return taps.map(tap => tap / sum);
++  });
++}
++
++const limiterPhases = interpolationPhases(4, 6);
++const verificationRadius = 32;
++const verificationPhases = interpolationPhases(8, verificationRadius);
++const verificationGainBound = Math.max(...verificationPhases.map(
++  phase => phase.reduce((sum, tap) => sum + Math.abs(tap), 0)));
++
++function peakAt(samples, i, phases, left) {
++  let peak = Math.abs(samples[i]);
++  const start = i - left;
++  const interior = start >= 0 && start + phases[0].length <= samples.length;
++  for (const phase of phases) {
++    let value = 0;
++    if (interior) {
++      for (let j = 0; j < phase.length; j++) value += samples[start + j] * phase[j];
++    } else {
++      for (let j = 0; j < phase.length; j++) value += (samples[start + j] || 0) * phase[j];
++    }
++    peak = Math.max(peak, Math.abs(value));
++  }
++  return peak;
++}
++
++function truePeak(samples, right) {
++  if (right) {
++    if (samples.length !== right.length) throw new RangeError('左右声道长度不一致。');
++    return Math.max(truePeak(samples), truePeak(right));
++  }
++  let peak = 0;
++  for (let start = 0; start < samples.length; start += 128) {
++    const end = Math.min(start + 128, samples.length);
++    let local = 0;
++    for (let i = Math.max(0, start - verificationRadius + 1); i < Math.min(end + verificationRadius, samples.length); i++) {
++      local = Math.max(local, Math.abs(samples[i]));
++    }
++    // The sum of absolute taps bounds every interpolated value in this block.
++    if (local * verificationGainBound <= peak) continue;
++    for (let i = start; i < end; i++) peak = Math.max(peak, peakAt(samples, i, verificationPhases, verificationRadius - 1));
++  }
++  return db(peak);
++}
++
++function limit(samples, musicTrack, right) {
++  // Leave room for maxima between interpolation phases and PCM rounding.
++  const ceiling = -1.25;
++  const knee = 2;
++  const lookahead = Math.round(SAMPLE_RATE * 0.005);
++  const recovery = Math.exp(-1 / (SAMPLE_RATE * 0.08));
++  const ring = lookahead + 2;
++  const indexes = new Int32Array(ring);
++  const levels = new Float32Array(ring);
++  let head = 0;
++  let tail = 0;
++  let gainDb = 0;
++  let scanned = 0;
++  for (let i = 0; i < samples.length; i++) {
++    if (head !== tail && indexes[head % ring] < i) head++;
++    for (; scanned < Math.min(samples.length, i + lookahead + 1); scanned++) {
++      let peak = peakAt(samples, scanned, limiterPhases, 5);
++      if (right) peak = Math.max(peak, peakAt(right, scanned, limiterPhases, 5));
++      while (tail > head && levels[(tail - 1) % ring] <= peak) tail--;
++      indexes[tail % ring] = scanned;
++      levels[tail % ring] = peak;
++      tail++;
++    }
++    const over = db(levels[head % ring]) - ceiling;
++    const reduction = over >= knee / 2 ? over : over <= -knee / 2 ? 0 : (over + knee / 2) ** 2 / (2 * knee);
++    gainDb = Math.min(-reduction, gainDb * recovery);
++    const gain = amplitude(gainDb);
++    samples[i] *= gain;
++    if (right) right[i] *= gain;
++    if (musicTrack) musicTrack[i] *= gain;
++  }
++  const truePeakDbtp = truePeak(samples, right);
++  const excess = truePeakDbtp - ceiling;
++  if (excess > 0) {
++    const gain = amplitude(-excess);
++    for (let i = 0; i < samples.length; i++) {
++      samples[i] *= gain;
++      if (right) right[i] *= gain;
++      if (musicTrack) musicTrack[i] *= gain;
++    }
++  }
++  return Math.min(truePeakDbtp, ceiling);
++}
++
++function bounded(value, fallback, min, max) {
++  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
++}
++
++function equalPowerPan(pan) {
++  const angle = (bounded(pan, 0, -1, 1) + 1) * Math.PI / 4;
++  return [angle === Math.PI / 2 ? 0 : Math.cos(angle), Math.sin(angle)];
++}
++
++function checkStereoPcm(left, right) {
++  if (!(left instanceof Int16Array) || !(right instanceof Int16Array)) {
++    throw new TypeError('左右声道需要 Int16Array。');
++  }
++  if (!left.length || left.length !== right.length || left.length > (0xffffffff - 36) / 4) {
++    throw new RangeError('左右声道须非空、等长，且不超过 WAV 容量限制。');
++  }
++}
++
++// Float input is nominally ±1, with headroom for summed, unquantized tracks.
++// Linked sidechains preserve the stereo image, even when one channel peaks.
++function masterStereo(left, right, options = {}) {
++  const isFloat = value => value instanceof Float32Array || value instanceof Float64Array;
++  if (!isFloat(left) || !isFloat(right) || !left.length || left.length !== right.length) {
++    throw new TypeError('立体声母带需要两个等长、非空的浮点声道。');
++  }
++  const l = new Float32Array(left);
++  const r = new Float32Array(right);
++  const target = Object.hasOwn(TARGETS, options.preset) ? TARGETS[options.preset] : undefined;
++  const hpL = target !== undefined && highPass(80, Math.SQRT1_2);
++  const hpR = target !== undefined && highPass(80, Math.SQRT1_2);
++  const gain = (options.deEsser === true || options.deEss === true) && deEssGain();
++  const bandL = gain && sibilanceBand();
++  const bandR = gain && sibilanceBand();
++  for (let i = 0; i < l.length; i++) {
++    if (!Number.isFinite(l[i]) || !Number.isFinite(r[i])) throw new RangeError('声道包含非有限数值。');
++    if (hpL) {
++      l[i] = hpL(l[i]);
++      r[i] = hpR(r[i]);
++    }
++    if (gain) {
++      const a = bandL(l[i]);
++      const b = bandR(r[i]);
++      const reduction = gain(Math.max(Math.abs(a), Math.abs(b))) - 1;
++      l[i] += a * reduction;
++      r[i] += b * reduction;
++    }
++  }
++  if (target !== undefined) {
++    const scale = amplitude(bounded(target - measureLoudness(l, r), 0, -48, 24));
++    for (let i = 0; i < l.length; i++) {
++      l[i] *= scale;
++      r[i] *= scale;
++    }
++  }
++  const peak = limit(l, null, r);
++  const loudness = measureLoudness(l, r);
++  const quantize = v => Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
++  return {
++    left: Int16Array.from(l, quantize), right: Int16Array.from(r, quantize),
++    measuredLufs: Number.isFinite(loudness) ? loudness : null,
++    truePeakDbtp: Number.isFinite(peak) ? peak : null
++  };
++}
++
++function mixMaster(voice, music, options = {}, keepMusic = false, report, stereoStage = false) {
++  const hasMusic = Boolean(music?.length);
++  const leading = hasMusic ? Math.round(bounded(options.introSec, 0, 0, 15) * SAMPLE_RATE) : 0;
++  const mix = new Float32Array(leading + voice.length);
++  const target = Object.hasOwn(TARGETS, options.preset) ? TARGETS[options.preset] : undefined;
++  const highpass = target !== undefined || options.tone === 'clear' ? highPass(80, Math.SQRT1_2) : null;
++  const deEss = options.deEsser === true ? deEsserFilter() : null;
++  const eq = toneFilter(options.tone);
++  let gate = 1;
++  for (let i = 0; i < voice.length; i++) {
++    let value = highpass ? highpass(voice[i]) : voice[i];
++    if (deEss) value = deEss(value);
++    if (eq) value = eq(value);
++    if (options.roomGate && target !== undefined) {
++      const open = Math.abs(value) > amplitude(-49) ? 1 : 0.25;
++      gate += (open - gate) * (open > gate ? 0.005 : 0.00013);
++    }
++    mix[leading + i] = value * gate;
++  }
++  report?.(3);
++  if (target !== undefined) {
++    const measured = measureLoudness(mix);
++    if (Number.isFinite(measured)) {
++      const gain = amplitude(bounded(target - measured, 0, -48, 24));
++      for (let i = leading; i < mix.length; i++) mix[i] *= gain;
++    }
++  }
++  report?.(4);
++  const musicTrack = hasMusic && keepMusic ? new Float32Array(mix.length) : null;
++  if (hasMusic) {
++    const level = amplitude(bounded(options.musicDb, -18, -42, 0));
++    const duck = amplitude(bounded(options.duckDb, -12, -36, 0));
++    const fade = Math.round(bounded(options.fadeSec, 2, 0, 15) * SAMPLE_RATE);
++    const attack = 1 - Math.exp(-1000 / (SAMPLE_RATE * bounded(options.attackMs, 35, 5, 1000)));
++    const release = 1 - Math.exp(-1000 / (SAMPLE_RATE * bounded(options.releaseMs, 330, 30, 5000)));
++    const threshold = amplitude(-42);
++    let envelope = 0;
++    for (let i = 0; i < mix.length; i++) {
++      const detector = Math.min(1, Math.abs(mix[i]) / threshold);
++      envelope += (detector - envelope) * (detector > envelope ? attack : release);
++      const fadeGain = fade ? Math.min(1, (mix.length - i - 1) / fade) : 1;
++      // Crossfade the wrap to avoid discontinuities in short music loops.
++      const crossfade = Math.min(Math.round(SAMPLE_RATE * 0.03), Math.floor(music.length / 4));
++      const period = music.length - crossfade;
++      const pos = i < music.length ? i : crossfade + (i - music.length) % period;
++      let source = music[pos];
++      if (crossfade && pos >= period) {
++        const balance = (pos - period + 1) / crossfade;
++        source += (music[pos - period] - source) * balance;
++      }
++      const sample = source * level * (1 - envelope * (1 - duck)) * fadeGain;
++      if (musicTrack) musicTrack[i] = sample;
++      mix[i] += sample;
++    }
++  }
++  report?.(5);
++  if (stereoStage) return { mix, leading };
++  const limitedPeak = target !== undefined || hasMusic || deEss || eq || (options.fx && options.fx !== 'clean') ? limit(mix, musicTrack) : undefined;
++  return { mix, musicTrack, leading, limitedPeak };
++}
++
++module.exports = { SAMPLE_RATE, TARGETS, checkStereoPcm, equalPowerPan, masterStereo, measureLoudness, truePeak, mixMaster, biquad, highPass, peaking };
+diff --git a/shell/audio/effects.js b/shell/audio/effects.js
+new file mode 100644
+index 0000000..184e37b
+--- /dev/null
++++ b/shell/audio/effects.js
+@@ -0,0 +1,84 @@
++'use strict';
++const { SAMPLE_RATE: RATE, highPass, biquad, peaking } = require('./dsp');
++const bands = { phone: [300, 3400], radio: [420, 2800], megaphone: [500, 3600] };
++const rooms = { studio: 0.35, living: 0.65, hall: 1.3 };
++function lowPass(hz) {
++  const k = Math.tan(Math.PI * hz / RATE), d = 1 + Math.SQRT2 * k + k * k, b = k * k / d;
++  return biquad(b, 2 * b, b, 2 * (k * k - 1) / d, (1 - Math.SQRT2 * k + k * k) / d);
++}
++// One stateful chain per strip. The two second-order sections have no lookahead.
++function voiceFx(input, mode = 'clean') {
++  if (mode === 'clean') return input;
++  if (!Object.hasOwn(bands, mode)) throw Error('未知戏剧滤镜。');
++  const [lo, hi] = bands[mode];
++  const hp = highPass(lo, Math.SQRT1_2), lp = lowPass(hi), dc = highPass(24, Math.SQRT1_2);
++  const resonator = peaking(1550, 6, 1.7), echo = new Float32Array(941);
++  const scale = input instanceof Int16Array ? 1 / 32768 : 1;
++  const out = new Float32Array(input.length);
++  let rng = 917, envelope = 0;
++  for (let i = 0; i < input.length; i++) {
++    const x = input[i] * scale;
++    if (!Number.isFinite(x)) throw Error('输入信号异常。');
++    let y = lp(hp(x));
++    if (mode === 'phone') {
++      rng = (Math.imul(1664525, rng) + 1013904223) >>> 0;
++      y = Math.tanh(y * 1.5) * 0.8 + (rng / 4294967296 - 0.5) * 0.0003;
++    } else if (mode === 'radio') {
++      const level = Math.abs(y);
++      envelope += (level - envelope) * (level > envelope ? 0.012 : 0.0006);
++      y = Math.round(1024 * y * 1.8 / Math.sqrt(1 + 10 * envelope)) / 1024;
++    } else {
++      y = Math.tanh(resonator(y) * 1.3);
++      const pos = i % echo.length, reflection = echo[pos];
++      echo[pos] = y;
++      y += reflection * 0.14;
++    }
++    out[i] = dc(y);
++  }
++  return out;
++}
++
++// Parallel combs decay by 60 dB after RT60, followed by two serial allpasses.
++// Different prime delays decorrelate the channels; state survives block boundaries.
++function channel(rt, lengths) {
++  const combs = lengths.map(n => {
++    const ring = new Float32Array(n);
++    const feedback = 10 ** (-3 * n / (RATE * rt));
++    let i = 0, last = 0;
++    return x => {
++      const y = ring[i];
++      last = 0.82 * y + 0.18 * last;
++      ring[i] = x + feedback * last;
++      if (++i === n) i = 0;
++      return y;
++    };
++  });
++  function diffuse(n) {
++    const ring = new Float32Array(n);
++    let i = 0;
++    return x => {
++      const y = ring[i] - 0.5 * x;
++      ring[i] = x + 0.5 * y;
++      if (++i === n) i = 0;
++      return y;
++    };
++  }
++  const a = diffuse(127), b = diffuse(223), dc = highPass(24, Math.SQRT1_2);
++  return x => dc(a(b((combs[0](x) + combs[1](x) + combs[2](x) + combs[3](x)) * 0.38)));
++}
++function createRoom(room = 'dry', wet = 0) {
++  if (!Number.isFinite(wet) || wet < 0 || wet > 35) throw Error('湿声应为 0–35%。');
++  if (room === 'dry' || !wet) return () => {};
++  if (!Object.hasOwn(rooms, room)) throw Error('未知空间。');
++  const l = channel(rooms[room], [647, 751, 863, 947]);
++  const r = channel(rooms[room], [673, 773, 883, 977]);
++  const mix = wet / 100;
++  return (left, right) => {
++    for (let i = 0; i < left.length; i++) {
++      const x = left[i], y = right[i];
++      left[i] = (1 - mix) * x + mix * l(0.75 * x + 0.25 * y);
++      right[i] = (1 - mix) * y + mix * r(0.75 * y + 0.25 * x);
++    }
++  };
++}
++module.exports = { voiceFx, createRoom };
+diff --git a/shell/audio/encoders.js b/shell/audio/encoders.js
+new file mode 100644
+index 0000000..63302ae
+--- /dev/null
++++ b/shell/audio/encoders.js
+@@ -0,0 +1,141 @@
++'use strict';
++
++const { SAMPLE_RATE, checkStereoPcm } = require('./dsp');
++const BATCH_SAMPLES = 11520;
++async function loadMp3Encoder() {
++  const mod = await import('@breezystack/lamejs');
++  const Mp3Encoder = mod.Mp3Encoder || mod.default?.Mp3Encoder;
++  if (typeof Mp3Encoder !== 'function') throw new Error('MP3 编码器不可用');
++  return Mp3Encoder;
++}
++
++async function encodeStereoMp3(left, right, kbps = 192) {
++  checkStereoPcm(left, right);
++  if (!Number.isInteger(kbps) || kbps < 64 || kbps > 320) throw new RangeError('MP3 码率无效。');
++  const Mp3Encoder = await loadMp3Encoder();
++  // At 24 kHz MPEG-2 Layer III, lamejs maps 192 to the supported 160 kb/s.
++  // tagMp3 reads the actual stream rate rather than using the request.
++  const encoder = new Mp3Encoder(2, SAMPLE_RATE, kbps);
++  const out = [];
++  for (let offset = 0; offset < left.length; offset += BATCH_SAMPLES) {
++    const end = offset + BATCH_SAMPLES;
++    const encoded = encoder.encodeBuffer(left.subarray(offset, end), right.subarray(offset, end));
++    if (encoded.length) out.push(Buffer.from(encoded));
++  }
++  const tail = encoder.flush();
++  if (tail.length) out.push(Buffer.from(tail));
++  const bytes = Buffer.concat(out);
++  const tagged = tagMp3(bytes, left.length, SAMPLE_RATE);
++  if (tagged === bytes || (bytes[3] >>> 6) === 3) throw new Error('无法写入立体声 MP3 无缝对齐信息。');
++  return tagged;
++}
++
++function encodeInt16Chunks(encoder, pcm, out) {
++  for (let offset = 0; offset < pcm.length; offset += BATCH_SAMPLES) {
++    const slice = pcm.subarray(offset, Math.min(offset + BATCH_SAMPLES, pcm.length));
++    const encoded = encoder.encodeBuffer(slice);
++    if (encoded.length > 0) out.push(Buffer.from(encoded));
++  }
++}
++
++function chunksToInt16(chunks, samples) {
++  const raw = new Uint8Array(samples * 2);
++  let offset = 0;
++  for (const chunk of chunks) {
++    raw.set(chunk, offset);
++    offset += chunk.byteLength;
++  }
++  return new Int16Array(raw.buffer, raw.byteOffset, samples);
++}
++
++const mp3CrcTable = Uint16Array.from({ length: 256 }, (_, value) => {
++  for (let i = 0; i < 8; i++) value = (value >>> 1) ^ (value & 1 ? 0xa001 : 0);
++  return value;
++});
++
++function mp3Crc(bytes) {
++  let crc = 0;
++  for (const byte of bytes) crc = (crc >>> 8) ^ mp3CrcTable[(crc ^ byte) & 255];
++  return crc;
++}
++
++function tagMp3(audio, samples, inputRate) {
++  if (audio.length < 4) return audio;
++  const version = (audio[1] >>> 3) & 3;
++  const rateIndex = (audio[2] >>> 2) & 3;
++  const bitrateIndex = audio[2] >>> 4;
++  const mpeg1 = version === 3;
++  const rate = [44100, 48000, 32000][rateIndex] / (mpeg1 ? 1 : version === 2 ? 2 : 4);
++  const rates = mpeg1
++    ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
++    : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
++  if (audio[0] !== 0xff || (audio[1] & 0xe7) !== 0xe3 || version === 1 ||
++      rate !== inputRate || !rates[bitrateIndex]) return audio;
++
++  const frameSamples = mpeg1 ? 1152 : 576;
++  const frameBytes = Math.floor(frameSamples * rates[bitrateIndex] * 125 / rate);
++  let frames = 0;
++  for (let offset = 0; offset < audio.length;) {
++    if (audio[offset] !== 0xff || audio[offset + 1] !== audio[1] ||
++        (audio[offset + 2] & 0xfc) !== (audio[2] & 0xfc)) return audio;
++    offset += frameBytes + ((audio[offset + 2] >>> 1) & 1);
++    if (offset > audio.length) return audio;
++    frames++;
++  }
++  // lamejs disables its native tag writer. Record its encoder delay and the
++  // padding derived from the actual frame count, excluding decoder delay.
++  const delay = 576;
++  const padding = frames * frameSamples - samples - delay;
++  // Info follows the MPEG header and side information; MPEG-2 stereo
++  // has 17 bytes of side information, not the mono stream's 9.
++  const mono = (audio[3] >>> 6) === 3;
++  const info = mpeg1 ? (mono ? 21 : 36) : (mono ? 13 : 21);
++  const lame = info + 16;
++  if (padding < 0 || padding > 4095 || frameBytes < lame + 36) return audio;
++  const tag = Buffer.alloc(frameBytes);
++  audio.copy(tag, 0, 0, 4);
++  tag[2] &= ~2;
++  tag.write('Info', info, 'ascii');
++  tag.writeUInt32BE(3, info + 4); // Frame and byte counts follow.
++  tag.writeUInt32BE(frames, info + 8);
++  tag.writeUInt32BE(tag.length + audio.length, info + 12);
++  tag.write('LAME3.98r', lame, 'ascii');
++  tag[lame + 9] = 1; // Constant bit rate.
++  tag[lame + 20] = rates[bitrateIndex];
++  tag.writeUIntBE((delay << 12) | padding, lame + 21, 3);
++  tag.writeUInt32BE(tag.length + audio.length, lame + 28);
++  tag.writeUInt16BE(mp3Crc(audio), lame + 32);
++  tag.writeUInt16BE(mp3Crc(tag.subarray(0, lame + 34)), lame + 34);
++  return Buffer.concat([tag, audio]);
++}
++
++async function encodeMp3FromTimeline(completed, gapSamples, sampleRate = 24000, kbps = 128) {
++  const Mp3Encoder = await loadMp3Encoder();
++  const encoder = new Mp3Encoder(1, sampleRate, kbps);
++  const out = [];
++  const gapCache = new Map();
++  let samples = 0;
++
++  for (let i = 0; i < completed.length; i++) {
++    const clip = completed[i];
++    if (i > 0) {
++      const g = clip.gapBefore ?? gapSamples;
++      if (g > 0) {
++        let silence = gapCache.get(g);
++        if (!silence) {
++          silence = new Int16Array(g);
++          gapCache.set(g, silence);
++        }
++        encodeInt16Chunks(encoder, silence, out);
++        samples += g;
++      }
++    }
++    encodeInt16Chunks(encoder, chunksToInt16(clip.chunks, clip.samples), out);
++    samples += clip.samples;
++  }
++  const tail = encoder.flush();
++  if (tail.length > 0) out.push(Buffer.from(tail));
++  return tagMp3(Buffer.concat(out), samples, sampleRate);
++}
++
++module.exports = { encodeMp3FromTimeline, encodeStereoMp3 };
+diff --git a/shell/audio/pcm.js b/shell/audio/pcm.js
+new file mode 100644
+index 0000000..7327957
+--- /dev/null
++++ b/shell/audio/pcm.js
+@@ -0,0 +1,161 @@
++'use strict';
++
++const { SAMPLE_RATE, measureLoudness, truePeak, checkStereoPcm } = require('./dsp');
++const { parseSrtCues, srtClock } = require('./subtitles');
++function pcm24kWav(wav) {
++  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
++    throw new Error('需要 PCM WAV 音频。');
++  }
++  let format = false;
++  let data;
++  for (let pos = 12; pos + 8 <= wav.length;) {
++    const name = wav.toString('ascii', pos, pos + 4);
++    const bytes = wav.readUInt32LE(pos + 4);
++    const start = pos + 8;
++    if (start + bytes > wav.length) throw new Error('WAV 数据不完整。');
++    if (name === 'fmt ' && bytes >= 16) {
++      format = wav.readUInt16LE(start) === 1 && wav.readUInt16LE(start + 2) === 1 &&
++        wav.readUInt32LE(start + 4) === SAMPLE_RATE && wav.readUInt16LE(start + 14) === 16;
++    }
++    if (name === 'data') data = wav.subarray(start, start + bytes);
++    pos = start + bytes + (bytes % 2);
++  }
++  if (!format || !data?.length || data.length % 2) throw new Error('需要 24 kHz 单声道 16 位 PCM WAV。');
++  return data;
++}
++
++function allocateWav(bytes, channels, rate = SAMPLE_RATE) {
++  const wav = Buffer.alloc(44 + bytes);
++  wav.write('RIFF');
++  wav.writeUInt32LE(36 + bytes, 4);
++  wav.write('WAVEfmt ', 8);
++  wav.writeUInt32LE(16, 16);
++  wav.writeUInt16LE(1, 20);
++  wav.writeUInt16LE(channels, 22);
++  wav.writeUInt32LE(rate, 24);
++  wav.writeUInt32LE(rate * 2 * channels, 28);
++  wav.writeUInt16LE(2 * channels, 32);
++  wav.writeUInt16LE(16, 34);
++  wav.write('data', 36);
++  wav.writeUInt32LE(bytes, 40);
++  return wav;
++}
++
++function wavFromStereoPcm(left, right) {
++  checkStereoPcm(left, right);
++  const wav = allocateWav(left.length * 4, 2);
++  for (let i = 0; i < left.length; i++) {
++    wav.writeInt16LE(left[i], 44 + 4 * i);
++    wav.writeInt16LE(right[i], 46 + 4 * i);
++  }
++  return wav;
++}
++
++function wavFromPcm(pcm, leading = 0) {
++  const wav = allocateWav(pcm.length + 2 * leading, 1);
++  pcm.copy(wav, 44 + leading * 2);
++  return wav;
++}
++
++function decodeSamples(pcm) {
++  const samples = new Float32Array(pcm.length / 2);
++  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(2 * i) / 32768;
++  return samples;
++}
++
++function audioMetrics(samples, cachedPeak, right) {
++  const loudness = measureLoudness(samples, right);
++  const peak = cachedPeak ?? truePeak(samples, right);
++  return {
++    measuredLufs: Number.isFinite(loudness) ? loudness : null,
++    truePeakDbtp: Number.isFinite(peak) ? peak : null
++  };
++}
++
++function measureWav(wav) {
++  const { data, rate, channels } = readPcm16(wav);
++  if (rate !== SAMPLE_RATE || channels > 2) throw new Error('需要 24 kHz 单声道或立体声 PCM16 WAV。');
++  if (channels === 1) return audioMetrics(decodeSamples(data));
++  const left = new Float32Array(data.length / 4);
++  const right = new Float32Array(left.length);
++  for (let i = 0; i < left.length; i++) {
++    left[i] = data.readInt16LE(i * 4) / 32768;
++    right[i] = data.readInt16LE(i * 4 + 2) / 32768;
++  }
++  return audioMetrics(left, undefined, right);
++}
++
++function encodeSamples(samples) {
++  const pcm = Buffer.allocUnsafe(samples.length * 2);
++  for (let i = 0; i < samples.length; i++) {
++    pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), 2 * i);
++  }
++  return pcm;
++}
++
++function readPcm16(wav) {
++  if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE' ||
++      wav.readUInt32LE(4) + 8 !== wav.length) throw new Error('请选择有效的 PCM WAV 音频。');
++  let fmt;
++  let data;
++  for (let pos = 12; pos + 8 <= wav.length;) {
++    const name = wav.toString('ascii', pos, pos + 4);
++    const bytes = wav.readUInt32LE(pos + 4);
++    const start = pos + 8;
++    const next = start + bytes + (bytes % 2);
++    if (next > wav.length) throw new Error('WAV 数据不完整。');
++    if (name === 'fmt ') {
++      if (fmt || bytes < 16) throw new Error('WAV 格式无效。');
++      const codec = wav.readUInt16LE(start);
++      const channels = wav.readUInt16LE(start + 2);
++      const rate = wav.readUInt32LE(start + 4);
++      const bytesPerSecond = wav.readUInt32LE(start + 8);
++      const frameBytes = wav.readUInt16LE(start + 12);
++      const bits = wav.readUInt16LE(start + 14);
++      if (codec !== 1 || channels < 1 || channels > 8 || rate < 8000 || rate > 192000 ||
++          bits !== 16 || frameBytes !== channels * 2 || bytesPerSecond !== rate * frameBytes) {
++        throw new Error('区间裁剪支持 16 位 PCM WAV，不重新编码。');
++      }
++      fmt = { rate, channels, frameBytes };
++    }
++    if (name === 'data') {
++      if (data) throw new Error('WAV 包含重复音频块。');
++      data = wav.subarray(start, start + bytes);
++    }
++    pos = next;
++  }
++  if (!fmt || !data?.length || data.length % fmt.frameBytes) throw new Error('WAV 不含完整的音频样本。');
++  return { ...fmt, data };
++}
++
++function trimWav(wav, start, end, srt = '') {
++  const { data, rate, channels, frameBytes } = readPcm16(wav);
++  const full = data.length / frameBytes;
++  const first = Math.round(start * rate);
++  const last = Math.round(end * rate);
++  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > full / rate || first >= last) {
++    throw new Error('裁剪起止必须在音频内，且终点在起点之后。');
++  }
++  const frames = last - first;
++  const fade = Math.min(Math.ceil(rate * 0.015), Math.floor(frames / 2));
++  const cut = Buffer.from(data.subarray(first * frameBytes, last * frameBytes));
++  if (frames === 1) cut.fill(0);
++  for (let frame = 0; frame < fade; frame++) {
++    for (let ch = 0; ch < channels; ch++) {
++      for (const pos of [frame, frames - frame - 1]) {
++        const offset = pos * frameBytes + ch * 2;
++        cut.writeInt16LE(Math.round(cut.readInt16LE(offset) * frame / fade), offset);
++      }
++    }
++  }
++  const audioBuffer = allocateWav(cut.length, channels, rate);
++  cut.copy(audioBuffer, 44);
++  const srtText = srt.trim() ? parseSrtCues(srt).flatMap(cue => {
++    const left = Math.round(Math.max(0, cue.start - first * 1000 / rate));
++    const right = Math.round(Math.min(frames * 1000 / rate, cue.end - first * 1000 / rate));
++    return right > left ? [srtClock(left) + ' --> ' + srtClock(right) + cue.settings + '\n' + cue.text] : [];
++  }).map((cue, i) => (i + 1) + '\n' + cue + '\n').join('\n') : '';
++  return { audioBuffer, durationSec: frames / rate, srtText };
++}
++
++module.exports = { pcm24kWav, wavFromPcm, wavFromStereoPcm, trimWav, measureWav, audioMetrics, decodeSamples, encodeSamples, readPcm16 };
+diff --git a/shell/audio/subtitles.js b/shell/audio/subtitles.js
+new file mode 100644
+index 0000000..a726812
+--- /dev/null
++++ b/shell/audio/subtitles.js
+@@ -0,0 +1,100 @@
++'use strict';
++
++const { SAMPLE_RATE } = require('./dsp');
++const srtPair = /^(\d{1,6}:[0-5]\d:[0-5]\d[,.]\d{3})[ \t]+-->[ \t]+(\d{1,6}:[0-5]\d:[0-5]\d[,.]\d{3})([ \t]+.*)?$/;
++const parseClock = time => time.split(/[:,.]/).map(Number).reduce((total, part, i) => total * (i === 3 ? 1000 : 60) + part, 0);
++function srtClock(value) {
++  return [Math.floor(value / 3600000), Math.floor(value / 60000) % 60, Math.floor(value / 1000) % 60]
++    .map(part => String(part).padStart(2, '0')).join(':') + ',' + String(value % 1000).padStart(3, '0');
++}
++
++function parseSrtCues(text) {
++  const clean = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
++  if (!clean || clean.includes('\u0000')) throw new Error('字幕须为有效的 SRT 文本。');
++  return clean.split(/\n[ \t]*\n+/).map(block => {
++    const lines = block.split('\n');
++    if (/^\d+$/.test(lines[0].trim())) lines.shift();
++    const match = srtPair.exec(lines.shift()?.trimStart() || '');
++    const start = match && parseClock(match[1]);
++    const end = match && parseClock(match[2]);
++    if (!match || end <= start || !lines.some(line => line.trim())) throw new Error('字幕时间戳或文字无效。');
++    return { start, end, settings: match[3] || '', text: lines.join('\n') };
++  });
++}
++
++function alignSrt(text, leading) {
++  if (!leading) return text;
++  const offset = Math.round(leading * 1000 / SAMPLE_RATE);
++  return text.replace(/^(\d+:\d{2}:\d{2}[,.]\d{3})\s+-->\s+(\d+:\d{2}:\d{2}[,.]\d{3})(?=[ \t]|\r?$)/gm, (_, start, end) => {
++    function shift(time) {
++      const [h, m, s, ms] = time.split(/[:,.]/).map(Number);
++      const value = ((h * 60 + m) * 60 + s) * 1000 + ms + offset;
++      return [Math.floor(value / 3600000), Math.floor(value / 60000) % 60, Math.floor(value / 1000) % 60]
++        .map(part => String(part).padStart(2, '0')).join(':') + ',' + String(value % 1000).padStart(3, '0');
++    }
++    return shift(start) + ' --> ' + shift(end);
++  });
++}
++
++
++const palette = ['E3F6FF', 'F4DC99', 'B2E5B2', 'C6B2FF', 'EFBAD7', '95E1FF']; // ASS: BBGGRR
++const pad = n => String(n).padStart(2, '0');
++const compact = s => s.replace(/\s+/gu, ' ').trim();
++function identify({ start, end, text }) {
++  const speaker = /^(?:\[([^\]\n]{1,48})\]|([\p{L}\p{N}_· -]{1,48})：)\s*/u.exec(text);
++  const name = speaker ? (speaker[1] || speaker[2]).trim() : '旁白';
++  return { start, end, name, line: text.slice(speaker?.[0].length || 0) || text };
++}
++function assClock(ms) {
++  const n = Math.round(ms / 10);
++  return Math.floor(n / 360000) + ':' + pad(Math.floor(n / 6000) % 60) + ':' + pad(Math.floor(n / 100) % 60) + '.' + pad(n % 100);
++}
++function assText(s) {
++  return s.replace(/\\/g, '＼').replace(/{/g, '｛').replace(/}/g, '｝').replace(/\n/g, '\\N');
++}
++function ass(cues) {
++  const names = [...new Set(cues.map(c => c.name))];
++  const byName = new Map(names.map((name, i) => [name, 'Role' + (i + 1)]));
++  return ['[Script Info]', 'ScriptType: v4.00+', 'PlayResX: 1920', 'PlayResY: 1080', 'ScaledBorderAndShadow: yes',
++    '', '[V4+ Styles]',
++    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
++    ...names.map((name, i) => 'Style: ' + byName.get(name) + ',Microsoft YaHei,52,&H00' +
++      palette[i % palette.length] + ',&H00FFFFFF,&H001A1513,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,70,70,64,1'),
++    '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
++    ...cues.map(c => ['Dialogue: 0', assClock(c.start), assClock(Math.max(c.start + 10, c.end)),
++      byName.get(c.name), assText(c.name).replace(/,/g, '，'), 0, 0, 0, '', assText(c.line)].join(','))
++  ].join('\r\n') + '\r\n';
++}
++function timecode(frames, fps) {
++  return [Math.floor(frames / (3600 * fps)), Math.floor(frames / (60 * fps)) % 60,
++    Math.floor(frames / fps) % 60, frames % fps].map(pad).join(':');
++}
++function subtitleText(srt, format, fps = 25) {
++  const raw = parseSrtCues(srt);
++  if (raw.length > 10000) throw Error('最多导出 10000 条字幕。');
++  const cues = raw.map(identify);
++  if (format === 'ass') return ass(cues);
++  if (format === 'vtt') {
++    const stamp = ms => srtClock(ms).replace(',', '.');
++    return 'WEBVTT\n\n' + raw.map(c => stamp(c.start) + ' --> ' + stamp(c.end) + '\n' +
++      c.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).join('\n\n') + '\n';
++  }
++  if (format === 'lrc') return raw.map(c => {
++    const n = Math.round(c.start / 10);
++    return '[' + pad(Math.floor(n / 6000)) + ':' + pad(Math.floor(n / 100) % 60) + '.' + pad(n % 100) + ']' + compact(c.text);
++  }).join('\n') + '\n';
++  if (format === 'txt') return cues.map(c => [(c.start / 1000).toFixed(3), (c.end / 1000).toFixed(3),
++    '[' + c.name + '] ' + compact(c.line)].join('\t')).join('\n') + '\n';
++  if (format !== 'edl' || ![24, 25, 30].includes(fps)) throw Error('请检查字幕格式与帧率。');
++  if (cues.length > 999 || cues.some(c => c.end >= 86400000)) throw Error('CMX 请分段导出：每段最多 999 条且少于 24 小时。');
++  const events = cues.map((c, index) => {
++    const start = Math.round(c.start * fps / 1000);
++    const end = Math.max(start + 1, Math.round(c.end * fps / 1000));
++    const range = timecode(start, fps) + ' ' + timecode(end, fps);
++    const label = ('[' + c.name + '] ' + compact(c.line)).replace(/\|/g, '｜');
++    return String(index + 1).padStart(3, '0') + '  001      V     C        ' + range + ' ' + range +
++      '\r\n' + label + ' |C:ResolveColorBlue |M:' + label + ' |D:' + (end - start);
++  });
++  return 'TITLE: VoiceTrack ' + fps + ' FPS\r\nFCM: NON-DROP FRAME\r\n\r\n' + events.join('\r\n\r\n') + '\r\n';
++}
++module.exports = { parseSrtCues, srtClock, alignSrt, subtitleText };
+diff --git a/shell/audio-export.js b/shell/audio-export.js
+index aa0d7f3..efbcf2b 100644
+--- a/shell/audio-export.js
++++ b/shell/audio-export.js
+@@ -479,6 +479,14 @@ async function buildStemsZip(completed, totalSamples, srtText, wavHeader, buildZ
+ 
+ module.exports = { encodeMp3FromTimeline, buildStemsZip, measureLoudness, truePeak, mixMaster, masterExport, alignSrt, pcm24kWav, wavFromPcm };
+ 
++// Stereo exports for the optional mixer. Keep the original mono pipeline.
++const { equalPowerPan, masterStereo } = require('./audio/dsp');
++const { wavFromStereoPcm } = require('./audio/pcm');
++const { encodeStereoMp3 } = require('./audio/encoders');
++const { parseSrtCues } = require('./audio/subtitles');
++Object.assign(module.exports, require('./audio/effects'), { equalPowerPan, masterStereo,
++  wavFromStereoPcm, encodeStereoMp3, parseSrtCues });
++
+ const { isMainThread, parentPort, workerData } = require('node:worker_threads');
+ if (!isMainThread && workerData?.audioExport) {
+   const { voiceWav, musicWav, stems, zipPath, ...options } = workerData.audioExport;
+diff --git a/shell/chapter-jobs.js b/shell/chapter-jobs.js
+index 440803b..c21660a 100644
+--- a/shell/chapter-jobs.js
++++ b/shell/chapter-jobs.js
+@@ -246,8 +246,14 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
+               audioBuffer: await readFile(wavPath),
+               srtText
+             });
+-          } catch {
+-            job.archiveWarning = '已生成配音，成品库写入失败。仍可从工程导出。';
++          } catch (error) {
++            if (error?.code === 'OUTPUT_INDEX_UNSAFE') {
++              job.archiveWarning = error.message + '本次未归档，仍可从工程导出音频和字幕。';
++            } else {
++              job.archiveWarning = error?.status === 409
++                ? '成品库已满，本次未归档。仍可从工程导出音频和字幕。'
++                : '已生成配音，成品库写入失败。仍可从工程导出。';
++            }
+           }
+         }
+         job.state = 'complete';
+diff --git a/shell/outputs.js b/shell/outputs.js
+index 0feaaab..0f8e1ac 100644
+--- a/shell/outputs.js
++++ b/shell/outputs.js
+@@ -19,8 +19,9 @@ function atomicWrite(file, content) {
+     fs.mkdirSync(path.dirname(file), { recursive: true });
+     fs.writeFileSync(tmp, content);
+     fs.renameSync(tmp, file);
+-  } finally {
++  } catch (error) {
+     fs.rmSync(tmp, { force: true });
++    throw error;
+   }
+ }
+ 
+@@ -47,32 +48,81 @@ function createOutputsStore({ dataRoot }) {
+       if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(file).isFile()) return null;
+       return file;
+     } catch (error) {
+-      if (error.code === 'ENOENT') return null;
++      if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) return null;
+       throw error;
+     }
+   }
+ 
+-  // Read-only lookups can skip unrelated filesystem checks. Always re-read the
+-  // index and validate the selected files; list and mutations need the full set.
+-  function readIndex(selectedIds) {
++  const indexWarning = '成品库索引缺失、异常或暂时无法读取，已暂停写入。请先备份成品目录，检查或恢复原索引后重试。';
++  const indexError = () => Object.assign(problem(indexWarning, 409), { code: 'OUTPUT_INDEX_UNSAFE' });
++
++  // Only an empty directory is a new library. A failed read of an existing
++  // index must never turn into permission to create a replacement.
++  function readRows() {
++    let rows;
+     try {
+-      if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(indexFile).isFile()) {
+-        throw new Error('成品库索引路径无效。');
+-      }
+-      const list = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+-      if (!Array.isArray(list)) throw new Error('成品库索引格式无效。');
+-      return list.filter(item => item && typeof item.id === 'string' &&
+-        (!selectedIds || selectedIds.has(item.id)) && ID_RE.test(item.id) &&
+-        item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav') && asset(item.audioFile)).map(item => ({
+-        ...item,
+-        srtFile: item.srtFile === item.id + '.srt' && asset(item.srtFile) ? item.srtFile : '',
+-        favorite: item.favorite === true,
+-        tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
+-      }));
+-    } catch (error) {
+-      if (error.code === 'ENOENT') return [];
+-      throw error;
++      if (fs.lstatSync(dir).isSymbolicLink()) throw indexError();
++      const stat = fs.lstatSync(indexFile, { throwIfNoEntry: false });
++      if (!stat && fs.readdirSync(dir).length === 0) return [];
++      if (!stat?.isFile()) throw indexError();
++      rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(indexFile)));
++    } catch {
++      throw indexError();
++    }
++    if (!Array.isArray(rows)) throw indexError();
++    return rows;
++  }
++
++  function validAudioRef(item) {
++    return item && typeof item.id === 'string' && ID_RE.test(item.id) &&
++      item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav');
++  }
++
++  function unsafeRows(rows) {
++    const seen = new Set();
++    for (const row of rows) {
++      if (!validAudioRef(row) || seen.has(row.id) ||
++          (row.format != null && !['wav', 'mp3'].includes(row.format)) ||
++          (row.srtFile != null && row.srtFile !== '' && row.srtFile !== row.id + '.srt')) return true;
++      seen.add(row.id);
+     }
++    return false;
++  }
++
++  // Keep the full, unnormalized rows for every mutation. Only the explicitly
++  // selected record may change. Missing files still reserve their slots.
++  function writableRows() {
++    const rows = readRows();
++    if (unsafeRows(rows)) throw indexError();
++    return rows;
++  }
++
++  function writableItem(rows, id) {
++    const item = rows.find(row => row.id === id);
++    if (!item) throw problem('找不到该成品记录', 404);
++    if (!asset(item.audioFile) || (item.srtFile && !asset(item.srtFile))) {
++      throw problem('这条成品的音频或字幕暂不可用，请恢复原文件后重试。', 409);
++    }
++    return item;
++  }
++
++  function displayItem(item) {
++    return {
++      ...item,
++      srtFile: item.srtFile || '',
++      favorite: item.favorite === true,
++      tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
++    };
++  }
++
++  // Only validate assets for the requested IDs on playback and batch reads.
++  function readIndex(selectedIds, rows = readRows()) {
++    return rows.filter(item => validAudioRef(item) && (!selectedIds || selectedIds.has(item.id)) &&
++      asset(item.audioFile)).map(item => {
++      const view = displayItem(item);
++      if (view.srtFile !== item.id + '.srt' || !asset(view.srtFile)) view.srtFile = '';
++      return view;
++    });
+   }
+ 
+   function writeIndex(list) {
+@@ -80,17 +130,44 @@ function createOutputsStore({ dataRoot }) {
+   }
+ 
+   function list() {
+-    const items = readIndex().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
++    const rows = readRows();
++    const items = readIndex(null, rows).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+     const totalBytes = items.reduce((sum, x) => sum + (Number(x.bytes) || 0), 0);
+-    return { items, totalBytes, dir };
++    const unavailable = rows.length !== items.length ||
++      rows.filter(row => row?.srtFile).length !== items.filter(item => item.srtFile).length;
++    const warning = unsafeRows(rows) ? indexWarning : unavailable
++      ? '部分音频或字幕暂不可用，已保留原记录。恢复原文件后请刷新。' : '';
++    return { items, totalBytes, dir, maxItems: MAX_ITEMS, indexedCount: rows.length, warning };
+   }
+ 
+-  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '' }) {
++  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '' }, archiveKey) {
+     if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0) {
+       throw new Error('音频数据不能为空');
+     }
+     const ext = format === 'mp3' ? '.mp3' : '.wav';
+-    const items = readIndex();
++    const items = writableRows();
++    // A response may disappear after the index has committed. Replaying the
++    // same take must work even when its first attempt occupied the last slot.
++    if (archiveKey !== undefined) {
++      if (typeof archiveKey !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(archiveKey)) {
++        throw problem('归档请求编号无效。');
++      }
++      const matches = items.filter(row => row.archiveKey === archiveKey);
++      if (matches.length > 1) throw indexError();
++      if (matches.length) {
++        const existing = writableItem(items, matches[0].id);
++        if (existing.audioFile !== existing.id + ext ||
++            !fs.readFileSync(path.join(dir, existing.audioFile)).equals(audioBuffer)) {
++          throw problem('归档编号已用于其他音频，请核对成品库。', 409);
++        }
++        return displayItem(existing);
++      }
++    }
++    // The limit applies to new archives only. No caller or request metadata
++    // may grant permission to delete existing work as a side effect of saving.
++    if (items.length >= MAX_ITEMS) {
++      throw problem('成品库已满（上限 ' + MAX_ITEMS + ' 条），本次未归档。请先导出需要保留的作品，腾出位置后再试。', 409);
++    }
+     const id = randomUUID().toLowerCase();
+     const audioFile = id + ext;
+     const audioPath = path.join(dir, audioFile);
+@@ -103,6 +180,7 @@ function createOutputsStore({ dataRoot }) {
+ 
+     const item = {
+       id,
++      ...(archiveKey ? { archiveKey } : {}),
+       title: String(title || fallbackTitle).trim().slice(0, 80) || fallbackTitle,
+       source: String(source || '核心合成').trim().slice(0, 32),
+       voice: String(voice || '').trim().slice(0, 60),
+@@ -118,7 +196,6 @@ function createOutputsStore({ dataRoot }) {
+     };
+ 
+     items.unshift(item);
+-    const evicted = items.splice(MAX_ITEMS);
+     try {
+       atomicWrite(audioPath, audioBuffer);
+       if (srtFile) atomicWrite(path.join(dir, srtFile), srtText);
+@@ -128,28 +205,39 @@ function createOutputsStore({ dataRoot }) {
+       if (srtFile) fs.rmSync(path.join(dir, srtFile), { force: true });
+       throw error;
+     }
+-    for (const old of evicted) deleteAssets(old);
+     return item;
+   }
+ 
+-  function attachSrt(id, srtText) {
++  function attachSrt(id, srtText, onlyIfMissing = false) {
+     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
+-    const items = readIndex();
+-    const item = items.find(x => x.id === id);
+-    if (!item) throw new Error('找不到该成品记录');
++    const items = writableRows();
++    const item = writableItem(items, id);
+     const srtFile = id + '.srt';
+-    atomicWrite(path.join(dir, srtFile), String(srtText || ''));
++    const target = path.join(dir, srtFile);
++    if (onlyIfMissing && item.srtFile === srtFile) {
++      if (fs.readFileSync(target, 'utf8') === srtText) return displayItem(item);
++      throw problem('成品已有不同的字幕，已保留现有字幕。请下载暂存的 SRT 核对。', 409);
++    }
++    if (item.srtFile !== srtFile && fs.existsSync(target)) {
++      throw problem('已存在未关联的同名字幕，请先备份并移走该文件。', 409);
++    }
++    atomicWrite(target, String(srtText || ''));
++    if (item.srtFile === srtFile) return displayItem(item);
+     item.srtFile = srtFile;
+-    writeIndex(items);
+-    return item;
++    try {
++      writeIndex(items);
++    } catch (error) {
++      fs.rmSync(target, { force: true });
++      throw error;
++    }
++    return displayItem(item);
+   }
+ 
+   function update(id, patch) {
+     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
+     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw problem('成品更新格式无效。');
+-    const items = readIndex();
+-    const item = items.find(x => x.id === id);
+-    if (!item) throw problem('找不到该成品记录', 404);
++    const items = writableRows();
++    const item = writableItem(items, id);
+     if (Object.hasOwn(patch, 'title')) {
+       const title = typeof patch.title === 'string' ? patch.title.trim().slice(0, 80) : '';
+       if (!title) throw problem('标题不能为空');
+@@ -167,7 +255,7 @@ function createOutputsStore({ dataRoot }) {
+       item.tags = [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))];
+     }
+     writeIndex(items);
+-    return item;
++    return displayItem(item);
+   }
+ 
+   function deleteAssets(item) {
+@@ -180,10 +268,9 @@ function createOutputsStore({ dataRoot }) {
+ 
+   function remove(id) {
+     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
+-    const items = readIndex();
+-    const idx = items.findIndex(x => x.id === id);
+-    if (idx < 0) throw new Error('找不到该成品记录');
+-    const [item] = items.splice(idx, 1);
++    const items = writableRows();
++    const item = writableItem(items, id);
++    items.splice(items.indexOf(item), 1);
+     writeIndex(items);
+     deleteAssets(item);
+     return { ok: true, id };
+diff --git a/shell/routes/master.js b/shell/routes/master.js
+index 034ee78..54ee303 100644
+--- a/shell/routes/master.js
++++ b/shell/routes/master.js
+@@ -5,14 +5,13 @@ const { Worker } = require('node:worker_threads');
+ const { alignSrt } = require('../audio-export');
+ const { json, readBody } = require('./http-utils');
+ 
+-module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
+-  let mastering = false;
++module.exports = function createRoutes({ uiDir, WorkerType = Worker, renderLock = { busy: false } }) {
+   return async (req, res) => {
+     if (req.method === 'POST') {
+-      if (mastering) return json(res, { error: '正在处理另一份音频，请稍候。' }, 409);
++      if (renderLock.busy) return json(res, { error: '正在处理另一份音频，请稍候。' }, 409);
+       const type = req.headers['content-type'] || '';
+       if (!/^multipart\/form-data;/i.test(type)) return json(res, { error: '需要音频导出表单。' }, 415);
+-      mastering = true;
++      renderLock.busy = true;
+       let worker;
+       let terminated;
+       const abort = () => {
+@@ -68,7 +67,7 @@ module.exports = function createRoutes({ uiDir, WorkerType = Worker }) {
+       } finally {
+         res.removeListener('close', abort);
+         await terminated?.catch(() => {});
+-        mastering = false;
++        renderLock.busy = false;
+       }
+       return;
+     }
+diff --git a/shell/routes/outputs.js b/shell/routes/outputs.js
+index 85713b9..0261728 100644
+--- a/shell/routes/outputs.js
++++ b/shell/routes/outputs.js
+@@ -25,7 +25,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
+         const metaHeader = req.headers['x-output-meta'];
+         const meta = metaHeader ? JSON.parse(Buffer.from(String(metaHeader), 'base64').toString('utf8')) : {};
+         const audioBuffer = await readBody(req, 120 * 1024 * 1024);
+-        const item = os.save({ ...meta, audioBuffer });
++        const item = os.save({ ...meta, audioBuffer }, req.headers['x-output-request']);
+         return json(res, { ok: true, item }, 201);
+       } catch (e) {
+         return json(res, { ok: false, error: (e && e.message) || '保存成品失败' }, e.status || 400);
+@@ -80,7 +80,8 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
+       if (sub === 'srt' && req.method === 'POST') {
+         try {
+           const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
+-          return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
++          const onlyIfMissing = req.headers['if-none-match'] === '*';
++          return json(res, { ok: true, item: os.attachSrt(outId, srtText, onlyIfMissing) });
+         } catch (e) {
+           return json(res, { ok: false, error: e.message }, e.status || 400);
+         }
+@@ -97,7 +98,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
+         try {
+           return json(res, os.remove(outId));
+         } catch (e) {
+-          return json(res, { ok: false, error: e.message }, 404);
++          return json(res, { ok: false, error: e.message }, e.status || 404);
+         }
+       }
+       return json(res, { error: '不支持的请求方法' }, 405);
+diff --git a/shell/routes/plugins.js b/shell/routes/plugins.js
+index 56d2e11..2f41704 100644
+--- a/shell/routes/plugins.js
++++ b/shell/routes/plugins.js
+@@ -4,7 +4,7 @@ const path = require('node:path');
+ const updater = require('../updater');
+ const { MIME, json, readBody, readJson, streamFile } = require('./http-utils');
+ 
+-module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort }) {
++module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort, getOutputs, renderLock }) {
+   const updates = opts.updateManager || updater;
+   const checker = opts.checkForUpdates || ((ver, opt) => updater.checkForUpdates(ver, undefined, opt));
+   const currentVersion = backend?.VERSION || backend?.status?.().version || '0.0.0';
+@@ -60,6 +60,8 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
+           pluginDataDir: path.join(backend.getPaths().dataRoot, 'plugin-data', pluginId),
+           backend,
+           secureStorage: opts.secureStorage,
++          ...(pluginId === 'soundscape-mixer' ? { getOutputs, renderLock, audioExportPath: require.resolve('../audio-export') } : {}),
++          ...(pluginId === 'video-dubbing-studio' ? { wsolaPath: require.resolve('../wsola') } : {}),
+           json,
+           readBody
+         };
+diff --git a/shell/server.js b/shell/server.js
+index 7ad79c1..7e6a8af 100644
+--- a/shell/server.js
++++ b/shell/server.js
+@@ -60,17 +60,18 @@ function start(opts) {
+     }
+     return outputsStore;
+   }
+-  const busy = () => foreground > 0 || changingModel || agentApi.isBusy();
++  const renderLock = { busy: false };
++  const busy = () => renderLock.busy || foreground > 0 || changingModel || agentApi.isBusy();
+   const routes = [
+     [/^\/local\/diagnostics$/, createDiagnosticsRoutes({ backend, getPlugins })],
+     [/^\/local\/(?:models|status|restart|runtime(?:-settings)?|model-use|download(?:-stop)?|quit|pick-model|voices-dir|logs-dir|voices\/[^/]+)$/, createModelRoutes({
+       backend, hooks, busy, setChangingModel: value => { changingModel = value; }, activeSrvPort
+     })],
+     [/^\/local\/(?:design-presets|cast-sheets)$/, createPresetRoutes({ backend })],
+-    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir })],
++    [/^\/local\/(?:master|audio-export)$/, createMasterRoutes({ uiDir, renderLock })],
+     [/^\/local\/lexicon(?:\/|$)/, createLexiconRoutes({ lexicon, spokenSnapshot })],
+     [/^\/local\/outputs(?:$|[-\/])/, createOutputRoutes({ getOutputs, hooks })],
+-    [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort })]
++    [/^\/(?:plugins\/|local\/(?:plugins(?:\/|$)|update(?:\/|$)|open-release$))/, createPluginRoutes({ opts, backend, hooks, getPlugins, activeSrvPort, getOutputs, renderLock })]
+   ];
+   const synthPaths = new Set(['/api/speech', '/api/audio/speech', '/api/convert', '/api/audio/convert']);
+   let port = opts.port ?? 18080;
+diff --git a/shell/ui/index.html b/shell/ui/index.html
+index 9241f0d..7718f1c 100644
+--- a/shell/ui/index.html
++++ b/shell/ui/index.html
+@@ -351,6 +351,11 @@
+       </div>
+     </section>
+     <section class="tab" data-panel="outputs" hidden>
++      <section class="card out-pending" id="out-pending" aria-label="待保存" hidden>
++        <h3>待保存</h3>
++        <p>腾出空间后可重试归档，无需重新配音。已保存音频的作品只补字幕。归档成功后自动移除暂存，也可先下载备份。</p>
++        <div id="out-pending-list" aria-live="polite"></div>
++      </section>
+       <div class="out-bar">
+         <input id="out-search" type="text" placeholder="搜索成品标题、台词或标签…">
+         <select id="out-filter" aria-label="按来源筛选">
+@@ -875,6 +880,7 @@
+ <script src="chapter-cast-queue-ui.js"></script>
+ <script src="chapter-ui.js"></script>
+ <script src="outputs-player.js"></script>
++<script src="pending-outputs.js"></script>
+ <script src="outputs-ui.js"></script>
+ <script src="plugin-guides.js"></script>
+ <script src="plugins-ui.js"></script>
+diff --git a/shell/ui/outputs-ui.js b/shell/ui/outputs-ui.js
+index 6255443..fad6a9f 100644
+--- a/shell/ui/outputs-ui.js
++++ b/shell/ui/outputs-ui.js
+@@ -18,14 +18,52 @@
+     return btoa(bin);
+   }
+ 
+-  async function saveOutput({ title, source, voice, text, durationSec, format, audioBlob, srtText }) {
+-    if (!audioBlob) return null;
++  async function keepOutput(payload, reason) {
++    if (global.VoiceTrackPending) {
++      try { return await global.VoiceTrackPending.keep(payload, reason); }
++      catch { /* The generating page can still offer direct downloads. */ }
++    }
++    toast(reason + '请先下载新作品。', { duration: 7000 });
++  }
++
++  // Older pending records have no archive ID. A title alone is never enough
++  // to associate a subtitle with an existing output.
++  async function existingOutput(take) {
++    if (take.outputId) return { id: take.outputId };
++    const { items } = await (await request('/local/outputs')).json();
++    const key = take.archiveKey || take.id;
++    const known = items.filter(row => key && row.archiveKey === key);
++    if (known.length > 1) throw new Error('归档编号重复，请检查成品库索引。');
++    if (known.length) {
++      if (known[0].bytes !== take.audioBlob.size || known[0].format !== (take.format || 'wav')) {
++        throw new Error('已有成品和暂存音频不匹配，请核对后再试。');
++      }
++      return known[0];
++    }
++    if (take.archiveKey || !/音频已归档|无法确认归档/.test(take.reason)) return null;
++    const bytes = new Uint8Array(await take.audioBlob.arrayBuffer());
++    let match;
++    for (const row of items) {
++      if (row.format !== take.format || row.source !== take.source || row.bytes !== bytes.length) continue;
++      const data = new Uint8Array(await (await request(outputRoute(row.id) + '/audio')).arrayBuffer());
++      if (bytes.length !== data.length || !bytes.every((value, i) => value === data[i])) continue;
++      if (match) throw new Error('存在多条相同的音频，无法确定对应作品。请下载暂存文件核对。');
++      match = row;
++    }
++    if (!match) throw new Error('未找到旧暂存对应的音频，请恢复原文件或下载暂存文件核对。');
++    return match;
++  }
++
++  async function postAudio(payload) {
++    const { title, source, voice, text, durationSec, format, audioBlob } = payload;
++    const archiveKey = payload.archiveKey || payload.id;
++    let reason = '成品库写入失败，本次未归档。';
+     try {
+       const meta = {
+         title: title || '',
+         source: source || '核心合成',
+         voice: voice || '',
+-        text: text || '',
++        text: String(text || '').slice(0, 320),
+         durationSec: Number(durationSec) || 0,
+         format: format === 'mp3' ? 'mp3' : 'wav'
+       };
+@@ -33,28 +71,65 @@
+         method: 'POST',
+         headers: {
+           'Content-Type': 'application/octet-stream',
++          ...(archiveKey ? { 'X-Output-Request': archiveKey } : {}),
+           'X-Output-Meta': toBase64Utf8(meta)
+         },
+         body: audioBlob
+       });
+-      if (!res.ok) return null;
+-      const data = await res.json();
+-      const item = data && data.item;
+-      if (item) VoiceTrackCore.bus.emit('outputs:saved', item);
+-      if (item && srtText && String(srtText).trim()) {
+-        await fetch('/local/outputs/' + encodeURIComponent(item.id) + '/srt', {
++      if (res.status === 409) {
++        const detail = await res.json().catch(() => ({}));
++        if (detail.error) reason = detail.error;
++      } else if (res.ok) {
++        const { item } = await res.json();
++        if (item?.id) return { item };
++      }
++    } catch { reason = '无法确认归档结果，请核对成品库。'; }
++    return { item: null, reason };
++  }
++
++  async function archive(payload, retry) {
++    const { srtText } = payload;
++    let item = retry ? await existingOutput(payload) : null;
++    if (!item) {
++      const result = await postAudio(payload);
++      if (!result.item) return result;
++      item = result.item;
++    }
++    let reason = '';
++    if (srtText && String(srtText).trim()) {
++      reason = '音频已归档，字幕保存失败。';
++      try {
++        const captions = await fetch(outputRoute(item.id) + '/srt', {
+           method: 'POST',
+-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
++          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'If-None-Match': '*' },
+           body: String(srtText)
+-        }).catch(() => {});
++        });
++        if (!captions.ok) {
++          if (captions.status === 409) reason = (await captions.json()).error || reason;
++          if (captions.status === 404) reason = '原成品已不存在，未重复归档。请下载暂存文件核对。';
++          throw new Error(reason);
++        }
++        const attached = (await captions.json()).item;
++        if (!attached?.srtFile || attached.id !== item.id) throw new Error('字幕未关联');
++        item = attached;
++      } catch {
++        item = { ...item, srtFailed: true };
+       }
+-      // Refresh badge/list silently if outputs tab is open
++    }
++    try {
++      if (!retry || !item.srtFailed) VoiceTrackCore.bus.emit('outputs:saved', item);
+       const panel = document.querySelector('[data-panel="outputs"]');
+       if (panel && !panel.hidden) load();
+-      return item;
+-    } catch {
+-      return null;
+-    }
++    } catch { /* Refresh failures do not change what was saved. */ }
++    return { item, reason: item.srtFailed ? reason : '' };
++  }
++
++  async function saveOutput(payload) {
++    if (!payload.audioBlob) return null;
++    const take = { ...payload, archiveKey: global.crypto?.randomUUID?.() };
++    const { item, reason } = await archive(take, false);
++    if (reason) await keepOutput({ ...take, outputId: item?.id }, reason);
++    return item;
+   }
+ 
+   function fmtSize(bytes) {
+@@ -179,7 +254,10 @@
+     });
+ 
+     if (statsEl) {
+-      statsEl.textContent = '共 ' + cached.items.length + ' 条成品 · ' + fmtSize(cached.totalBytes);
++      const count = cached.indexedCount ?? cached.items.length;
++      statsEl.textContent = '共 ' + count + ' 条成品 · ' + fmtSize(cached.totalBytes);
++      if (count >= cached.maxItems) statsEl.textContent += ' · 成品库已满，新作品请先下载';
++      if (cached.warning) statsEl.textContent += ' · ' + cached.warning;
+     }
+ 
+     const active = new Set(cached.items.map(item => item.id));
+@@ -187,6 +265,11 @@
+     if (!items.length) {
+       const empty = emptyRow ||= document.createElement('div');
+       empty.className = 'lib-empty';
++      if (!cached.items.length && cached.warning) {
++        empty.textContent = cached.warning;
++        listEl.replaceChildren(empty);
++        return;
++      }
+       empty.textContent = cached.items.length
+         ? '没有符合筛选条件的成品。'
+         : '还没有成品记录。你在「音色设计」「表演指挥」「AI 导演」「英语听力」等页面生成的音频都会自动归档到这里。';
+@@ -342,7 +425,12 @@
+   async function load() {
+     try {
+       const res = await fetch('/local/outputs');
+-      if (!res.ok) return;
++      if (!res.ok) {
++        const detail = await res.json().catch(() => ({}));
++        const stats = $('out-stats');
++        if (stats) stats.textContent = detail.error || '成品库读取失败，请稍后刷新。';
++        return;
++      }
+       cached = await res.json();
+       const active = new Set(cached.items.map(item => item.id));
+       for (const id of selected) if (!active.has(id)) selected.delete(id);
+@@ -357,6 +445,7 @@
+   }
+ 
+   function bind() {
++    global.VoiceTrackPending?.restore();
+     const audio = $('out-player');
+     VoiceTrackCore.bus.on('page:changed', page => { if (page !== 'outputs') audio.pause(); });
+     player = VoiceTrackOutputPlayer.bind({
+@@ -390,5 +479,5 @@
+     if (openDirBtn) openDirBtn.onclick = () => fetch('/local/outputs-dir', { method: 'POST' }).catch(() => {});
+   }
+ 
+-  global.VoiceTrackOutputs = { bind, load, save: saveOutput };
++  global.VoiceTrackOutputs = { bind, load, save: saveOutput, retry: take => archive(take, true) };
+ })(window);
+diff --git a/shell/ui/pending-outputs.js b/shell/ui/pending-outputs.js
+new file mode 100644
+index 0000000..b3d9b2c
+--- /dev/null
++++ b/shell/ui/pending-outputs.js
+@@ -0,0 +1,137 @@
++'use strict';
++
++// Failed exports are independent of the library index and of each tool's
++// current player. Never replace an earlier take or discard it on download.
++(function (global) {
++  const entries = new Map();
++  const busy = new Set();
++  const host = document.getElementById('out-pending');
++  const list = document.getElementById('out-pending-list');
++  const { el } = VoiceTrackCore;
++
++  async function transaction(mode, operation) {
++    const db = await new Promise((resolve, reject) => {
++      const request = global.indexedDB.open('voicetrack-pending-outputs', 1);
++      request.onupgradeneeded = () => request.result.createObjectStore('takes', { keyPath: 'id' });
++      request.onsuccess = () => resolve(request.result);
++      request.onerror = () => reject(request.error);
++    });
++    try {
++      return await new Promise((resolve, reject) => {
++        const tx = db.transaction('takes', mode);
++        tx.onabort = () => reject(tx.error);
++        const request = operation(tx.objectStore('takes'));
++        // An individual put can succeed even if the transaction later aborts.
++        tx.oncomplete = () => resolve(request.result);
++      });
++    } finally { db.close(); }
++  }
++
++  async function discard(take) {
++    if (!take.memoryOnly) await transaction('readwrite', store => store.delete(take.id));
++    entries.delete(take.id);
++  }
++
++  async function retry(take) {
++    if (busy.has(take.id) || take.done || !entries.has(take.id)) return;
++    busy.add(take.id);
++    render();
++    try {
++      const { item, reason } = await global.VoiceTrackOutputs.retry(take);
++      if (!item || item.srtFailed) {
++        take.reason = reason;
++        if (item?.id) {
++          // The audio step succeeded this time. Never send it a second time,
++          // even if the user reloads before the next subtitle attempt.
++          take.outputId = item.id;
++          if (!take.memoryOnly) {
++            try { await transaction('readwrite', store => store.put(take)); }
++            catch { take.reason += ' 暂存状态更新失败，请保留下载备份。'; }
++          }
++        }
++        VoiceTrackCore.toast(take.reason);
++        return;
++      }
++      take.done = true;
++      try {
++        await discard(take);
++        VoiceTrackCore.toast(take.outputId ? '字幕已补存。' : '作品已归档。');
++      } catch {
++        take.reason = '归档已完成，清理暂存失败，请手动移除暂存。';
++        VoiceTrackCore.toast(take.reason);
++      }
++    } catch (error) {
++      VoiceTrackCore.toast(error.message || '暂时无法重试，已保留暂存。');
++    } finally {
++      busy.delete(take.id);
++      render();
++    }
++  }
++
++  function render() {
++    host.hidden = entries.size === 0;
++    const rows = [...entries.values()].sort((a, b) => b.created - a.created).map(take => {
++      const name = take.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60) + '-' + take.id.slice(0, 8);
++      const button = (text, onclick) => el('button', { type: 'button', class: 'btn btn-sm', onclick }, text);
++      const running = busy.has(take.id);
++      const subtitles = take.outputId || (!take.archiveKey && take.reason?.includes('音频已归档'));
++      const retryButton = button(running ? '正在重试…' : subtitles ? '只重试字幕' : '重试归档', () => retry(take));
++      retryButton.classList.add('btn-primary', 'out-retry');
++      retryButton.disabled = running;
++      const remove = button('移除暂存', async () => {
++        if (!await VoiceTrackCore.confirmDialog({ title: '移除这份暂存？', danger: true,
++          message: '请先确认文件已下载并能打开。移除后无法从此处恢复，不影响成品库。' })) return;
++        if (busy.has(take.id) || !entries.has(take.id)) return;
++        busy.add(take.id);
++        try { await discard(take); }
++        catch { VoiceTrackCore.toast('暂存移除失败，请稍后再试。'); }
++        finally {
++          busy.delete(take.id);
++          render();
++        }
++      });
++      remove.disabled = running;
++      const warning = take.memoryOnly ? '仅在当前窗口保留，关闭前请下载' : '已暂存到本机';
++      return el('div', { class: 'out-pending-row' },
++        el('strong', {}, take.title),
++        el('small', {}, [take.source, new Date(take.created).toLocaleString(), take.reason, warning].join(' · ')),
++        el('div', { class: 'btn-row' },
++          button('下载 ' + take.format.toUpperCase(), () => downloadBlob(take.audioBlob, name + '.' + take.format)),
++          take.srtText && button('下载 SRT', () =>
++            downloadBlob(new Blob([take.srtText], { type: 'text/plain;charset=utf-8' }), name + '.srt')),
++          !take.done && retryButton, remove));
++    });
++    list.replaceChildren(...rows);
++  }
++
++  async function keep({ title, source, text, voice, durationSec, format, audioBlob, srtText, archiveKey, outputId }, reason) {
++    const take = {
++      id: crypto.randomUUID(), created: Date.now(), reason, source: source || '配音',
++      archiveKey: archiveKey || crypto.randomUUID(), outputId,
++      text: String(text || '').slice(0, 320), voice: String(voice || '').slice(0, 60), durationSec: Number(durationSec) || 0,
++      title: String(title || text || source || '新录音').trim().slice(0, 80),
++      format: format === 'mp3' ? 'mp3' : 'wav', audioBlob, srtText: String(srtText || '')
++    };
++    try { await transaction('readwrite', store => store.add(take)); }
++    catch { take.memoryOnly = true; }
++    entries.set(take.id, take);
++    render();
++    VoiceTrackCore.toast(reason + (take.memoryOnly
++      ? '暂存写入失败，仅在当前窗口保留，请立即下载。'
++      : '已放入成品库的「待保存」，请下载备份。'), {
++      duration: 9000, actionLabel: '查看待保存', onAction: () => {
++        switchTab('outputs');
++        host.scrollIntoView({ block: 'nearest' });
++      }
++    });
++  }
++
++  async function restore() {
++    try {
++      const saved = await transaction('readonly', store => store.getAll());
++      for (const take of saved) entries.set(take.id, take);
++      render();
++    } catch { VoiceTrackCore.toast('暂存区读取失败，新作品请及时下载。'); }
++  }
++  global.VoiceTrackPending = { keep, restore };
++})(window);
+diff --git a/shell/ui/plugins-ui.js b/shell/ui/plugins-ui.js
+index 93e2271..9053a86 100644
+--- a/shell/ui/plugins-ui.js
++++ b/shell/ui/plugins-ui.js
+@@ -75,7 +75,14 @@
+       loadVoices: loadVoices,
+       buildSpeechForm: QuickSpeech.buildSpeechForm,
+       downloadBlob: downloadBlob,
+-      saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
++      keepOutput: (payload, reason) => window.VoiceTrackPending.keep(payload, reason),
++      saveOutput: async payload => {
++        const item = await window.VoiceTrackOutputs?.save(payload);
++        // Older installed panels treat every returned item as a complete audio + SRT pair.
++        const legacy = (plugin.id === 'ai-director' && plugin.version === '3.1.7') ||
++          (plugin.id === 'english-listening-studio' && plugin.version === '1.0.4');
++        return legacy && item?.srtFailed ? null : item;
++      },
+       longform: BreezeLongform,
+       chapter: VoiceTrackChapter,
+       audio: BreezeAudio,
+diff --git a/shell/ui/quick-speech-ui.js b/shell/ui/quick-speech-ui.js
+index 6cbfdbc..f43924c 100644
+--- a/shell/ui/quick-speech-ui.js
++++ b/shell/ui/quick-speech-ui.js
+@@ -295,7 +295,6 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
+           }).then(function (item) {
+             if (item) return;
+             q('st').textContent = '未归档，请下载 WAV';
+-            toast('语音已生成，但未能保存到成品库。请先下载 WAV。');
+           });
+         }
+         setStatus('ok', '就绪');
+diff --git a/shell/ui/style.css b/shell/ui/style.css
+index a189edf..4d5b328 100644
+--- a/shell/ui/style.css
++++ b/shell/ui/style.css
+@@ -624,3 +624,8 @@ dialog.panel { padding:20px; overflow:auto; }
+   #lexicon-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+   .master-fields label:has(input[type=file]) { grid-column:1/-1; }
+ }
++
++.out-pending { margin-bottom: 16px; overflow-wrap: anywhere; }
++.out-pending h3, .out-pending p { margin: 0 0 8px; }
++.out-pending p, .out-pending small { color: var(--muted); font-size: 13px; }
++.out-pending-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+diff --git a/shell/wsola.js b/shell/wsola.js
+new file mode 100644
+index 0000000..e3f0dc6
+--- /dev/null
++++ b/shell/wsola.js
+@@ -0,0 +1,68 @@
++'use strict';
++
++// 24 kHz mono PCM16. Two 20 ms halves overlap with complementary Hann
++// weights. The input clock follows absolute output time, not the previous
++// match, so repeatedly picking a pitch-period neighbour cannot drift.
++const HOP = 480;
++const SEARCH = 288; // ±12 ms covers one period of an 84 Hz voice.
++const fade = Float64Array.from({ length: HOP }, (_, i) =>
++  0.5 - 0.5 * Math.cos(Math.PI * i / (HOP - 1)));
++
++function bestMatch(source, output, pos, expected, previous, available) {
++  const lo = Math.max(previous + 1, expected - SEARCH);
++  const hi = Math.min(available, expected + SEARCH);
++  const center = Math.max(lo, Math.min(hi, expected));
++  if (hi <= lo) return hi;
++  let refPower = 0;
++  for (let j = 0; j < HOP; j++) refPower += output[pos + j] ** 2;
++  if (refPower === 0) return center;
++  let best = center;
++  let bestScore = -Infinity;
++  // Normalized correlation is invariant to level. Slide the candidate's
++  // power rather than recomputing it at every lag.
++  let energy = 0;
++  for (let j = 0; j < HOP; j++) energy += source[lo + j] ** 2;
++  for (let at = lo; at <= hi; at++) {
++    if (at !== lo) energy += source[at + HOP - 1] ** 2 - source[at - 1] ** 2;
++    if (!energy) continue;
++    let dot = 0;
++    for (let j = 0; j < HOP; j++) dot += output[pos + j] * source[at + j];
++    const score = dot / Math.sqrt(energy * refPower) - 0.002 * ((at - center) / SEARCH) ** 2;
++    if (score > bestScore) { bestScore = score; best = at; }
++  }
++  return best;
++}
++
++function timeStretchPcm(pcm16, rate) {
++  if (!(pcm16 instanceof Int16Array)) throw new TypeError('WSOLA 需要单声道 Int16Array。');
++  if (!Number.isFinite(rate) || rate < 0.8 || rate > 1.35) {
++    throw new RangeError('WSOLA 变速倍率须在 0.80–1.35 之间。');
++  }
++  if (pcm16.length < 3600 || Math.abs(rate - 1) < 0.02) return pcm16;
++  const size = Math.round(pcm16.length / rate);
++  const output = new Int16Array(size);
++  output.set(pcm16.subarray(0, 2 * HOP));
++  let previous = 0;
++  for (let pos = HOP; pos + HOP < size; pos += HOP) {
++    const length = Math.min(2 * HOP, size - pos);
++    const expected = Math.round(pos * rate);
++    const at = bestMatch(pcm16, output, pos, expected, previous, pcm16.length - length);
++    for (let j = 0; j < HOP; j++) {
++      const old = output[pos + j];
++      // A convex crossfade cannot introduce clipping or overflow.
++      output[pos + j] = Math.round(old + (pcm16[at + j] - old) * fade[j]);
++    }
++    output.set(pcm16.subarray(at + HOP, at + length), pos + HOP);
++    previous = at;
++  }
++  // The final match may end inside a cycle. Ease to silence for a clean
++  // boundary when concatenating with the next subtitle's leading silence.
++  const tail = 72; // 3 ms
++  for (let j = 0; j < tail; j++) {
++    const index = size - 1 - j;
++    output[index] = Math.round(output[index] * (0.5 - 0.5 * Math.cos(Math.PI * j / (tail - 1))));
++  }
++  return output;
++}
++
++module.exports = { timeStretchPcm };
