@@ -39,7 +39,7 @@ let installerStarted = false;
 
 function runtimeDir() {
   if (!DEV) return path.join(process.resourcesPath, 'runtime');
-  return process.env.BREEZE_RUNTIME || 'D:\\Breeze TTS 2\\resources\\runtime';
+  return process.env.BREEZE_RUNTIME || path.join(__dirname, 'runtime');
 }
 
 function uiDir() {

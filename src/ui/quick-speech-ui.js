@@ -1,8 +1,8 @@
 'use strict';
 
-function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, activeSource }) {
+function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, activeSource, voiceName }) {
   const SR = 24000;
-  const state = { audioCtx: null, playHead: 0, abort: null, gain: null, nodes: [] };
+  const state = { audioCtx: null, playHead: 0, job: null, monitor: null, gain: null, nodes: [] };
 
   /* ---------------- WAV ---------------- */
   function wavBlob(parts, total) {
@@ -31,11 +31,18 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     return state.audioCtx;
   }
 
+  // Inference, queued Web Audio and WAV replay can finish at different times.
+  function updateStop(ui) {
+    ui.stop.disabled = state.job?.ui !== ui && state.monitor !== ui && (!ui.player || ui.player.paused);
+  }
+
   function resetPlayback() {
+    const previous = state.monitor;
+    state.monitor = null;
     state.nodes.forEach(function (n) { try { n.stop(); } catch (e) {} });
     state.nodes = [];
     state.playHead = 0;
-    if (state.audioCtx) state.playHead = state.audioCtx.currentTime + 0.08;
+    if (previous) updateStop(previous);
   }
 
   function queuePCM(int16) {
@@ -60,7 +67,9 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     state.nodes.push(src);
     src.onended = function () {
       var idx = state.nodes.indexOf(src);
-      if (idx >= 0) state.nodes.splice(idx, 1);
+      if (idx < 0) return;
+      state.nodes.splice(idx, 1);
+      if (!state.nodes.length && !state.job) resetPlayback();
     };
     return peak;
   }
@@ -82,12 +91,14 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
   var PREBUFFER_SAMPLES = Math.round(SR * 0.75);
 
   function streamSpeech(url, form, ui, onDone, opts) {
-    if (state.abort) { toast('已有合成任务，完成或停止后再生成。'); return; }
+    if (state.job) { toast('已有合成任务，完成或停止后再生成。'); return; }
     opts = opts || {};
     var parts = [];
     var originalText = form.get('text') || opts.saveText || '';
     var spoken = originalText;
     var source = opts.archiveSource || activeSource();
+    const voiceId = form.get('voice_id');
+    const archiveVoice = opts.archiveVoice || (voiceId ? voiceName(voiceId) : '');
     var total = 0;
     var carry = null;
     var pendingPlay = [];
@@ -97,14 +108,16 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     var ttfa = 0;
     var bars = 0;
     var ac = new AbortController();
-    state.abort = ac;
     resetPlayback();
+    ui.player?.pause();
+    state.job = { ui, ac };
+    if (!ui.out.closest('[data-panel]')?.hidden) state.monitor = ui;
     ui.stop.disabled = false;
     ui.go.disabled = true;
     setStatus('busy', '正在生成');
 
     function flushPrebuffer() {
-      if (!pendingPlay.length) return;
+      if (state.monitor !== ui || !pendingPlay.length) return;
       playbackStarted = true;
       for (var i = 0; i < pendingPlay.length; i++) {
         pumpWave(wave, queuePCM(pendingPlay[i]), bars++);
@@ -122,6 +135,13 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     meta.innerHTML = '<span>已生成 <b data-k="sec">0.00</b> 秒</span><span>首音 <b data-k="ttfa">—</b></span><span>状态 <b data-k="st">合成中</b></span>';
     card.appendChild(meta);
     var player = document.createElement('audio');
+    ui.player = player;
+    player.onplay = function () {
+      if (ui.player !== player || ui.out.closest('[data-panel]')?.hidden) return player.pause();
+      if (state.monitor === ui) resetPlayback();
+      updateStop(ui);
+    };
+    player.onpause = player.onended = function () { updateStop(ui); };
     player.controls = true;
     player.hidden = true;
     card.appendChild(player);
@@ -202,12 +222,17 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       headers: url === '/api/speech' ? { 'X-VoiceTrack-Spoken': '1' } : undefined })
       .then(function (res) {
         if (!res.ok) {
-          return res.text().then(function (t) { throw new Error(res.status + ' ' + t); });
+          return res.text().then(function (t) {
+            let detail;
+            try { detail = JSON.parse(t); } catch { /* Plain text from the engine. */ }
+            throw new Error(detail?.error?.message || detail?.error || detail?.message || res.status + ' ' + t.slice(0, 180));
+          });
         }
         spoken = spokenText(res, originalText);
         var reader = res.body.getReader();
         function pump() {
           return reader.read().then(function (r) {
+            ac.signal.throwIfAborted();
             if (r.done) return null;
             var chunk = r.value;
             if (!ttfa) { ttfa = performance.now() - t0; q('ttfa').textContent = (ttfa / 1000).toFixed(2) + ' 秒'; }
@@ -224,6 +249,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
             parts.push(i16);
             total += i16.length;
             q('sec').textContent = (total / SR).toFixed(2);
+            if (state.monitor !== ui) return pump();
             if (!playbackStarted) {
               pendingPlay.push(i16);
               pendingSamples += i16.length;
@@ -237,6 +263,8 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         return pump();
       })
       .then(function () {
+        ac.signal.throwIfAborted();
+        if (!total || carry) throw new Error('未收到完整的语音数据，请重新生成。');
         flushPrebuffer();
         q('st').textContent = '完成';
         var wall = (performance.now() - t0) / 1000;
@@ -249,34 +277,37 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
           item.append(label + ' ', count);
           meta.append(item);
         }
-        if (total > 0) {
-          finalBlob = wavBlob(parts, total);
-          blobUrl = VoiceTrackCore.blobRegistry.create(finalBlob, ui.out);
-          ui.out._blobUrl = blobUrl;
-          player.src = blobUrl;
-          player.hidden = false;
-          dl.hidden = false;
-          if (opts.saveText) saveVoiceBtn.hidden = false;
-          if (window.VoiceTrackOutputs) {
-            VoiceTrackOutputs.save({
-              title: opts.archiveTitle || '',
-              source: source,
-              voice: opts.archiveVoice || '',
-              text: originalText,
-              durationSec: audio,
-              format: 'wav',
-              audioBlob: finalBlob
-            });
-          }
+        finalBlob = wavBlob(parts, total);
+        blobUrl = VoiceTrackCore.blobRegistry.create(finalBlob, ui.out);
+        ui.out._blobUrl = blobUrl;
+        player.src = blobUrl;
+        player.hidden = false;
+        dl.hidden = false;
+        if (opts.saveText) saveVoiceBtn.hidden = false;
+        if (window.VoiceTrackOutputs) {
+          VoiceTrackOutputs.save({
+            title: opts.archiveTitle || '',
+            source: source,
+            voice: archiveVoice,
+            text: originalText,
+            durationSec: audio,
+            format: 'wav',
+            audioBlob: finalBlob
+          }).then(function (item) {
+            if (item) return;
+            q('st').textContent = '未归档，请下载 WAV';
+          });
         }
         setStatus('ok', '就绪');
         ui.go.disabled = false;
-        ui.stop.disabled = true;
-        state.abort = null;
+        state.job = null;
+        if (!state.nodes.length) resetPlayback();
+        updateStop(ui);
         if (onDone) onDone(total / SR);
       })
       .catch(function (e) {
-        if (e.name === 'AbortError') { resetPlayback(); q('st').textContent = '已停止'; setStatus('ok', '就绪'); }
+        resetPlayback();
+        if (ac.signal.aborted || e.name === 'AbortError') { q('st').textContent = '已停止'; setStatus('ok', '就绪'); }
         else {
           q('st').textContent = '失败';
           var err = document.createElement('div');
@@ -287,12 +318,18 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
           setStatus('ok', '就绪');
         }
         ui.go.disabled = false;
-        ui.stop.disabled = true;
-        state.abort = null;
+        state.job = null;
+        updateStop(ui);
       });
   }
 
-  function stopStream() { if (state.abort) state.abort.abort(); }
+  function stopStream(ui = state.job?.ui || state.monitor) {
+    if (!ui) return;
+    if (state.job?.ui === ui) state.job.ac.abort();
+    if (state.monitor === ui) resetPlayback();
+    ui.player?.pause();
+    updateStop(ui);
+  }
 
   function fileOf(input) { return input.files && input.files[0] ? input.files[0] : null; }
 
@@ -353,7 +390,15 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
 
   /* ---------------- 各页面绑定 ---------------- */
   function ui(p) {
-    return { go: $(p + '-go'), stop: $(p + '-stop'), out: $(p + '-out') };
+    const view = { go: $(p + '-go'), stop: $(p + '-stop'), out: $(p + '-out') };
+    view.stop.onclick = () => stopStream(view);
+    VoiceTrackCore.bus.on('page:changed', () => {
+      if (!view.out.closest('[data-panel]').hidden) return;
+      // Keep collecting PCM for the archive, but never restart a hidden preview.
+      if (state.monitor === view) resetPlayback();
+      view.player?.pause();
+    });
+    return view;
   }
 
   function bindDesignPresets() {
@@ -434,7 +479,6 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     bindDesignPresets();
     bindSeedRandom('d');
     bindVocalChips('d-events', 'd-text', 'd-cfg');
-    u.stop.onclick = stopStream;
     u.go.onclick = function () {
       var text = $('d-text').value.trim();
       if (!text) { toast('台词不能为空'); return; }
@@ -456,7 +500,6 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
   function bindClone() {
     var u = ui('c');
     bindSeedRandom('c');
-    u.stop.onclick = stopStream;
     Array.prototype.forEach.call(document.querySelectorAll('#c-src .seg-item'), function (b) {
       b.onclick = function () { cloneMode = b.dataset.mode; syncCloneMode(); };
     });
@@ -467,36 +510,42 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       });
     }
 
-    $('c-save').onclick = function () {
+    $('c-save').onclick = async function () {
       var file = fileOf($('c-file'));
       var refText = $('c-reftext').value.trim();
       var name = $('c-name').value.trim();
       if (!file) { toast('请先选择参考音频'); return; }
       if (!refText) { toast('逐字稿必须填写'); return; }
       if (!name) { toast('请填写保存名'); return; }
+      const description = $('c-desc').value.trim();
+      $('c-save').disabled = true;
       setStatus('busy', '正在转码并保存音色');
-      prepareUploadWav(file, 30).then(function (wavFile) {
-        var f = new FormData();
-        f.append('ref_audio', wavFile, wavFile.name);
+      try {
+        const wavFile = await prepareUploadWav(file, 30);
+        const f = new FormData();
+        const id = voicesUI.appendVoiceIdentity(f, name);
+        f.append('ref_audio', wavFile, id + '.wav');
         f.append('ref_text', refText);
-        f.append('name', name);
-        if ($('c-desc').value.trim()) f.append('description', $('c-desc').value.trim());
-        return fetch('/api/voices', { method: 'POST', body: f }).then(async response => {
-          if (response.ok) await voicesUI.keepReference(name, wavFile);
-          return response;
-        });
-      })
-        .then(function (r) { if (!r.ok) throw new Error('保存失败 ' + r.status); return r.json(); })
-        .then(function () { toast('已保存 ' + name); return loadVoices(); })
-        .then(function () { setStatus('ok', '就绪'); })
-        .catch(function (e) { toast(String(e.message || e)); setStatus('ok', '就绪'); });
+        if (description) f.append('description', description);
+        const saved = await VoiceTrackCore.api.json('/api/voices', { method: 'POST', body: f });
+        const voiceId = saved.id || id;
+        await voicesUI.keepReference(voiceId, wavFile);
+        await loadVoices();
+        if (cloneMode === 'upload') $('c-voice').value = voiceId;
+        toast('已保存「' + name + '」，可切换到音色库使用。');
+      } catch (e) {
+        toast('保存音色失败：' + e.message);
+      } finally {
+        $('c-save').disabled = false;
+        if (!state.job) setStatus('ok', '就绪');
+      }
     };
     var exportBtv = $('c-export-btv');
     if (exportBtv) {
       exportBtv.onclick = function () {
         var file = fileOf($('c-file'));
         var refText = $('c-reftext').value.trim();
-        var name = $('c-name').value.trim() || impStem(file ? file.name : 'voice');
+        var name = $('c-name').value.trim() || file?.name.replace(/\.[^.]+$/, '').trim() || 'voice';
         var desc = $('c-desc').value.trim();
         if (!file) { toast('请先选择参考音频'); return; }
         if (!refText) { toast('请先填写与录音一致的逐字稿'); return; }
@@ -529,8 +578,9 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         var refText = $('c-reftext').value.trim();
         if (!file) { toast('请先选择参考音频'); return; }
         if (!refText) { toast('逐字稿必须填写'); return; }
+        const archiveVoice = $('c-name').value.trim() || '上传录音';
         prepareUploadWav(file, 30).then(function (wavFile) {
-          streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText, opts), u);
+          streamSpeech('/api/speech', buildSpeechForm(text, '', '', wavFile, refText, opts), u, null, { archiveVoice });
         }).catch(function (e) { toast('参考音频解码失败：' + String((e && e.message) || e)); });
       }
     };
@@ -540,7 +590,6 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     var u = ui('r');
     bindSeedRandom('r');
     bindVocalChips('r-events', 'r-text', 'r-cfg');
-    u.stop.onclick = stopStream;
     Array.prototype.forEach.call(document.querySelectorAll('#r-chips .chip'), function (c) {
       c.onclick = function () { $('r-inst').value = c.textContent; };
     });
@@ -566,5 +615,5 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
     bindDirect();
   }
 
-  return { bind, ui, stopStream, streamSpeech, syncCloneMode, buildSpeechForm, fileOf, spokenText, resetPlayback, busy: () => Boolean(state.abort) };
+  return { bind, ui, stopStream, streamSpeech, syncCloneMode, buildSpeechForm, fileOf, spokenText, resetPlayback, busy: () => Boolean(state.job) };
 }

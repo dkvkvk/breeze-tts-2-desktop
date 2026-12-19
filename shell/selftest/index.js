@@ -492,6 +492,13 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
       if (!process.env.VOICETRACK_SELFTEST_SCREENSHOT) await checkRenderer(w, check, paths.dataRoot, localDirector);
       if (localDirector) await checkPluginWorkflows(w, check, true);
       await updateTest.run(w, check);
+      if (localDirector && !process.env.VOICETRACK_SELFTEST_SCREENSHOT) {
+        const loaded = new Promise(resolve => w.webContents.once('did-finish-load', resolve));
+        w.webContents.reload();
+        await loaded;
+        const recovery = await w.webContents.executeJavaScript('(' + checkPendingDownloads.toString() + ')()');
+        for (const result of recovery) check(...result);
+      }
       check('Electron 控制台无 Error', rendererErrors.length === 0, rendererErrors.join(' | '));
     } else if (backend.modelPresent()) {
       backend.start();
@@ -541,6 +548,92 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
   }
   console.log('\n=== SELFTEST ===\n' + out.join('\n'));
   app.exit(out.some(l => l.startsWith('FAIL')) ? 1 : 0);
+}
+
+// Runs in a freshly loaded renderer, with the same isolated storage partition.
+async function checkPendingDownloads() {
+  const results = [];
+  const list = $('out-pending-list');
+  const wait = async ready => {
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 30));
+    return ready();
+  };
+  const oldDownload = downloadBlob;
+  const oldAdd = IDBObjectStore.prototype.add;
+  const oldFetch = window.fetch;
+  const downloads = [];
+  try {
+    downloadBlob = (blob, name) => downloads.push({ blob, name });
+    const find = label => [...list.children].find(row => row.textContent.includes(label));
+    await wait(() => find('英语听力'));
+    const getPair = row => {
+      const buttons = row.querySelectorAll('button');
+      buttons[0].click();
+      buttons[1].click();
+      return downloads.splice(0);
+    };
+    const stored = find('英语听力');
+    const pair = stored ? getPair(stored) : [];
+    results.push(['重新加载窗口后从暂存取回音频和对应字幕',
+      !!stored && !stored.textContent.includes('仅在当前窗口') &&
+      (await pair[0].blob.arrayBuffer()).byteLength === 384044 && (await pair[1].blob.text()).includes('Room 304.')]);
+
+    IDBObjectStore.prototype.add = function () { throw new DOMException('fixture', 'QuotaExceededError'); };
+    window.fetch = (url, opts) => url === '/local/outputs' && opts?.method === 'POST'
+      ? Promise.resolve(Response.json({ error: '磁盘写入失败' }, { status: 400 })) : oldFetch(url, opts);
+    const srt = '1\n00:00:00,000 --> 00:00:00,500\n暂存测试';
+    const wav = BreezeLongform.wav([{ start: 0, samples: 12000, chunks: [new Uint8Array(24000)] }], 0);
+    const result = await VoiceTrackOutputs.save({ title: '双重写入失败', audioBlob: wav, srtText: srt });
+    const memory = find('双重写入失败');
+    const fallback = memory ? getPair(memory) : [];
+    results.push(['成品库和暂存同时失败，窗口内仍可下载且明确提示',
+      !result && !!memory && memory.textContent.includes('仅在当前窗口') &&
+      fallback[0].blob === wav && await fallback[1].blob.text() === srt]);
+
+    const count = list.childElementCount;
+    const originalRow = [...list.children].find(row => row.textContent.includes('英语听力') &&
+      row.querySelector('.out-retry')?.textContent === '只重试字幕');
+    let audioPosts = 0, srtPosts = 0, failSubtitle = false;
+    window.fetch = (url, opts) => {
+      if (opts?.method === 'POST' && url === '/local/outputs') audioPosts++;
+      if (opts?.method === 'POST' && String(url).endsWith('/srt')) {
+        srtPosts++;
+        if (failSubtitle) return Promise.resolve(Response.json({ error: 'disk full' }, { status: 400 }));
+      }
+      return oldFetch(url, opts);
+    };
+    originalRow?.querySelector('.out-retry').click();
+    await wait(() => list.childElementCount === count - 1);
+    await VoiceTrackPending.restore();
+    results.push(['刷新后只重试字幕，不再上传音频，成功后移除暂存',
+      !!originalRow && audioPosts === 0 && srtPosts === 1 && list.childElementCount === count - 1]);
+
+    const retryMemory = () => find('双重写入失败')?.querySelector('.out-retry');
+    const retryTwice = async () => {
+      const button = retryMemory();
+      button.click();
+      button.click();
+      await wait(() => !retryMemory()?.disabled);
+    };
+
+    audioPosts = srtPosts = 0;
+    failSubtitle = true;
+    await retryTwice();
+    results.push(['双击只上传一次，重试时字幕写入失败转为仅补字幕',
+      audioPosts === 1 && srtPosts === 1 && retryMemory()?.textContent === '只重试字幕' &&
+      list.childElementCount === count - 1]);
+    failSubtitle = false;
+    await retryTwice();
+    const rows = (await VoiceTrackCore.api.json('/local/outputs')).items.filter(item => item.title === '双重写入失败');
+    results.push(['再次补字幕后只留一条成品，原始音频与字幕配套',
+      !retryMemory() && audioPosts === 1 && srtPosts === 2 && rows.length === 1 && rows[0].bytes === wav.size &&
+      (await (await oldFetch('/local/outputs/' + rows[0].id + '/srt')).text()) === srt]);
+  } finally {
+    window.fetch = oldFetch;
+    IDBObjectStore.prototype.add = oldAdd;
+    downloadBlob = oldDownload;
+  }
+  return results;
 }
 
 module.exports = { selftest };

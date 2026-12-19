@@ -248,8 +248,9 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
     let failed = 0;
     let lastFailReason = '';
     let archived = false;
+    const title = projectTitle.value.trim() || session.storyboard.title || 'AI 导演成品';
     const progress = done => core.bus.emit('task:progress', {
-      id: 'director', kind: 'director', page: 'plugin:ai-director', label: 'AI 导演 · ' + session.storyboard.title,
+      id: 'director', kind: 'director', page: 'plugin:ai-director', label: 'AI 导演 · ' + title,
       done, total: session.storyboard.shots.length, count: done + '/' + session.storyboard.shots.length + ' 镜',
       stop: () => session.abortCtrl?.abort()
     });
@@ -283,7 +284,7 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
       let saved = false;
       if (!failed && session.finalWav && typeof api.saveOutput === 'function') {
         saved = await api.saveOutput({
-          title: session.storyboard.title || 'AI 导演成品',
+          title,
           source: 'AI 导演',
           voice: session.storyboard.cast.map(c => c.name).join(' / '),
           text: session.storyboard.shots.map(s => s.text).join(' ').slice(0, 200),
@@ -293,10 +294,11 @@ VoiceTrackPlugins.register('ai-director', async function (root, api) {
           srtText: session.finalSrt
         });
       }
-      archived = Boolean(saved && !failed);
+      archived = Boolean(saved && !saved.srtFailed && !failed);
       setStatus(failed
         ? ('合成结束，有 ' + failed + ' 镜失败（' + lastFailReason + '），请点右侧「重试失败 / 继续未完成」补录。')
-        : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请手动导出 WAV。', Boolean(failed || !saved));
+        : saved?.srtFailed ? '音频已归档，字幕未保存，请下载 SRT。'
+        : saved ? '已归档至「成品库」，可直接试听并导出。' : '未能自动归档，请下载 WAV 和 SRT。', !archived);
       if (!failed) api.toast('全篇自动配音完成');
     } catch (e) {
       if (e && e.name === 'AbortError') {

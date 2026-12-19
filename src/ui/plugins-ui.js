@@ -110,6 +110,7 @@
       },
       downloadBlob: downloadBlob,
       saveOutput: (payload) => window.VoiceTrackOutputs ? VoiceTrackOutputs.save(payload) : Promise.resolve(null),
+      keepOutput: (payload, reason) => window.VoiceTrackPending.keep(payload, reason),
       longform: BreezeLongform,
       chapter: VoiceTrackChapter,
       audio: BreezeAudio,

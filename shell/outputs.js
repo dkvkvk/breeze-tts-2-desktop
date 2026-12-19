@@ -19,8 +19,9 @@ function atomicWrite(file, content) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(tmp, content);
     fs.renameSync(tmp, file);
-  } finally {
+  } catch (error) {
     fs.rmSync(tmp, { force: true });
+    throw error;
   }
 }
 
@@ -47,32 +48,81 @@ function createOutputsStore({ dataRoot }) {
       if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(file).isFile()) return null;
       return file;
     } catch (error) {
-      if (error.code === 'ENOENT') return null;
+      if (['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) return null;
       throw error;
     }
   }
 
-  // Read-only lookups can skip unrelated filesystem checks. Always re-read the
-  // index and validate the selected files; list and mutations need the full set.
-  function readIndex(selectedIds) {
+  const indexWarning = '成品库索引缺失、异常或暂时无法读取，已暂停写入。请先备份成品目录，检查或恢复原索引后重试。';
+  const indexError = () => Object.assign(problem(indexWarning, 409), { code: 'OUTPUT_INDEX_UNSAFE' });
+
+  // Only an empty directory is a new library. A failed read of an existing
+  // index must never turn into permission to create a replacement.
+  function readRows() {
+    let rows;
     try {
-      if (fs.lstatSync(dir).isSymbolicLink() || !fs.lstatSync(indexFile).isFile()) {
-        throw new Error('成品库索引路径无效。');
-      }
-      const list = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
-      if (!Array.isArray(list)) throw new Error('成品库索引格式无效。');
-      return list.filter(item => item && typeof item.id === 'string' &&
-        (!selectedIds || selectedIds.has(item.id)) && ID_RE.test(item.id) &&
-        item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav') && asset(item.audioFile)).map(item => ({
-        ...item,
-        srtFile: item.srtFile === item.id + '.srt' && asset(item.srtFile) ? item.srtFile : '',
-        favorite: item.favorite === true,
-        tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
-      }));
-    } catch (error) {
-      if (error.code === 'ENOENT') return [];
-      throw error;
+      if (fs.lstatSync(dir).isSymbolicLink()) throw indexError();
+      const stat = fs.lstatSync(indexFile, { throwIfNoEntry: false });
+      if (!stat && fs.readdirSync(dir).length === 0) return [];
+      if (!stat?.isFile()) throw indexError();
+      rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(indexFile)));
+    } catch {
+      throw indexError();
     }
+    if (!Array.isArray(rows)) throw indexError();
+    return rows;
+  }
+
+  function validAudioRef(item) {
+    return item && typeof item.id === 'string' && ID_RE.test(item.id) &&
+      item.audioFile === item.id + (item.format === 'mp3' ? '.mp3' : '.wav');
+  }
+
+  function unsafeRows(rows) {
+    const seen = new Set();
+    for (const row of rows) {
+      if (!validAudioRef(row) || seen.has(row.id) ||
+          (row.format != null && !['wav', 'mp3'].includes(row.format)) ||
+          (row.srtFile != null && row.srtFile !== '' && row.srtFile !== row.id + '.srt')) return true;
+      seen.add(row.id);
+    }
+    return false;
+  }
+
+  // Keep the full, unnormalized rows for every mutation. Only the explicitly
+  // selected record may change. Missing files still reserve their slots.
+  function writableRows() {
+    const rows = readRows();
+    if (unsafeRows(rows)) throw indexError();
+    return rows;
+  }
+
+  function writableItem(rows, id) {
+    const item = rows.find(row => row.id === id);
+    if (!item) throw problem('找不到该成品记录', 404);
+    if (!asset(item.audioFile) || (item.srtFile && !asset(item.srtFile))) {
+      throw problem('这条成品的音频或字幕暂不可用，请恢复原文件后重试。', 409);
+    }
+    return item;
+  }
+
+  function displayItem(item) {
+    return {
+      ...item,
+      srtFile: item.srtFile || '',
+      favorite: item.favorite === true,
+      tags: Array.isArray(item.tags) ? item.tags.filter(tag => typeof tag === 'string').slice(0, 12) : []
+    };
+  }
+
+  // Only validate assets for the requested IDs on playback and batch reads.
+  function readIndex(selectedIds, rows = readRows()) {
+    return rows.filter(item => validAudioRef(item) && (!selectedIds || selectedIds.has(item.id)) &&
+      asset(item.audioFile)).map(item => {
+      const view = displayItem(item);
+      if (view.srtFile !== item.id + '.srt' || !asset(view.srtFile)) view.srtFile = '';
+      return view;
+    });
   }
 
   function writeIndex(list) {
@@ -80,18 +130,44 @@ function createOutputsStore({ dataRoot }) {
   }
 
   function list() {
-    const items = readIndex().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const rows = readRows();
+    const items = readIndex(null, rows).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const totalBytes = items.reduce((sum, x) => sum + (Number(x.bytes) || 0), 0);
-    return { items, totalBytes, dir };
+    const unavailable = rows.length !== items.length ||
+      rows.filter(row => row?.srtFile).length !== items.filter(item => item.srtFile).length;
+    const warning = unsafeRows(rows) ? indexWarning : unavailable
+      ? '部分音频或字幕暂不可用，已保留原记录。恢复原文件后请刷新。' : '';
+    return { items, totalBytes, dir, maxItems: MAX_ITEMS, indexedCount: rows.length, warning };
   }
 
-  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '', tags = [], noEviction = false }) {
+  function save({ title, source, voice, text, durationSec, format = 'wav', audioBuffer, srtText = '', tags = [] }, archiveKey) {
     if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0) {
       throw new Error('音频数据不能为空');
     }
     const ext = format === 'mp3' ? '.mp3' : '.wav';
-    const items = readIndex();
-    if (noEviction && items.length >= MAX_ITEMS) throw problem('成品库已满，请先腾出一条归档位置。', 409);
+    const items = writableRows();
+    // A response may disappear after the index has committed. Replaying the
+    // same take must work even when its first attempt occupied the last slot.
+    if (archiveKey !== undefined) {
+      if (typeof archiveKey !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(archiveKey)) {
+        throw problem('归档请求编号无效。');
+      }
+      const matches = items.filter(row => row.archiveKey === archiveKey);
+      if (matches.length > 1) throw indexError();
+      if (matches.length) {
+        const existing = writableItem(items, matches[0].id);
+        if (existing.audioFile !== existing.id + ext ||
+            !fs.readFileSync(path.join(dir, existing.audioFile)).equals(audioBuffer)) {
+          throw problem('归档编号已用于其他音频，请核对成品库。', 409);
+        }
+        return displayItem(existing);
+      }
+    }
+    // The limit applies to new archives only. No caller or request metadata
+    // may grant permission to delete existing work as a side effect of saving.
+    if (items.length >= MAX_ITEMS) {
+      throw problem('成品库已满（上限 ' + MAX_ITEMS + ' 条），本次未归档。请先导出需要保留的作品，腾出位置后再试。', 409);
+    }
     const id = randomUUID().toLowerCase();
     const audioFile = id + ext;
     const audioPath = path.join(dir, audioFile);
@@ -104,6 +180,7 @@ function createOutputsStore({ dataRoot }) {
 
     const item = {
       id,
+      ...(archiveKey ? { archiveKey } : {}),
       title: String(title || fallbackTitle).trim().slice(0, 80) || fallbackTitle,
       source: String(source || '核心合成').trim().slice(0, 32),
       voice: String(voice || '').trim().slice(0, 60),
@@ -119,7 +196,6 @@ function createOutputsStore({ dataRoot }) {
     };
 
     items.unshift(item);
-    const evicted = items.splice(MAX_ITEMS);
     try {
       atomicWrite(audioPath, audioBuffer);
       if (srtFile) atomicWrite(path.join(dir, srtFile), srtText);
@@ -129,28 +205,39 @@ function createOutputsStore({ dataRoot }) {
       if (srtFile) fs.rmSync(path.join(dir, srtFile), { force: true });
       throw error;
     }
-    for (const old of evicted) deleteAssets(old);
     return item;
   }
 
-  function attachSrt(id, srtText) {
+  function attachSrt(id, srtText, onlyIfMissing = false) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
-    const items = readIndex();
-    const item = items.find(x => x.id === id);
-    if (!item) throw problem('找不到该成品记录', 404);
+    const items = writableRows();
+    const item = writableItem(items, id);
     const srtFile = id + '.srt';
-    atomicWrite(path.join(dir, srtFile), String(srtText || ''));
+    const target = path.join(dir, srtFile);
+    if (onlyIfMissing && item.srtFile === srtFile) {
+      if (fs.readFileSync(target, 'utf8') === srtText) return displayItem(item);
+      throw problem('成品已有不同的字幕，已保留现有字幕。请下载暂存的 SRT 核对。', 409);
+    }
+    if (item.srtFile !== srtFile && fs.existsSync(target)) {
+      throw problem('已存在未关联的同名字幕，请先备份并移走该文件。', 409);
+    }
+    atomicWrite(target, String(srtText || ''));
+    if (item.srtFile === srtFile) return displayItem(item);
     item.srtFile = srtFile;
-    writeIndex(items);
-    return item;
+    try {
+      writeIndex(items);
+    } catch (error) {
+      fs.rmSync(target, { force: true });
+      throw error;
+    }
+    return displayItem(item);
   }
 
   function update(id, patch) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw problem('成品更新格式无效。');
-    const items = readIndex();
-    const item = items.find(x => x.id === id);
-    if (!item) throw problem('找不到该成品记录', 404);
+    const items = writableRows();
+    const item = writableItem(items, id);
     if (Object.hasOwn(patch, 'title')) {
       const title = typeof patch.title === 'string' ? patch.title.trim().slice(0, 80) : '';
       if (!title) throw problem('标题不能为空');
@@ -168,7 +255,7 @@ function createOutputsStore({ dataRoot }) {
       item.tags = [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))];
     }
     writeIndex(items);
-    return item;
+    return displayItem(item);
   }
 
   function deleteAssets(item) {
@@ -181,10 +268,9 @@ function createOutputsStore({ dataRoot }) {
 
   function remove(id) {
     if (!ID_RE.test(id)) throw new Error('无效的成品编号');
-    const items = readIndex();
-    const idx = items.findIndex(x => x.id === id);
-    if (idx < 0) throw new Error('找不到该成品记录');
-    const [item] = items.splice(idx, 1);
+    const items = writableRows();
+    const item = writableItem(items, id);
+    items.splice(items.indexOf(item), 1);
     writeIndex(items);
     deleteAssets(item);
     return { ok: true, id };
@@ -252,7 +338,7 @@ function createOutputsStore({ dataRoot }) {
       throw problem('精修成品超过归档大小限制。', 413);
     }
     return save({ ...item, ...result, format: 'wav', title: item.title.slice(0, 80 - label.length - 3) + ' · ' + label,
-      tags: item.tags, noEviction: true });
+      tags: item.tags });
   }
 
   async function peaks(id) {

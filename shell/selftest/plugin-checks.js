@@ -76,7 +76,20 @@ async function exercisePlugins(offline, makeMovie) {
   const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio'];
   try {
     const sentVoices = [];
+    let archiveFault;
     if (offline) window.fetch = (url, options) => {
+      if (options?.method === 'POST') {
+        if (archiveFault === 'srt' && /^\/local\/outputs\/[^/]+\/srt$/.test(url)) {
+          return Promise.resolve(Response.json({ error: '写入失败' }, { status: 400 }));
+        }
+        if (archiveFault === 'full' && url === '/local/outputs') {
+          return Promise.resolve(Response.json({ error: '成品库已满，本次未归档。' }, { status: 409 }));
+        }
+        if (archiveFault === 'mix' && url.endsWith('/soundscape-mixer/api/mix')) {
+          return Promise.resolve(new Response(BreezeLongform.wav([{ start: 0, samples: 24000,
+            chunks: [new Uint8Array(48000)] }], 0), { headers: { 'X-VoiceTrack-Archive-Error': 'full' } }));
+        }
+      }
       if (url === '/local/video-shorten') {
         const data = JSON.parse(options.body);
         if (!data.original || data.currentSeconds <= data.targetSeconds) throw Error('错误缩句请求');
@@ -163,6 +176,17 @@ async function exercisePlugins(offline, makeMovie) {
     for (const type of ['wav', 'srt', 'mp3', 'stems']) await invoke('aid-dl-' + type);
     const files = await Promise.all(['wav', 'srt', 'mp3', 'zip'].map(ext => downloads['ai-director.' + ext]));
     verify('AI 导演合成并导出 WAV、字幕、MP3、分轨 ZIP', files.every(blob => blob?.size > 30), $('aid-status').textContent);
+    verify('AI 导演按工程名归档', (await api('/local/outputs')).items.some(item =>
+      item.source === 'AI 导演' && item.title === '测试短片'));
+    if (offline) {
+      archiveFault = 'srt';
+      await invoke('aid-synth-resume');
+      archiveFault = null;
+      verify('AI 导演单独保存字幕失败时未误报成功，可下载音频和原字幕',
+        $('aid-status').textContent.includes('字幕未保存') &&
+        !$('aid-dl-srt').disabled && !$('aid-dl-wav').disabled &&
+        $('out-pending-list').textContent.includes('AI 导演'), $('aid-status').textContent);
+    }
     $('aid-projects').value = sampleId;
     await $('aid-projects').onchange();
     $('aid-projects').value = id;
@@ -171,9 +195,15 @@ async function exercisePlugins(offline, makeMovie) {
 
     open('voice-director-pro');
     $('vdp-text').value = '今天的天气很适合去散步。';
+    if (offline) archiveFault = 'full';
     await invoke('vdp-run');
+    archiveFault = null;
     const samples = document.querySelectorAll('#vdp-results audio');
     verify('声音实验室生成三版试音', samples.length === 3 && [...samples].every(audio => audio.src), $('vdp-status').textContent);
+    if (offline) {
+      for (const button of document.querySelectorAll('#vdp-results .vdp-card-foot button:first-child')) await button.onclick();
+      verify('声音实验室三份试音均可独立下载，不依赖成品库', [1, 2, 3].every(i => downloads['lab-' + i + '.wav']?.size > 44));
+    }
     if (!offline && samples.length) {
       const save = document.querySelector('.vdp-card-foot button:last-child').onclick();
       await sleep(50);
@@ -217,7 +247,12 @@ async function exercisePlugins(offline, makeMovie) {
       assign($('els-speakers').querySelector('[data-speaker="Bob"] select'), 'fixture-reader');
       assign($('els-shadow'), 'fixed');
       sentVoices.length = 0;
+      archiveFault = 'srt';
       await invoke('els-go');
+      archiveFault = null;
+      verify('英语听力只归档音频时保留字幕下载入口',
+        $('els-status').textContent.includes('字幕未保存') && $('out-pending-list').textContent.includes('英语听力'),
+        $('els-status').textContent);
       for (const type of ['wav', 'srt', 'json']) await invoke('els-dl-' + type);
       const practice = JSON.parse(await downloads['listening-timeline.json'].text());
       const transcript = await downloads['listening.srt'].text();
@@ -385,6 +420,14 @@ async function exercisePlugins(offline, makeMovie) {
       verify('独立戏剧滤镜与空间混响成功导出', !!mixId && $('scm-wet-label').textContent === '27%' &&
         trackFx.value === 'phone' && markerFx.value === 'radio' && $('scm-room').value === 'hall');
       verify('混音 Worker 完成立体声归档', !!mixId, $('scm-status').textContent);
+      archiveFault = 'mix';
+      $('scm-export').click();
+      await wait(() => !$('scm-desk').disabled, 'scm-status');
+      archiveFault = null;
+      verify('混音满库后可以试听和下载音频与字幕，无虚假归档编号',
+        !$('scm-status').dataset.outputId && $('scm-status').textContent.includes('未归档') &&
+        !$('scm-download').hidden && !$('scm-srt-download').hidden && $('scm-audio').src &&
+        $('out-pending-list').textContent.includes('场景混音台'), $('scm-status').textContent);
       if (mixId) {
         const body = new FormData();
         body.set('outputId', mixId); body.set('format', 'wav');
@@ -459,6 +502,25 @@ async function exercisePlugins(offline, makeMovie) {
             !pcm.subarray(49200, 60000).some(Boolean) && pcm.subarray(60000, 108000).some(Boolean) &&
             text.includes('00:00:02,500') && text.includes('远处的山') && text.includes('mountains?'));
         }
+        archiveFault = 'full';
+        delete downloads['video-dubbing.wav'];
+        delete downloads['video-dubbing.srt'];
+        await invoke('vd-export');
+        archiveFault = null;
+        verify('视频对轨满库仍可取回音频和双语字幕',
+          !$('vd-status').dataset.outputId && downloads['video-dubbing.wav']?.size === 240044 &&
+          (await downloads['video-dubbing.srt']?.text())?.includes('mountains?') &&
+          $('out-pending-list').textContent.includes('视频对轨配音'), $('vd-status').textContent);
+      }
+      const pending = $('out-pending-list');
+      const row = [...pending.children].find(el => el.textContent.includes('英语听力'));
+      if (row) {
+        const buttons = row.querySelectorAll('button');
+        buttons[0].click();
+        buttons[1].click();
+        const name = Object.keys(downloads).find(key => /-[0-9a-f]{8}\.wav$/.test(key));
+        verify('待保存区下载同名配套的 WAV 和 SRT', name && downloads[name]?.size === 384044 &&
+          (await downloads[name.slice(0, -4) + '.srt']?.text())?.includes('Room 304.'));
       }
       open('text-normalizer');
       verify('切换工作台立即释放视频与配音地址', !video.hasAttribute('src') && !$('vd-review').hasAttribute('src'));

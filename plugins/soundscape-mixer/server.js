@@ -65,17 +65,25 @@ function startWorker({ req, res, ctx, worker, cancelled }) {
         }
         if (result.done) res.end();
         else {
-          const outputs = ctx.getOutputs?.();
-          if (!outputs) throw Object.assign(new Error('成品库未就绪。'), { status: 503 });
           const bytes = Buffer.from(result.bytes.buffer);
-          const item = outputs.save({
-            noEviction: true, title: result.title, source: '场景混音台', format: result.format,
-            durationSec: result.frames / 24000, audioBuffer: bytes, srtText: result.srt
-          });
+          // Rendering already succeeded. Always return those bytes, even if
+          // the optional library write fails. Keep filesystem errors private.
+          let item, failure = 'write';
+          try {
+            item = ctx.getOutputs?.()?.save({
+              noEviction: true, title: result.title, source: '场景混音台', format: result.format,
+              durationSec: result.frames / 24000, audioBuffer: bytes, srtText: result.srt
+            });
+          } catch (error) {
+            if (error?.code === 'OUTPUT_INDEX_UNSAFE') failure = 'index';
+            else if (error?.status === 409) failure = 'full';
+          }
           const meter = n => Number.isFinite(n) ? n.toFixed(3) : 'null';
           res.writeHead(200, {
             'Content-Type': result.format === 'mp3' ? 'audio/mpeg' : 'audio/wav',
-            'Content-Length': bytes.length, 'Cache-Control': 'no-store', 'X-VoiceTrack-Output-Id': item.id,
+            'Content-Length': bytes.length, 'Cache-Control': 'no-store',
+            ...(item?.id ? { 'X-VoiceTrack-Output-Id': item.id } : { 'X-VoiceTrack-Archive-Error': failure }),
+            'X-VoiceTrack-Duration-Sec': String(result.frames / 24000),
             'X-VoiceTrack-Measured-Lufs': meter(result.measuredLufs),
             'X-VoiceTrack-True-Peak-Dbtp': meter(result.truePeakDbtp)
           });

@@ -554,14 +554,22 @@
           return;
         }
         const outputId = response.headers.get('X-VoiceTrack-Output-Id');
-        if (!outputId) throw new Error('未取得成品记录，请查看成品库。');
         const lufs = parseFloat(response.headers.get('X-VoiceTrack-Measured-Lufs'));
         const peak = parseFloat(response.headers.get('X-VoiceTrack-True-Peak-Dbtp'));
         const file = o.title.replace(/[\\/:*?"<>|\x00-\x1f]/gu, '_');
         $('download').hidden = false;
         $('download').onclick = () => api.downloadBlob(blob, file + '.' + o.format);
-        $('srt-download').hidden = !srt;
-        $('srt-download').onclick = () => api.downloadBlob(new Blob([srt], { type: 'text/plain;charset=utf-8' }), file + '.srt');
+        const srtText = body.get('srt');
+        $('srt-download').hidden = !srtText;
+        $('srt-download').onclick = () => api.downloadBlob(new Blob([srtText], { type: 'text/plain;charset=utf-8' }), file + '.srt');
+        if (!outputId) {
+          const error = response.headers.get('X-VoiceTrack-Archive-Error');
+          const reason = error === 'full' ? '成品库已满。' : error === 'index' ? '成品库索引异常。' : '成品库写入失败。';
+          message(reason + '混音已完成，未归档，请下载音频' + (srtText ? '和字幕' : '') + '。', true);
+          const durationSec = Number(response.headers.get('X-VoiceTrack-Duration-Sec'));
+          await api.keepOutput?.({ title: o.title, source: '场景混音台', audioBlob: blob, format: o.format, srtText, durationSec }, reason);
+          return;
+        }
         status.dataset.outputId = outputId;
         message('已存入成品库 · 24 kHz 立体声 ' + o.format.toUpperCase() + (srt ? ' + SRT' : '') +
           (Number.isFinite(lufs) ? ' · ' + lufs.toFixed(1) + ' LUFS' : '') +

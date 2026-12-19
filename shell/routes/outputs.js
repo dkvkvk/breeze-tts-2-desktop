@@ -27,7 +27,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
         const metaHeader = req.headers['x-output-meta'];
         const meta = metaHeader ? JSON.parse(Buffer.from(String(metaHeader), 'base64').toString('utf8')) : {};
         const audioBuffer = await readBody(req, 120 * 1024 * 1024);
-        const item = os.save({ ...meta, audioBuffer });
+        const item = os.save({ ...meta, audioBuffer }, req.headers['x-output-request']);
         return json(res, { ok: true, item }, 201);
       } catch (e) {
         return json(res, { ok: false, error: (e && e.message) || '保存成品失败' }, e.status || 400);
@@ -102,7 +102,8 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
         try {
           const srtText = (await readBody(req, 5 * 1024 * 1024)).toString('utf8');
           if (req.method === 'PUT') parseSrtCues(srtText);
-          return json(res, { ok: true, item: os.attachSrt(outId, srtText) });
+          const onlyIfMissing = req.headers['if-none-match'] === '*';
+          return json(res, { ok: true, item: os.attachSrt(outId, srtText, onlyIfMissing) });
         } catch (e) {
           return json(res, { ok: false, error: e.message }, e.status || 400);
         }
@@ -119,7 +120,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
         try {
           return json(res, os.remove(outId));
         } catch (e) {
-          return json(res, { ok: false, error: e.message }, 404);
+          return json(res, { ok: false, error: e.message }, e.status || 404);
         }
       }
       return json(res, { error: '不支持的请求方法' }, 405);

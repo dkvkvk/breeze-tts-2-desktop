@@ -275,6 +275,23 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   var impQueue = [];
   var IMP_MAX_SECONDS = 30;
 
+  // The engine treats "name" as a file identifier. Keep the original label
+  // separately so non-ASCII names and repeated imports survive a restart.
+  function appendVoiceIdentity(form, displayName, reserved = new Set()) {
+    const free = /^[a-zA-Z0-9_-]{1,64}$/.test(displayName) &&
+      !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(displayName) &&
+      !reserved.has(displayName.toLowerCase()) && !state.voices.some(v => v.id.toLowerCase() === displayName.toLowerCase());
+    const id = free ? displayName : 'voice-' + crypto.randomUUID();
+    reserved.add(id.toLowerCase());
+    form.set('name', id);
+    form.set('metadata', JSON.stringify({ display_name: displayName }));
+    return id;
+  }
+
+  function importLabel(file) {
+    return file.name.replace(/\.[^.]+$/, '').trim() || impStem(file.name);
+  }
+
   function impStem(name) {
     var s = String(name || '').replace(/\.[^.]+$/, '');
     s = s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '');
@@ -331,7 +348,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   }
 
   function impAddFile(f) {
-    var it = { file: f, name: impStem(f.name), refText: '', status: 'reading' };
+    var it = { file: f, name: importLabel(f), refText: '', status: 'reading' };
     impQueue.push(it);
     impRow(it); impUpdate(it); impRefreshActions();
     BreezeAudio.prepare(f, IMP_MAX_SECONDS).then(function (res) {
@@ -344,7 +361,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   }
 
   function impAddPack(f) {
-    var holder = { file: f, name: impStem(f.name), refText: '', status: 'reading' };
+    var holder = { file: f, name: importLabel(f), refText: '', status: 'reading' };
     impQueue.push(holder);
     impRow(holder); impUpdate(holder); impRefreshActions();
     holder.el.meta.textContent = '解析音色包…';
@@ -366,7 +383,8 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     }).then(function (pack) {
       var meta = pack.meta || {};
       holder.file = pack.file;
-      holder.name = impStem(meta.name || holder.name);
+      if (typeof meta.name === 'string' && meta.name.trim()) holder.name = meta.name.trim();
+      if (typeof meta.description === 'string') holder.description = meta.description.trim();
       holder.refText = meta.ref_text || '';
       if (holder.el.text) holder.el.text.value = holder.refText;
       if (holder.el.row.firstChild.firstChild) holder.el.row.firstChild.firstChild.textContent = holder.name;
@@ -405,18 +423,20 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     }
     $('imp-go').disabled = true;
     var ok = 0, fail = 0;
+    const reserved = new Set();
     var chain = Promise.resolve();
     todo.forEach(function (it) {
       chain = chain.then(function () {
         it.status = 'running'; impUpdate(it);
         var fd = new FormData();
-        fd.append('ref_audio', it.blob, (it.name || 'ref') + '.wav');
+        const id = appendVoiceIdentity(fd, it.name, reserved);
+        fd.append('ref_audio', it.blob, id + '.wav');
         fd.append('ref_text', it.refText || '');
-        fd.append('name', it.name);
+        if (it.description) fd.append('description', it.description.slice(0, 1000));
         return fetch('/api/voices', { method: 'POST', body: fd }).then(function (r) {
           if (!r.ok) return r.text().then(function (t) { throw new Error(t.slice(0, 160) || ('HTTP ' + r.status)); });
           return r.json().catch(function () { return {}; });
-        }).then(() => keepReference(it.name, it.blob)).then(function () {
+        }).then(saved => keepReference(saved?.id || id, it.blob)).then(function () {
           it.status = 'done'; ok++; impUpdate(it);
         }).catch(function (e) {
           it.status = 'error'; it.error = String((e && e.message) || e); fail++; impUpdate(it);
@@ -460,5 +480,5 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     impRefreshActions();
   }
 
-  return { keepReference, impFiles, loadVoices, voiceDisplayName, impStem, bindImport, stopLibPreview };
+  return { appendVoiceIdentity, keepReference, impFiles, loadVoices, voiceDisplayName, impStem, bindImport, stopLibPreview };
 }

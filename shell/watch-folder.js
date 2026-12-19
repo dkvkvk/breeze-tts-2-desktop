@@ -269,8 +269,9 @@ function publish(config, name, result, store) {
       finally { fs.closeSync(fd); }
     }
     store.save({ ...result, title, source: '热文件夹', format: config.format, noEviction: true });
-  } catch {
+  } catch (error) {
     for (const file of owned) fs.rmSync(file, { force: true });
+    if (error?.code === 'OUTPUT_INDEX_UNSAFE') throw new WatchError(error.message);
     throw new WatchError('写入输出或归档失败，请检查可用空间和成品库容量。');
   }
 }

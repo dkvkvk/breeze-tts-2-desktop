@@ -50,13 +50,16 @@ export async function deliver(api, { track, format, preset, bilingual, cues, pla
   const text = cues.map(cue => cue.text.trim()).join('\n');
   const title = '视频对轨 · ' + text.split('\n')[0].slice(0, 32);
   const voice = [...new Set(cues.map(cue => cue.voiceId || '默认音色'))].join('、').slice(0, 100);
-  const item = await api.saveOutput({ title, source: '视频对轨配音', text, voice, format, audioBlob, srtText,
-    durationSec: (track.size - 44) / (2 * HZ) });
+  const payload = { title, source: '视频对轨配音', text, voice, format, audioBlob, srtText,
+    durationSec: (track.size - 44) / (2 * HZ) };
+  let item;
+  try { item = await api.saveOutput(payload); }
+  catch { /* A failed archive request must not cancel the two local downloads. */ }
   signal.throwIfAborted();
   api.downloadBlob(audioBlob, 'video-dubbing.' + format);
   api.downloadBlob(new Blob([srtText], { type: 'text/plain;charset=utf-8' }), 'video-dubbing.srt');
-  if (!item) throw new Error('已请求下载，但成品库归档失败，请检查磁盘空间。');
-  // The shared save helper intentionally tolerates SRT write failures.
+  if (!item) throw new Error('归档失败，已请求下载音频和字幕，请确认两个文件都已保存。');
+  if (item.srtFailed) throw new Error('音频已归档，字幕未保存，请保留下载的 SRT。');
   const saved = await api.core.api('/local/outputs/' + encodeURIComponent(item.id) + '/srt', { signal }).catch(() => null);
   if (!saved || await saved.text() !== srtText) throw new Error('已归档音频，字幕未能核验，请保留下载的 SRT。');
   return item.id;

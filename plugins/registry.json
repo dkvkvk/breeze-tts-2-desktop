@@ -5,7 +5,7 @@
     {
       "id": "ai-director",
       "name": "AI 导演（Agent 自动分镜工作台）",
-      "version": "3.2.4",
+      "version": "3.2.6",
       "category": "AI 自动化",
       "author": "VoiceTrack Studio",
       "tabTitle": "AI 导演",
@@ -85,13 +85,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 19082,
-          "sha256": "ed8a4bd75f1b567b89848049bcc0bc99c2ed01748dfcc92d96816cdf5d6f3add"
+          "bytes": 19200,
+          "sha256": "6bf6c264b9f18b8cae6128e7a986e2cdba024e90578e0afe5cbc5e1b29a5f1df"
         },
         {
           "path": "plugin.json",
           "bytes": 572,
-          "sha256": "c670a1e1a16f530ab6362027c30385df88388ec4d328c446f830b7ab8546af09"
+          "sha256": "44d6a0a5e70a2b83d6f360e8c052f64bdfe1ae1731cd9768ef941fbac62e44f7"
         },
         {
           "path": "projects.js",
@@ -108,7 +108,7 @@
     {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "category": "英语学习",
       "author": "VoiceTrack Studio",
       "tabTitle": "英语听力",
@@ -137,20 +137,20 @@
         },
         {
           "path": "panel.js",
-          "bytes": 25903,
-          "sha256": "382f901ea3068a5064db4bab46144a26730002a9e0d6eaf0486fafff4506ba90"
+          "bytes": 26001,
+          "sha256": "9c4b9d77d653fbd06aeec0bf9c393e1dd216f4e401c96ac252fcbfa3c4b795fc"
         },
         {
           "path": "plugin.json",
           "bytes": 569,
-          "sha256": "75245495c44fbcae0717877e5a9f06601711c59bc7de2348f453fe801f9882a5"
+          "sha256": "f67641196f793a22fd5076b566193ebef6789c0ed5ddace7892a1c35d22fa441"
         }
       ]
     },
     {
       "id": "soundscape-mixer",
       "name": "场景混音台",
-      "version": "1.1.1",
+      "version": "1.1.3",
       "category": "声音创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "场景混音台",
@@ -180,18 +180,18 @@
         },
         {
           "path": "panel.js",
-          "bytes": 27043,
-          "sha256": "923ba7d02d177cd48a6608293ef776fdb2e5c96a19d5c319905ae49156784abf"
+          "bytes": 27633,
+          "sha256": "93e16720222ae45719603b50ffba8729c70b03d9a4a02a311af1e9405d4cc1f6"
         },
         {
           "path": "plugin.json",
           "bytes": 580,
-          "sha256": "e1e53aae2c50a61f21eac2846781383bd78a364f4d147719e046898d71046c7f"
+          "sha256": "e7cd176b128d58753f020dbeb99de7399deb4282a0493b09450b66a93e4b00ac"
         },
         {
           "path": "server.js",
-          "bytes": 6049,
-          "sha256": "97ecfb3b82537ace05eaa58ba3090ba8b0531b1624eee114ce1b5e956c85eee4"
+          "bytes": 6454,
+          "sha256": "d1d03dba4bc1d9c0836f50a8373a297ca4e84f537503ed81a9c7235320e1e2ae"
         },
         {
           "path": "synth-ambience.js",
@@ -246,7 +246,7 @@
     {
       "id": "video-dubbing-studio",
       "name": "视频对轨配音工作台",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "category": "视频创作",
       "author": "VoiceTrack Studio",
       "tabTitle": "视频对轨配音",
@@ -281,8 +281,8 @@
         },
         {
           "path": "assets/render.js",
-          "bytes": 3360,
-          "sha256": "6a7d582ed9dcd983121c0f8b6ca88c6a8974ec10262171d4a96db0d569f580e1"
+          "bytes": 3532,
+          "sha256": "89c1dd5f7433c6543f469661da9958b309646e9028d503a6f3ae6bf1123d3909"
         },
         {
           "path": "panel.css",
@@ -302,7 +302,7 @@
         {
           "path": "plugin.json",
           "bytes": 547,
-          "sha256": "1d65ac29ea7f6302c4b1d2a1d27404ebf6855ba47e04069619490297c7b4e968"
+          "sha256": "7990f8f2f200ec03ab9413163e1bbc7bf9929e068dd0b9a573e3b4a28d682480"
         },
         {
           "path": "server.js",

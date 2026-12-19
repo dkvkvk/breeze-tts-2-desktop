@@ -18,8 +18,46 @@
     return btoa(bin);
   }
 
-  async function saveOutput({ title, source, voice, text, durationSec, format, audioBlob, srtText }) {
-    if (!audioBlob) return null;
+  async function keepOutput(payload, reason) {
+    if (global.VoiceTrackPending) {
+      try { return await global.VoiceTrackPending.keep(payload, reason); }
+      catch { /* The generating page can still offer direct downloads. */ }
+    }
+    toast(reason + '请先下载新作品。', { duration: 7000 });
+  }
+
+  // Older pending records have no archive ID. A title alone is never enough
+  // to associate a subtitle with an existing output.
+  async function existingOutput(take) {
+    if (take.outputId) return { id: take.outputId };
+    const { items } = await (await request('/local/outputs')).json();
+    const key = take.archiveKey || take.id;
+    const known = items.filter(row => key && row.archiveKey === key);
+    if (known.length > 1) throw new Error('归档编号重复，请检查成品库索引。');
+    if (known.length) {
+      if (known[0].bytes !== take.audioBlob.size || known[0].format !== (take.format || 'wav')) {
+        throw new Error('已有成品和暂存音频不匹配，请核对后再试。');
+      }
+      return known[0];
+    }
+    if (take.archiveKey || !/音频已归档|无法确认归档/.test(take.reason)) return null;
+    const bytes = new Uint8Array(await take.audioBlob.arrayBuffer());
+    let match;
+    for (const row of items) {
+      if (row.format !== take.format || row.source !== take.source || row.bytes !== bytes.length) continue;
+      const data = new Uint8Array(await (await request(outputRoute(row.id) + '/audio')).arrayBuffer());
+      if (bytes.length !== data.length || !bytes.every((value, i) => value === data[i])) continue;
+      if (match) throw new Error('存在多条相同的音频，无法确定对应作品。请下载暂存文件核对。');
+      match = row;
+    }
+    if (!match) throw new Error('未找到旧暂存对应的音频，请恢复原文件或下载暂存文件核对。');
+    return match;
+  }
+
+  async function postAudio(payload) {
+    const { title, source, voice, text, durationSec, format, audioBlob } = payload;
+    const archiveKey = payload.archiveKey || payload.id;
+    let reason = '成品库写入失败，本次未归档。';
     try {
       const meta = {
         title: title || '',
@@ -33,28 +71,65 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
+          ...(archiveKey ? { 'X-Output-Request': archiveKey } : {}),
           'X-Output-Meta': toBase64Utf8(meta)
         },
         body: audioBlob
       });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const item = data && data.item;
-      if (item) VoiceTrackCore.bus.emit('outputs:saved', item);
-      if (item && srtText && String(srtText).trim()) {
-        await fetch('/local/outputs/' + encodeURIComponent(item.id) + '/srt', {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-          body: String(srtText)
-        }).catch(() => {});
+      if (res.status === 409) {
+        const detail = await res.json().catch(() => ({}));
+        if (detail.error) reason = detail.error;
+      } else if (res.ok) {
+        const { item } = await res.json();
+        if (item?.id) return { item };
       }
-      // Refresh badge/list silently if outputs tab is open
+    } catch { reason = '无法确认归档结果，请核对成品库。'; }
+    return { item: null, reason };
+  }
+
+  async function archive(payload, retry) {
+    const { srtText } = payload;
+    let item = retry ? await existingOutput(payload) : null;
+    if (!item) {
+      const result = await postAudio(payload);
+      if (!result.item) return result;
+      item = result.item;
+    }
+    let reason = '';
+    if (srtText && String(srtText).trim()) {
+      reason = '音频已归档，字幕保存失败。';
+      try {
+        const captions = await fetch(outputRoute(item.id) + '/srt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'If-None-Match': '*' },
+          body: String(srtText)
+        });
+        if (!captions.ok) {
+          if (captions.status === 409) reason = (await captions.json()).error || reason;
+          if (captions.status === 404) reason = '原成品已不存在，未重复归档。请下载暂存文件核对。';
+          throw new Error(reason);
+        }
+        const attached = (await captions.json()).item;
+        if (!attached?.srtFile || attached.id !== item.id) throw new Error('字幕未关联');
+        item = attached;
+      } catch {
+        item = { ...item, srtFailed: true };
+      }
+    }
+    try {
+      if (!retry || !item.srtFailed) VoiceTrackCore.bus.emit('outputs:saved', item);
       const panel = document.querySelector('[data-panel="outputs"]');
       if (panel && !panel.hidden) load();
-      return item;
-    } catch {
-      return null;
-    }
+    } catch { /* Refresh failures do not change what was saved. */ }
+    return { item, reason: item.srtFailed ? reason : '' };
+  }
+
+  async function saveOutput(payload) {
+    if (!payload.audioBlob) return null;
+    const take = { ...payload, archiveKey: global.crypto?.randomUUID?.() };
+    const { item, reason } = await archive(take, false);
+    if (reason) await keepOutput({ ...take, outputId: item?.id }, reason);
+    return item;
   }
 
   function fmtSize(bytes) {
@@ -184,7 +259,10 @@
     });
 
     if (statsEl) {
-      statsEl.textContent = '共 ' + cached.items.length + ' 条成品 · ' + fmtSize(cached.totalBytes);
+      const count = cached.indexedCount ?? cached.items.length;
+      statsEl.textContent = '共 ' + count + ' 条成品 · ' + fmtSize(cached.totalBytes);
+      if (count >= cached.maxItems) statsEl.textContent += ' · 成品库已满，新作品请先下载';
+      if (cached.warning) statsEl.textContent += ' · ' + cached.warning;
     }
 
     const active = new Set(cached.items.map(item => item.id));
@@ -192,6 +270,11 @@
     if (!items.length) {
       const empty = emptyRow ||= document.createElement('div');
       empty.className = 'lib-empty';
+      if (!cached.items.length && cached.warning) {
+        empty.textContent = cached.warning;
+        listEl.replaceChildren(empty);
+        return;
+      }
       empty.textContent = cached.items.length
         ? '没有符合筛选条件的成品。'
         : '还没有成品记录。你在「快速配音」「AI 导演」「英语听力工坊」等页面生成的音频都会自动归档到这里。';
@@ -257,7 +340,7 @@
       badge.textContent = item.source;
       const meta = document.createElement('span');
       meta.className = 'out-meta';
-      meta.textContent = [fmtDur(item.durationSec), fmtSize(item.bytes), fmtTime(item.createdAt)].filter(Boolean).join(' · ');
+      meta.textContent = [item.voice, fmtDur(item.durationSec), fmtSize(item.bytes), fmtTime(item.createdAt)].filter(Boolean).join(' · ');
       const star = document.createElement('button');
       star.type = 'button';
       star.className = 'btn btn-sm btn-ghost';
@@ -361,7 +444,12 @@
   async function load() {
     try {
       const res = await fetch('/local/outputs');
-      if (!res.ok) return;
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}));
+        const stats = $('out-stats');
+        if (stats) stats.textContent = detail.error || '成品库读取失败，请稍后刷新。';
+        return;
+      }
       cached = await res.json();
       const active = new Set(cached.items.map(item => item.id));
       for (const id of selected) if (!active.has(id)) selected.delete(id);
@@ -376,6 +464,7 @@
   }
 
   function bind() {
+    global.VoiceTrackPending?.restore();
     const audio = $('out-player');
     const host = $('out-master');
     const remaster = VoiceTrackMaster.bind(host);
@@ -434,5 +523,5 @@
     if (openDirBtn) openDirBtn.onclick = () => fetch('/local/outputs-dir', { method: 'POST' }).catch(() => {});
   }
 
-  global.VoiceTrackOutputs = { bind, load, save: saveOutput };
+  global.VoiceTrackOutputs = { bind, load, save: saveOutput, retry: take => archive(take, true) };
 })(window);

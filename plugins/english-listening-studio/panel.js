@@ -454,7 +454,8 @@ VoiceTrackPlugins.register('english-listening-studio', async function (root, api
         text: entries.map(seg => seg.display).join(' ').slice(0, 200), durationSec: samples / rate,
         format: 'wav', audioBlob: wav, srtText: srt });
       statusEl.textContent = '完成：共 ' + entries.length + ' 句，总长 ' + (samples / rate).toFixed(1) +
-        ' 秒。' + (saved ? '已归档至「成品库」。' : '可下载音频和字幕。');
+        ' 秒。' + (saved?.srtFailed ? '音频已归档，字幕未保存，请下载 SRT。'
+          : saved ? '已归档至「成品库」。' : '未归档，请下载音频和字幕。');
     } catch (error) {
       if (disposed) return;
       statusEl.textContent = active.signal.aborted ? '已停止生成。' : '失败：' + error.message;

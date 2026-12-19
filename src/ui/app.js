@@ -8,10 +8,14 @@ const { loadVoices, voiceDisplayName, impStem } = voicesUI;
 const modelsUI = createModelsUI({ $, toast, fmtSize, getSpeech: () => QuickSpeech, onBoot: boot });
 const modalsUI = createModalsUI({ $, toast, switchTab });
 let backendWatchTimer;
-const QuickSpeech = createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, activeSource: () => {
-  const tab = document.querySelector(".nav-item.is-on")?.dataset.tab;
-  return PAGES[tab]?.[0] || "核心合成";
-} });
+const QuickSpeech = createQuickSpeech({
+  $, toast, fmtSec, setStatus, loadVoices, impStem,
+  voiceName: id => voiceDisplayName(state.voices.find(voice => voice.id === id)) || id,
+  activeSource: () => {
+    const tab = document.querySelector(".nav-item.is-on")?.dataset.tab;
+    return PAGES[tab]?.[0] || "核心合成";
+  }
+});
 
 function fmtSec(s) {
   if (!isFinite(s)) return '—';

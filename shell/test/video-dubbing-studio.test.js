@@ -150,6 +150,15 @@ test('video: deliver both files, archive exact SRT, and flag failed attachment',
   assert.equal(await downloads[1].blob.text(), saved.srtText);
   api.core.api = async () => new Response('missing');
   await assert.rejects(deliver(api, args), /字幕未能核验/);
+  for (const save of [async () => null, async () => { throw Error('offline'); },
+    async () => ({ id: 'saved123', srtFailed: true })]) {
+    downloads.length = 0;
+    api.saveOutput = save;
+    await assert.rejects(deliver(api, args), /归档失败|字幕未保存/);
+    assert.equal(downloads.length, 2);
+    assert.equal(downloads[0].blob, track);
+    assert.equal(await downloads[1].blob.text(), saved.srtText);
+  }
 });
 
 test('video: worker endpoint invokes real WSOLA; rejects non-PCM, extra keys and oversized input', async t => {

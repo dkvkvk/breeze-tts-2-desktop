@@ -248,8 +248,14 @@ function createChapterJobs({ root, chapter, audio, request, createRequest, model
               audioBuffer: await readFile(wavPath),
               srtText
             });
-          } catch {
-            job.archiveWarning = '已生成配音，成品库写入失败。仍可从工程导出。';
+          } catch (error) {
+            if (error?.code === 'OUTPUT_INDEX_UNSAFE') {
+              job.archiveWarning = error.message + '本次未归档，仍可从工程导出音频和字幕。';
+            } else {
+              job.archiveWarning = error?.status === 409
+                ? '成品库已满，本次未归档。仍可从工程导出音频和字幕。'
+                : '已生成配音，成品库写入失败。仍可从工程导出。';
+            }
           }
         }
         job.state = 'complete';

@@ -162,7 +162,7 @@
         <div class="grid2">
           <label class="field">
             <span class="label">保存为</span>
-            <input type="text" id="c-name" placeholder="my_voice">
+            <input type="text" id="c-name" maxlength="80" placeholder="例如：清晨旁白">
           </label>
           <label class="field">
             <span class="label">音色描述</span>
@@ -386,6 +386,11 @@
       </div>
     </section>
     <section class="tab" data-panel="outputs" hidden>
+      <section class="card out-pending" id="out-pending" aria-label="待保存" hidden>
+        <h3>待保存</h3>
+        <p>腾出空间后可重试归档，无需重新配音。已保存音频的作品只补字幕。归档成功后自动移除暂存，也可先下载备份。</p>
+        <div id="out-pending-list" aria-live="polite"></div>
+      </section>
       <div class="out-bar">
         <input id="out-search" type="text" placeholder="搜索成品标题、台词或标签…">
         <select id="out-filter" aria-label="按来源筛选">
@@ -1033,6 +1038,7 @@
 <script src="chapter-cast-queue-ui.js"></script>
 <script src="chapter-ui.js"></script>
 <script src="outputs-player.js"></script>
+<script src="pending-outputs.js"></script>
 <script src="outputs-ui.js"></script>
 <script src="plugin-guides.js"></script>
 <script src="plugins-ui.js"></script>

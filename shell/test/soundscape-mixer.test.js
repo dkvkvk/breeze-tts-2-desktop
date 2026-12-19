@@ -244,6 +244,32 @@ for (const format of ['wav', 'mp3']) {
   });
 }
 
+for (const [format, error, reason] of [
+  ['wav', { status: 409 }, 'full'],
+  ['mp3', { code: 'ENOSPC' }, 'write'],
+  ['wav', { code: 'OUTPUT_INDEX_UNSAFE', status: 409 }, 'index']
+]) {
+  test('soundscape: ' + reason + ' still returns the exact finished ' + format + ' without a false archive ID', async t => {
+    const { send, store, idle } = await host(t);
+    let attempted;
+    store.save = entry => {
+      attempted = entry;
+      throw Object.assign(new Error('private storage error'), error);
+    };
+    const response = await send(form({ format }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-VoiceTrack-Archive-Error'), reason);
+    assert.equal(response.headers.get('X-VoiceTrack-Output-Id'), null);
+    assert.equal(Number(response.headers.get('X-VoiceTrack-Duration-Sec')), attempted.durationSec);
+    assert.equal(attempted.srtText, srt);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.ok(bytes.length > 15000);
+    assert.deepEqual(bytes, attempted.audioBuffer);
+    await idle();
+    assert.equal(store.list().items.length, 0);
+  });
+}
+
 test('soundscape: shared render lock, invalid body and disconnected monitor all leave zero archives', async t => {
   const { send, store, renderLock, idle } = await host(t);
   renderLock.busy = true;

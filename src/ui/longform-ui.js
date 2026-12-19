@@ -2,6 +2,8 @@
 
 function generatedAudio(player) {
   let url = '';
+  const panel = player.closest('[data-panel]');
+  VoiceTrackCore.bus.on('page:changed', () => { if (panel?.hidden) player.pause(); });
   function clear() {
     player.pause();
     player.removeAttribute('src');
@@ -15,7 +17,7 @@ function generatedAudio(player) {
     url = VoiceTrackCore.blobRegistry.create(blob, "audio");
     player.src = url;
     player.hidden = false;
-    player.play().catch(() => {});
+    if (!panel?.hidden) player.play().catch(() => {});
   }
   return { clear, listen };
 }
@@ -122,9 +124,17 @@ function bindLongform() {
     saveDraft.disabled = importing || !pieces.length;
     go.textContent = canResume() ? '继续生成' : sameSettings() ? '已生成' : job ? '重新生成' : '开始生成';
 
-    const hasAudio = sameSettings() && Boolean(job.hasPrefix);
+    const matches = sameSettings();
+    const hasAudio = matches && Boolean(job.hasPrefix);
     wave.disabled = subtitles.disabled = playAll.disabled = !hasAudio;
     if (mp3) mp3.disabled = !hasAudio;
+    const stale = Boolean(job) && !matches && !submitting;
+    list.hidden = progress.hidden = stale;
+    if (stale) {
+      if (!player.hidden) clearPlayer();
+      status.textContent = '文稿或配音设置已更改，请重新生成。恢复原设置后可继续使用上次的录音。';
+    } else if (job && !submitting) showProgress();
+    else if (submitting) status.textContent = '正在提交任务…';
   }
 
   function makeRows(segmentTexts) {
@@ -142,10 +152,11 @@ function bindLongform() {
       preview.textContent = '试听';
       preview.setAttribute('aria-label', '试听第 ' + (index + 1) + ' 段');
       preview.onclick = async () => {
-        if (!job) return;
+        if (!sameSettings()) return;
+        const current = job.id;
         try {
           const blob = await (await req(api + '/' + job.id + '/preview/' + index)).blob();
-          listen(blob);
+          if (job?.id === current && sameSettings()) listen(blob);
         } catch (error) { toast(error.message); }
       };
       const redo = document.createElement('button');
@@ -161,7 +172,10 @@ function bindLongform() {
   }
 
   function showProgress(overrideMessage) {
-    if (!job) return;
+    if (!sameSettings()) {
+      if (overrideMessage) status.textContent = overrideMessage;
+      return;
+    }
     const readySet = new Set(job.readySegments || []);
     const total = jobPieces.length || job.total || 1;
     const doneCount = readySet.size;
@@ -175,7 +189,7 @@ function bindLongform() {
       } else if (job.state === 'queued') {
         msg = '排队等待推理中…（已完成 ' + doneCount + ' / ' + total + ' 段）';
       } else if (job.state === 'complete') {
-        msg = '全部 ' + total + ' 段已生成并保存在本机，可随时试听或导出。';
+        msg = '全部 ' + total + ' 段已生成。' + (job.archiveWarning || '可随时试听或导出。');
       } else if (job.state === 'canceled') {
         msg = '已停止，已保留 ' + doneCount + ' 个完整片段。';
       } else if (job.state === 'failed') {
@@ -211,7 +225,6 @@ function bindLongform() {
       job = next;
       if (!isBusy()) setStatus('ok', '就绪');
       refresh();
-      showProgress();
     } catch (error) {
       if (!job || job.id !== id || submitting) return;
       showProgress('暂时无法读取进度：' + error.message);
@@ -223,7 +236,8 @@ function bindLongform() {
     if (QuickSpeech.busy()) { toast('已有合成任务，完成或停止后再生成。'); return; }
     if (importing || submitting || locking || isBusy() || !pieces.length) return;
     const settings = inputs();
-    if (segmentSeeds.length !== pieces.length) segmentSeeds = pieces.map(() => undefined);
+    if (redoSegment !== null && !sameSettings()) return;
+    if (!sameSettings() || segmentSeeds.length !== pieces.length) segmentSeeds = pieces.map(() => undefined);
     if (redoSegment !== null) {
       segmentSeeds[redoSegment] = Math.floor(Math.random() * 999999) + 1;
     }
@@ -255,7 +269,6 @@ function bindLongform() {
     clearPlayer();
     QuickSpeech.resetPlayback();
     $('b-result').hidden = false;
-    if (!revising && !resuming) makeRows(pieces);
     refresh();
     setStatus('busy', '正在生成长文');
 
@@ -268,7 +281,7 @@ function bindLongform() {
       });
       job = await res.json();
       jobKey = settingsKey();
-      if (jobPieces.length !== pieces.length) makeRows(pieces);
+      if (!revising || jobPieces.length !== pieces.length) makeRows(pieces);
       try { localStorage.setItem(STORAGE_KEY, job.id); } catch (e) {}
     } catch (error) {
       errMsg = error.message;
@@ -276,7 +289,7 @@ function bindLongform() {
     } finally {
       submitting = false;
       refresh();
-      showProgress(errMsg);
+      if (errMsg) showProgress(errMsg);
       schedulePoll();
     }
   }
@@ -303,15 +316,16 @@ function bindLongform() {
       }
       name = meta?.title || record.title || 'breeze-单音色长文';
       job = record;
-      jobKey = settingsKey();
+      segmentSeeds = spec.segments.map(segment => segment.seed);
+      jobKey = JSON.stringify({ ...inputs(), voiceId: role.voiceId || '' });
       makeRows(spec.segments.map(s => s.text));
       $('b-result').hidden = false;
       refresh();
-      showProgress();
       schedulePoll();
     } catch (e) { /* Ignore offline/missing history on initial boot. */ }
   }
 
+  VoiceTrackCore.bus.on('voices:changed', refresh);
   text.addEventListener('input', refresh);
   instruction.addEventListener('input', refresh);
   voice.addEventListener('change', refresh);
@@ -424,7 +438,6 @@ function bindLongform() {
     finally {
       submitting = false;
       refresh();
-      showProgress();
       schedulePoll();
     }
   };
@@ -446,10 +459,11 @@ function bindLongform() {
   }
 
   playAll.onclick = async () => {
-    if (!job) return;
+    if (!sameSettings()) return;
+    const current = job.id;
     try {
       const blob = await exportOutput('wav');
-      listen(blob);
+      if (job?.id === current && sameSettings()) listen(blob);
     } catch (error) { toast(error.message); }
   };
   wave.onclick = () => downloadOutput('wav');

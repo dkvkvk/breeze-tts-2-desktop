@@ -60,6 +60,134 @@ async function exerciseStudio() {
     master.open = false;
   } catch (error) { verify('精修台操作', false, error.stack); }
 
+  // Keep the real Web Audio queue and media controls. Supply predictable PCM
+  // so the fetch can finish several seconds before the last node ends.
+  const save = VoiceTrackOutputs.save;
+  const startNode = AudioBufferSourceNode.prototype.start;
+  const active = new Set();
+  const saved = [];
+  try {
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      active.add(this);
+      this.addEventListener('ended', () => active.delete(this));
+      return startNode.apply(this, args);
+    };
+    VoiceTrackOutputs.save = async item => { saved.push(item); return item; };
+    const pcm = new Uint8Array(48000 * 4);
+    let response;
+    window.fetch = (url, options) => url === '/api/speech' ? Promise.resolve(response) : original(url, options);
+    const generate = body => {
+      response = new Response(body, { headers: { 'Content-Type': 'audio/pcm' } });
+      $('d-go').click();
+    };
+    const finished = () => !$('d-go').disabled;
+    switchTab('design');
+    $('d-text').value = '你好，欢迎试听。';
+    generate(pcm);
+    await wait(finished);
+    const stop = $('d-stop');
+    const queued = !stop.disabled && active.size > 0;
+    stop.click();
+    verify('快速配音合成后仍可停止排队的声音并保留成品',
+      queued && await wait(() => !active.size) && stop.disabled && saved[0]?.durationSec === 4);
+    generate(pcm);
+    await wait(finished);
+    const player = $('d-out').querySelector('audio');
+    await player.play();
+    const single = await wait(() => !active.size) && !player.paused && !stop.disabled;
+    switchTab('direct');
+    verify('回放不叠音，切换模式暂停旧播放器', single && player.paused && await wait(() => stop.disabled));
+    switchTab('design');
+    let stream;
+    generate(new ReadableStream({ start(controller) { stream = controller; controller.enqueue(pcm); } }));
+    const live = await wait(() => active.size > 0);
+    switchTab('outputs');
+    stream.enqueue(pcm);
+    stream.close();
+    verify('切页停止试听，后台继续生成并归档全部音频',
+      live && await wait(finished) && await wait(() => !active.size) && saved[2]?.durationSec === 8);
+    switchTab('design');
+    generate(new Uint8Array());
+    verify('空响应提示失败且不归档', await wait(finished) && saved.length === 3 &&
+      $('d-out').querySelector('[data-k="st"]').textContent === '失败' && stop.disabled);
+    VoiceTrackOutputs.save = save;
+    const previous = window.fetch;
+    const pending = $('out-pending-list');
+    const count = pending.childElementCount;
+    window.fetch = (url, options) => url === '/local/outputs' && options?.method === 'POST'
+      ? Promise.resolve(Response.json({ error: '成品库已满，本次未归档。' }, { status: 409 }))
+      : previous(url, options);
+    generate(pcm);
+    await wait(() => pending.childElementCount === count + 1);
+    const retained = $('d-out').querySelector('audio').src;
+    generate(pcm.slice(0, 48000));
+    await wait(() => pending.childElementCount === count + 2);
+    verify('快速配音连续满库时两份录音独立暂存，当前仍可下载',
+      retained && retained !== $('d-out').querySelector('audio').src &&
+      pending.childElementCount === count + 2 && pending.textContent.includes('已暂存到本机') &&
+      !$('d-out').querySelector('button').hidden && $('d-out').textContent.includes('未归档'));
+    $('d-stop').click();
+  } catch (error) { verify('快速配音试听', false, error.stack); }
+  finally {
+    window.fetch = original;
+    VoiceTrackOutputs.save = save;
+    AudioBufferSourceNode.prototype.start = startNode;
+    $('d-text').value = '';
+    $('d-out').replaceChildren();
+    switchTab('outputs');
+  }
+
+  const lastJob = localStorage.getItem('voicetrack.longform.jobId');
+  try {
+    let identity;
+    const savedVoice = { id: '', saved: true };
+    window.fetch = async (url, options) => {
+      if (url === '/api/voices' && options?.method === 'POST') {
+        identity = options.body;
+        savedVoice.id = identity.get('name');
+        savedVoice.metadata = JSON.parse(identity.get('metadata'));
+        return Response.json(savedVoice);
+      }
+      if (url === '/api/voices') return Response.json([savedVoice]);
+      if (url === '/api/v1/jobs' && options?.method === 'POST') return Response.json({
+        id: 'selftest-longform', readySegments: [0], hasPrefix: true, state: 'complete'
+      });
+      return original(url, options);
+    };
+    switchTab('clone');
+    document.querySelector('#c-src [data-mode="upload"]').click();
+    const upload = new DataTransfer();
+    upload.items.add(new File([BreezeAudio.encodeWav(new Float32Array(96000))], '旁白.wav'));
+    $('c-file').files = upload.files;
+    $('c-name').value = '清晨旁白';
+    $('c-reftext').value = '天亮了。';
+    await $('c-save').onclick();
+    verify('克隆保存中文名并选中刚保存的音色', /^[a-zA-Z0-9_-]+$/.test(savedVoice.id) &&
+      savedVoice.metadata?.display_name === '清晨旁白' && $('c-voice').value === savedVoice.id &&
+      identity.get('ref_text') === '天亮了。' && identity.get('ref_audio').size > 44);
+    switchTab('longform');
+    const edit = value => {
+      $('b-text').value = value;
+      $('b-text').dispatchEvent(new Event('input'));
+    };
+    edit('天亮了。');
+    await $('b-go').onclick();
+    const ready = !$('b-list').hidden && !$('b-wav').disabled;
+    edit('天黑了。');
+    const stale = $('b-list').hidden && $('b-wav').disabled && $('b-status').textContent.includes('已更改');
+    edit('天亮了。');
+    verify('长文改稿后隐藏旧录音，恢复原稿后可再次导出', ready && stale &&
+      !$('b-list').hidden && !$('b-wav').disabled && $('b-status').textContent.includes('已生成'));
+  } catch (error) { verify('录音克隆与长文编辑', false, error.stack); }
+  finally {
+    if (lastJob === null) localStorage.removeItem('voicetrack.longform.jobId');
+    else localStorage.setItem('voicetrack.longform.jobId', lastJob);
+    window.fetch = original;
+    $('c-file').value = $('c-name').value = $('c-reftext').value = $('b-text').value = '';
+    document.querySelector('#c-src [data-mode="library"]').click();
+    switchTab('outputs');
+  }
+
   const payload = new DataTransfer();
   payload.items.add(new File(['测试段落。'], '本地文档.txt'));
   payload.items.add(new File(['测试音频'], '本地参考.wav'));
@@ -130,6 +258,17 @@ async function exerciseStudio() {
     preview.click();
     await wait(() => !preview.disabled);
     verify('试听换句重新推理', plays === 3 && calls === 2);
+    switchTab('direct');
+    $('r-voice').value = 'fixture-host';
+    $('r-text').value = '归档音色检查';
+    const archived = new Promise(resolve => {
+      const off = VoiceTrackCore.bus.on('outputs:saved', item => { off(); resolve(item.voice); });
+      setTimeout(() => { off(); resolve(''); }, 3000);
+    });
+    $('r-go').click();
+    $('r-voice').value = 'fixture-reader';
+    switchTab('library');
+    verify('选音色表演归档使用点击生成时的音色名', await archived === '林夏');
     const mic = $('lib-mic').querySelector('button');
     mic.click();
     await wait(() => !mic.disabled);
