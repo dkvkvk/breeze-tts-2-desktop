@@ -56,7 +56,8 @@ function snapshot(dir) {
 function transfer(source, backup, target) {
   const nsis = fs.readFileSync(path.join(repo, 'shell/build/installer.nsh'), 'utf8');
   for (const [action, from, to] of [['Stage', source, backup], ['Restore', backup, target]]) {
-    const pattern = new RegExp('^\\s*!insertmacro VoiceTrack' + action + ' "([\\w.-]+)"', 'gm');
+    assert.ok(nsis.includes('!insertmacro VoiceTrackItems VoiceTrack' + action));
+    const pattern = /^\s*!insertmacro \$\{ACTION\} "([\w.-]+)"/gm;
     for (const [, name] of nsis.matchAll(pattern)) {
       assert.ok(name !== '.' && name !== '..');
       const file = path.join(from, name);
@@ -120,6 +121,8 @@ for (const version of Object.keys(previous)) {
     fs.copyFileSync(path.join(old, 'shell/presets/voicetrack-narrator.breeze'), path.join(source, voice));
     fs.copyFileSync(path.join(old, 'shell/presets/voicetrack-elder.breeze'), path.join(source, 'voices/voicetrack-elder.breeze'));
     const metadata = { 'voicetrack-narrator': { displayName: '林夏', tags: ['旁白'], favorite: true } };
+    fs.mkdirSync(path.join(source, 'cache/IndexedDB'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'cache/IndexedDB/profile-marker'), version);
     if (version !== '2.9.1') fs.writeFileSync(path.join(source, 'voices-meta.json'), JSON.stringify(metadata));
     const bundled = read(path.join(old, 'plugins/registry.json')).plugins;
     assert.equal(bundled.length, version === '2.9.1' ? 4 : 6);

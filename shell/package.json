@@ -9,6 +9,7 @@
   "scripts": {
     "check": "node check.js",
     "test:upgrade": "node --test test/upgrade-compat.cjs",
+    "test:installer": "node --test test/installer-acceptance.cjs",
     "test": "npm run check && npm run build:mcp && npm run build:cli && node --test test/*.test.js",
     "build:mcp": "node build-mcp.js",
     "build:cli": "node build-cli.js",

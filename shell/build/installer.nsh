@@ -26,6 +26,30 @@
 !ifndef BUILD_UNINSTALLER
 Var UpgradeSource
 Var UpgradeBackup
+Var UpgradeActive
+Var RollbackBlocked
+
+; One manifest for protection, conflict checks, restoration and rollback.
+!macro VoiceTrackItems ACTION
+  !insertmacro ${ACTION} "models"
+  !insertmacro ${ACTION} "voices"
+  !insertmacro ${ACTION} "voices-meta.json"
+  !insertmacro ${ACTION} "design-presets.json"
+  !insertmacro ${ACTION} "model-path.txt"
+  !insertmacro ${ACTION} "chapter-jobs"
+  !insertmacro ${ACTION} "ai-provider.json"
+  !insertmacro ${ACTION} "runtime-settings.json"
+  !insertmacro ${ACTION} "synth-settings.json"
+  !insertmacro ${ACTION} "cast-sheets.json"
+  !insertmacro ${ACTION} "lexicon.json"
+  !insertmacro ${ACTION} "watch-config.json"
+  !insertmacro ${ACTION} "plugins"
+  !insertmacro ${ACTION} "plugin-data"
+  !insertmacro ${ACTION} "outputs"
+  ; Chromium stores IndexedDB metadata AND external audio blobs here.
+  !insertmacro ${ACTION} "cache"
+  !insertmacro ${ACTION} "logs"
+!macroend
 
 !macro VoiceTrackStage ITEM
   ${If} ${FileExists} "$UpgradeSource\${ITEM}"
@@ -38,19 +62,79 @@ Var UpgradeBackup
   ${EndIf}
 !macroend
 
-!macro VoiceTrackRestore ITEM TARGET
+!macro VoiceTrackCheckTarget ITEM
   ${If} ${FileExists} "$UpgradeBackup\${ITEM}"
-    ${If} ${FileExists} "${TARGET}\${ITEM}"
-      Goto restore_failed
-    ${EndIf}
-    ClearErrors
-    Rename "$UpgradeBackup\${ITEM}" "${TARGET}\${ITEM}"
-    IfErrors restore_failed
+  ${AndIf} ${FileExists} "$INSTDIR\${ITEM}"
+    Goto restore_failed
   ${EndIf}
 !macroend
 
+!macro VoiceTrackRestore ITEM
+  ${If} ${FileExists} "$UpgradeBackup\${ITEM}"
+    ClearErrors
+    Rename "$UpgradeBackup\${ITEM}" "$INSTDIR\${ITEM}"
+    IfErrors restore_failed
+    Push "${ITEM}"
+  ${EndIf}
+!macroend
+
+!macro VoiceTrackUndo ITEM
+  ${If} ${FileExists} "$UpgradeBackup\${ITEM}"
+    ClearErrors
+    Rename "$UpgradeBackup\${ITEM}" "$UpgradeSource\${ITEM}"
+    ${If} ${Errors}
+      StrCpy $RollbackBlocked "yes"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; electron-builder defines APP_EXECUTABLE_FILENAME after including this file.
+!macro VoiceTrackCallbacks
+Function VoiceTrackRollback
+  ; Never merge an earlier interrupted upgrade, or write into an uninstalled tree.
+  ${If} $UpgradeActive != "yes"
+    Return
+  ${EndIf}
+  StrCpy $UpgradeActive ""
+  ${IfNot} ${FileExists} "$UpgradeSource\${APP_EXECUTABLE_FILENAME}"
+  ${AndIfNot} ${FileExists} "$UpgradeSource\Breeze TTS 2.exe"
+    Return
+  ${EndIf}
+  StrCpy $RollbackBlocked ""
+  !insertmacro VoiceTrackItems VoiceTrackUndo
+  ${If} $RollbackBlocked == ""
+    Delete "$UpgradeBackup\.voicetrack-upgrade"
+    RMDir "$UpgradeBackup"
+  ${EndIf}
+FunctionEnd
+
+Function .onInstFailed
+  Call VoiceTrackRollback
+FunctionEnd
+
+Function .onGUIEnd
+  Call VoiceTrackRollback
+FunctionEnd
+!macroend
+
+; NSIS Quit does not invoke .onInstFailed in silent mode. Check the result
+; before electron-builder exits on a failed previous-version uninstall.
+!macro customUnInstallCheck
+  ${If} ${Errors}
+  ${OrIf} $R0 != 0
+    Call VoiceTrackRollback
+    MessageBox MB_OK|MB_ICONSTOP "旧版卸载未完成，已停止升级。请退出旧版后重试，并保留尚未恢复的备份目录：$UpgradeBackup" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+!macroend
+
+!macro customUnInstallCheckCurrentUser
+  !insertmacro customUnInstallCheck
+!macroend
+
 !macro customHeader
-  ; This hidden section runs only after installation is chosen, before the old uninstaller.
+  !insertmacro VoiceTrackCallbacks
   Section "-Protect voice and model data"
     ReadRegStr $UpgradeSource SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
     ${If} $UpgradeSource == ""
@@ -73,33 +157,45 @@ Var UpgradeBackup
       FileOpen $R0 "$UpgradeBackup\.voicetrack-upgrade" w
       IfErrors protect_failed
       FileClose $R0
+      StrCpy $UpgradeActive "yes"
     ${Else}
       StrCpy $UpgradeBackup ""
       Goto protect_done
     ${EndIf}
 
-    !insertmacro VoiceTrackStage "models"
-    !insertmacro VoiceTrackStage "voices"
-    !insertmacro VoiceTrackStage "voices-meta.json"
-    !insertmacro VoiceTrackStage "design-presets.json"
-    !insertmacro VoiceTrackStage "model-path.txt"
-    !insertmacro VoiceTrackStage "chapter-jobs"
-    !insertmacro VoiceTrackStage "ai-provider.json"
-    !insertmacro VoiceTrackStage "runtime-settings.json"
-    !insertmacro VoiceTrackStage "synth-settings.json"
-    !insertmacro VoiceTrackStage "cast-sheets.json"
-    !insertmacro VoiceTrackStage "lexicon.json"
-    !insertmacro VoiceTrackStage "watch-config.json"
-    !insertmacro VoiceTrackStage "plugins"
-    ; Includes plugin-data\ai-director\projects and all saved Takes.
-    !insertmacro VoiceTrackStage "plugin-data"
-    ; The library directory includes waveform peak caches beside audio files.
-    !insertmacro VoiceTrackStage "outputs"
-    !insertmacro VoiceTrackStage "logs"
+    ; A directory rename cannot restore data to another volume.
+    StrCpy $R0 "$UpgradeSource" 2
+    StrCpy $R1 "$INSTDIR" 2
+    ${If} $R0 != $R1
+      Call VoiceTrackRollback
+      MessageBox MB_OK|MB_ICONSTOP "无法跨盘转移已有数据，请选择原安装位置。" /SD IDOK
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    ; Stage only after the existing process has released Chromium's files.
+    !ifdef nsProcess::FindProcess
+      ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
+      ${If} $R0 == 0
+        Sleep 1500
+        ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
+        ${If} $R0 == 0
+          Call VoiceTrackRollback
+          MessageBox MB_OK|MB_ICONSTOP "请先保存待处理作品并完全退出声轨工坊，再重试升级。" /SD IDOK
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+      ${EndIf}
+    !endif
+    !insertmacro VoiceTrackItems VoiceTrackStage
     Goto protect_done
 
     protect_failed:
-      MessageBox MB_OK|MB_ICONSTOP "无法保护全部升级数据。请退出旧应用后重试。已暂存的数据可在此找回：$UpgradeBackup" /SD IDOK
+      Call VoiceTrackRollback
+      ${If} ${FileExists} "$UpgradeBackup\.voicetrack-upgrade"
+        MessageBox MB_OK|MB_ICONSTOP "无法保护全部升级数据。请保留原目录和备份，检查文件占用后重试。备份位置：$UpgradeBackup" /SD IDOK
+      ${Else}
+        MessageBox MB_OK|MB_ICONSTOP "无法保护全部升级数据。已停止安装，请退出旧应用后重试。" /SD IDOK
+      ${EndIf}
       SetErrorLevel 2
       Quit
     protect_done:
@@ -107,31 +203,31 @@ Var UpgradeBackup
 !macroend
 
 !macro customInstall
+  StrCpy $UpgradeActive ""
   ${If} $UpgradeBackup != ""
-    !insertmacro VoiceTrackRestore "models" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "voices" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "voices-meta.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "design-presets.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "model-path.txt" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "chapter-jobs" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "ai-provider.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "runtime-settings.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "synth-settings.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "cast-sheets.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "lexicon.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "watch-config.json" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "plugins" "$INSTDIR"
-    ; Restore plugin data as a unit including the AI Director project folders.
-    !insertmacro VoiceTrackRestore "plugin-data" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "outputs" "$INSTDIR"
-    !insertmacro VoiceTrackRestore "logs" "$INSTDIR"
+    ; Record only successful moves. On failure, put these items back without
+    ; touching any pre-existing or newly created files in the destination.
+    Push ""
+    !insertmacro VoiceTrackItems VoiceTrackCheckTarget
+    !insertmacro VoiceTrackItems VoiceTrackRestore
+    clear_restore_stack:
+      Pop $R0
+      StrCmp $R0 "" +2
+      Goto clear_restore_stack
     Delete "$UpgradeBackup\.voicetrack-upgrade"
     RMDir "$UpgradeBackup"
   ${EndIf}
   Goto restore_done
 
   restore_failed:
-    MessageBox MB_OK|MB_ICONSTOP "安装后未能恢复全部数据。剩余数据仍在：$UpgradeBackup" /SD IDOK
+    Pop $R0
+    ${If} $R0 != ""
+      ${IfNot} ${FileExists} "$UpgradeBackup\$R0"
+        Rename "$INSTDIR\$R0" "$UpgradeBackup\$R0"
+      ${EndIf}
+      Goto restore_failed
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONSTOP "安装后未能恢复全部数据。请勿覆盖同名文件，尚未恢复的数据保留在：$UpgradeBackup" /SD IDOK
     SetErrorLevel 2
     Quit
   restore_done:

@@ -50,6 +50,8 @@ npm run selftest:offline
 
 在具有三个历史版本提交的本地仓库中，从 `shell` 执行 `npm run test:upgrade`。该套件使用固定的 Git 对象生成旧工程，在隔离目录中模拟安装器清单的数据转移，再由当前源码打开。普通浅克隆缺少历史对象时，此套件会明确失败。详见 [3.1.1 验证记录](verification-3.1.1.md)。
 
+在 Windows 上可将 `MAKENSIS` 指向已有的 `makensis.exe` 绝对路径，从 `shell` 运行 `npm run test:installer`。它编译[专用验收程序](../shell/test/installer-acceptance.cjs)，将注册表路径改为随机测试目录，通过文件占用、冲突和中断检查数据恢复。隐藏的 Electron 窗口会写入真实 IndexedDB 文件，退出后重新打开并点击重试。脚本不启动产品安装器，不调用旧版卸载程序。完整安装仍需在可还原的 Windows 虚拟机单独验证。
+
 [GitHub Actions 构建工作流](../.github/workflows/build.yml)下载上游 `v0.1.3` Windows x64 Vulkan 运行时，执行 `npm ci`、`npm test` 和 `npm run dist`，再静默安装并运行首次启动自检。产物 `VoiceTrackStudio-Setup` 包含安装包和 `SHA256SUMS.txt`。以 `v` 开头的 Git 标签会触发产物上传到对应 Release。
 
 如需本地构建，将准备好的运行时放入 `shell/runtime/`，在 Windows 下运行 `npm run dist`。优先选择纯 ASCII 字符的源码路径，便于使用 Electron 和 NSIS 工具。
