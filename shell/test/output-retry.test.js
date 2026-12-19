@@ -37,7 +37,8 @@ async function fixture(t) {
     window, TextEncoder, btoa, document: { querySelector: () => null },
     VoiceTrackCore: { bus: { emit() {} } },
     fetch: async (route, init) => {
-      const kind = init.method === 'POST' ? (route.endsWith('/srt') ? 'subtitle' : 'audio') : 'lookup';
+      const kind = init.method === 'POST' ? (route.endsWith('/srt') ? 'subtitle' : 'audio') :
+        route.endsWith('/audio') ? 'verify' : 'lookup';
       requests.push(kind);
       if (fault.reject === kind) return Response.json({ error: 'disk full' }, { status: 400 });
       const response = await fetch('http://127.0.0.1:' + port + route, {
@@ -91,7 +92,7 @@ for (const kind of ['audio', 'subtitle']) {
     const result = await retry(pending[0]);
     assert.equal(result.item.id, item.id);
     assert.equal(result.reason, '');
-    assert.deepEqual(requests, kind === 'audio' ? ['lookup', 'subtitle'] : ['subtitle']);
+    assert.deepEqual(requests, kind === 'audio' ? ['lookup', 'verify', 'subtitle'] : ['verify', 'subtitle']);
     if (kind === 'subtitle') assert.equal(rename.mock.callCount(), 0);
     assert.equal(fs.statSync(store.resolveAudio(item.id).filePath).mtimeMs, before);
     assert.equal(store.list().items.length, 1);
@@ -111,10 +112,41 @@ test('subtitle-only retries cannot overwrite edits or resurrect deleted audio', 
   assert.equal(fs.readFileSync(store.resolveSrt(id).filePath, 'utf8'), '手动修改的字幕');
   store.remove(id);
   assert.match((await retry(pending[0])).reason, /不存在/);
-  assert.deepEqual(requests, ['subtitle', 'subtitle']);
+  assert.deepEqual(requests, ['verify', 'subtitle', 'verify']);
   assert.equal(store.list().items.length, 0);
   assert.equal(pending.length, 1);
 });
+
+for (const scenario of ['subtitle', 'lost audio', 'lost audio without captions']) {
+  test('retry preserves the take when archived bytes changed: ' + scenario, async t => {
+    const { store, save, retry, pending, requests, fault } = await fixture(t);
+    if (scenario === 'subtitle') fault.reject = 'subtitle';
+    else fault.lose = 'audio';
+    const captions = scenario !== 'lost audio without captions';
+    await save({ ...payload, srtText: captions ? srtText : '' });
+    const [row] = store.list().items;
+    const file = store.resolveAudio(row.id).filePath;
+    fault.lose = fault.reject = null;
+    requests.length = 0;
+    for (const replacement of [Buffer.alloc(audioBuffer.length, 65), Buffer.alloc(0)]) {
+      fs.writeFileSync(file, replacement);
+      const result = await retry(pending[0]);
+      assert.match(result.reason, /音频.*不匹配|音频.*不一致/);
+      assert.ok(!result.item || result.item.srtFailed);
+      assert.equal(store.resolveSrt(row.id), null);
+      assert.deepEqual(fs.readFileSync(file), replacement);
+    }
+    assert.equal(requests.includes('audio'), false);
+    assert.equal(requests.includes('subtitle'), false);
+    assert.equal(pending.length, 1);
+    fs.writeFileSync(file, audioBuffer);
+    const recovered = await retry(pending[0]);
+    assert.equal(recovered.item.id, row.id);
+    assert.equal(recovered.reason, '');
+    assert.equal(!!store.resolveSrt(row.id), captions);
+    assert.equal(store.list().items.length, 1);
+  });
+}
 
 test('concurrent retries share a single output, different attempts with identical audio stay independent', async t => {
   const { store, save, retry, pending, fault } = await fixture(t);

@@ -26,6 +26,35 @@
     toast(reason + '请先下载新作品。', { duration: 7000 });
   }
 
+  // Index metadata can outlive the file it describes. Compare local bytes
+  // in bounded chunks before attaching captions or clearing a pending take.
+  async function sameAudio(id, blob) {
+    if (!blob?.size) return false;
+    const res = await fetch(outputRoute(id) + '/audio', { method: 'GET', cache: 'no-store' });
+    if (!res.ok) {
+      await res.body?.cancel();
+      if (res.status === 404) throw new Error('原成品不存在或音频暂不可用，请恢复原文件后重试。');
+      throw new Error('无法核对原音频，请稍后重试。');
+    }
+    const reader = res.body.getReader();
+    let offset = 0;
+    try {
+      const length = res.headers.get('Content-Length');
+      if (length !== null && Number(length) !== blob.size) return false;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) return offset === blob.size;
+        const end = offset + value.length;
+        if (end > blob.size) return false;
+        const expected = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+        for (let i = 0; i < value.length; i++) if (value[i] !== expected[i]) return false;
+        offset = end;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+
   // Older pending records have no archive ID. A title alone is never enough
   // to associate a subtitle with an existing output.
   async function existingOutput(take) {
@@ -41,12 +70,10 @@
       return known[0];
     }
     if (take.archiveKey || !/音频已归档|无法确认归档/.test(take.reason)) return null;
-    const bytes = new Uint8Array(await take.audioBlob.arrayBuffer());
     let match;
     for (const row of items) {
-      if (row.format !== take.format || row.source !== take.source || row.bytes !== bytes.length) continue;
-      const data = new Uint8Array(await (await request(outputRoute(row.id) + '/audio')).arrayBuffer());
-      if (bytes.length !== data.length || !bytes.every((value, i) => value === data[i])) continue;
+      if (row.format !== take.format || row.source !== take.source || row.bytes !== take.audioBlob.size) continue;
+      if (!await sameAudio(row.id, take.audioBlob)) continue;
       if (match) throw new Error('存在多条相同的音频，无法确定对应作品。请下载暂存文件核对。');
       match = row;
     }
@@ -90,6 +117,15 @@
   async function archive(payload, retry) {
     const { srtText } = payload;
     let item = retry ? await existingOutput(payload) : null;
+    if (item && (payload.outputId || item.archiveKey === (payload.archiveKey || payload.id))) {
+      try {
+        if (!await sameAudio(item.id, payload.audioBlob)) {
+          return { item: null, reason: '原音频与暂存录音不一致，已保留暂存。请下载核对或恢复原文件。' };
+        }
+      } catch (error) {
+        return { item: null, reason: error.message || '无法核对原音频，已保留暂存。' };
+      }
+    }
     if (!item) {
       const result = await postAudio(payload);
       if (!result.item) return result;

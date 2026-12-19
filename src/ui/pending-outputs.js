@@ -70,11 +70,22 @@
 
   function render() {
     host.hidden = entries.size === 0;
-    const rows = [...entries.values()].sort((a, b) => b.created - a.created).map(take => {
-      const name = take.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60) + '-' + take.id.slice(0, 8);
+    const created = take => Number.isFinite(take.created) ? take.created : 0;
+    const rows = [...entries.values()].sort((a, b) => created(b) - created(a)).map(take => {
+      // Treat each restored row independently. Never write repaired defaults
+      // back to the database or mistake a missing attachment for a success.
+      const title = typeof take.title === 'string' && take.title.trim() || '未命名作品';
+      const format = ['wav', 'mp3'].includes(take.format) ? take.format : '';
+      const audio = take.audioBlob instanceof Blob && take.audioBlob.size > 0;
+      const captions = typeof take.srtText === 'string' && !!take.srtText.trim();
+      const valid = audio && format && typeof take.id === 'string' &&
+        typeof take.srtText === 'string' && (!take.outputId || captions) &&
+        typeof take.reason === 'string';
+      const id = typeof take.id === 'string' ? take.id.slice(0, 8).replace(/[^\w-]/g, '_') : 'unknown';
+      const name = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60) + '-' + id;
       const button = (text, onclick) => el('button', { type: 'button', class: 'btn btn-sm', onclick }, text);
       const running = busy.has(take.id);
-      const subtitles = take.outputId || (!take.archiveKey && take.reason?.includes('音频已归档'));
+      const subtitles = take.outputId || (!take.archiveKey && typeof take.reason === 'string' && take.reason.includes('音频已归档'));
       const retryButton = button(running ? '正在重试…' : subtitles ? '只重试字幕' : '重试归档', () => retry(take));
       retryButton.classList.add('btn-primary', 'out-retry');
       retryButton.disabled = running;
@@ -92,14 +103,16 @@
       });
       remove.disabled = running;
       const warning = take.memoryOnly ? '仅在当前窗口保留，关闭前请下载' : '已暂存到本机';
+      const detail = valid ? take.reason : '暂存记录不完整，已暂停重试。请先下载仍可用的文件。';
       return el('div', { class: 'out-pending-row' },
-        el('strong', {}, take.title),
-        el('small', {}, [take.source, new Date(take.created).toLocaleString(), take.reason, warning].join(' · ')),
+        el('strong', {}, title),
+        el('small', {}, [typeof take.source === 'string' && take.source,
+          created(take) && new Date(take.created).toLocaleString(), detail, warning].filter(Boolean).join(' · ')),
         el('div', { class: 'btn-row' },
-          button('下载 ' + take.format.toUpperCase(), () => downloadBlob(take.audioBlob, name + '.' + take.format)),
-          take.srtText && button('下载 SRT', () =>
+          audio && button('下载 ' + (format.toUpperCase() || '音频'), () => downloadBlob(take.audioBlob, name + '.' + (format || 'bin'))),
+          captions && button('下载 SRT', () =>
             downloadBlob(new Blob([take.srtText], { type: 'text/plain;charset=utf-8' }), name + '.srt')),
-          !take.done && retryButton, remove));
+          valid && !take.done && retryButton, remove));
     });
     list.replaceChildren(...rows);
   }

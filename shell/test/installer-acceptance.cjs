@@ -68,7 +68,7 @@ function compile(root, mode) {
   const store = require('../outputs').createOutputsStore({ dataRoot: app });
   const item = store.save({ title: '已保存', audioBuffer: Buffer.from('first'), srtText: '原字幕' });
   store.update(item.id, { favorite: true });
-  store.save({ title: '只存音频', audioBuffer: Buffer.from('second') });
+  store.save({ title: '只存音频', audioBuffer: Buffer.alloc(180000, 42) });
   return { app, dir, backup: app + '.voicetrack-backup' };
 }
 
@@ -118,8 +118,10 @@ async function desktop() {
   for (const file of ['pending-outputs.js', 'outputs-ui.js']) {
     await inject(read(path.resolve(shell, '../src/ui', file)));
   }
-  const result = await inject('(' + exercisePage.toString() + ')(' + seed + ')');
-  assert.deepEqual(result, seed ? [2, 0] : [0, 1]);
+  const damaged = process.argv.includes('damaged');
+  const changed = process.argv.includes('changed');
+  const result = await inject('(' + exercisePage.toString() + ')(' + seed + ',' + damaged + ',' + changed + ')');
+  assert.deepEqual(result, seed || changed ? [2, 0] : [damaged ? 1 : 0, 1]);
   server.close();
   console.log('PENDING OK');
   app.quit();
@@ -143,7 +145,7 @@ function setupPage() {
   };
 }
 
-async function exercisePage(seed) {
+async function exercisePage(seed, damaged, changed) {
   const list = document.getElementById('out-pending-list');
   if (seed) {
     const existing = await (await fetch('/local/outputs')).json();
@@ -155,14 +157,48 @@ async function exercisePage(seed) {
     }
     if (list.textContent.includes('仅在当前窗口')) throw Error('IndexedDB write failed');
   } else {
+    if (damaged) {
+      await new Promise((resolve, reject) => {
+        const open = indexedDB.open('voicetrack-pending-outputs', 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('takes', 'readwrite');
+          tx.objectStore('takes').put({ id: crypto.randomUUID(), srtText: '残存的字幕' });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onabort = () => reject(tx.error);
+        };
+      });
+    }
     await VoiceTrackPending.restore();
-    if (list.childElementCount !== 2) throw Error('pending rows lost after upgrade');
-    for (const count of [2, 1]) {
+    if (list.querySelectorAll('.out-retry').length !== 2) throw Error('pending rows lost after upgrade');
+    if (changed) {
+      const find = () => [...list.children].find(row => row.querySelector('strong').textContent === '补字幕');
+      find().querySelector('.out-retry').click();
+      for (let i = 0; i < 150 && find()?.querySelector('.out-retry')?.disabled; i++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      if (!find()?.textContent.includes('不一致')) throw Error('mismatched audio accepted');
+      let original;
+      window.downloadBlob = blob => { original = blob; };
+      [...find().querySelectorAll('button')].find(b => b.textContent === '下载 WAV').click();
+      const bytes = new Uint8Array(await original.arrayBuffer());
+      if (bytes.length !== 180000 || !bytes.every(b => b === 42)) throw Error('original pending audio lost');
+      return [list.childElementCount, window.posts];
+    }
+    for (const count of damaged ? [3, 2] : [2, 1]) {
       list.querySelector('.out-retry').click();
       for (let i = 0; i < 150 && list.childElementCount === count; i++) {
         await new Promise(resolve => setTimeout(resolve, 20));
       }
       if (list.childElementCount !== count - 1) throw Error(list.textContent);
+    }
+    if (damaged) {
+      if (list.querySelector('.out-retry') || !list.textContent.includes('下载 SRT')) throw Error('unsafe recovery');
+      let saved;
+      window.downloadBlob = blob => { saved = blob; };
+      [...list.querySelectorAll('button')].find(b => b.textContent === '下载 SRT').click();
+      if (await saved.text() !== '残存的字幕') throw Error('lost remaining SRT');
     }
   }
   return [list.childElementCount, window.posts];
@@ -222,8 +258,19 @@ if (process.versions.electron) {
         assert.ok(!fs.existsSync(backup));
       }
       if (useDesktop) {
-        renderer(dir, 'restore');
         const store = require('../outputs').createOutputsStore({ dataRoot: app });
+        if (mode === 'interrupted') {
+          const id = store.list().items.find(row => row.title === '只存音频').id;
+          const file = store.resolveAudio(id).filePath;
+          const replacement = Buffer.alloc(180000, 42);
+          replacement[replacement.length - 1] = 0;
+          fs.writeFileSync(file, replacement);
+          renderer(dir, 'changed');
+          assert.deepEqual(fs.readFileSync(file), replacement);
+          assert.equal(store.resolveSrt(id), null);
+          fs.writeFileSync(file, Buffer.alloc(180000, 42));
+        }
+        renderer(dir, mode === 'abort' ? 'damaged' : 'restore');
         const rows = store.list().items;
         assert.equal(rows.length, 3);
         const item = rows.find(row => row.title === '新作品');
