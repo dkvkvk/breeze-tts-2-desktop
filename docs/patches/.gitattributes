@@ -1,2 +1,0 @@
-# An unchanged empty line in a unified diff is encoded as one space.
-*.patch text eol=lf whitespace=-blank-at-eol

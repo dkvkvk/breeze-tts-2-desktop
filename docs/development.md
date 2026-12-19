@@ -21,6 +21,8 @@ AI Agent 和脚本可参阅[本机 Agent 接入](agent-api.md)，包括角色音
 
 ## 本地开发
 
+界面源码统一维护在 `src/ui/`。`shell/ui/` 是构建时生成的副本，启动和打包脚本会重新同步。直接启动 Electron 前若改过界面，请先运行 `npm run sync-ui`，避免加载上次生成的文件。
+
 使用 Windows 和 Node.js 24。在 `shell` 目录运行以下命令。开发版默认使用 `shell/runtime/breeze-server.exe`，也可以将 `BREEZE_RUNTIME` 指向其他包含该程序的目录。启动后选择已有模型或通过界面下载。
 
 ```powershell
@@ -45,6 +47,8 @@ npm run selftest:offline
 更新文档截图时，可在同一次离线自检前将 `VOICETRACK_DOC_SCREENSHOTS` 设为已有的 `docs/screenshots` 绝对路径，运行时会用测试文稿刷新三张 1440×860 PNG。
 
 ## Windows 安装包
+
+当前验收记录见 [3.1.1 验证记录](verification-3.1.1.md)。[2.9.0 开发阶段](history/2.9.0-preview.md)和 [3.0.0 发布前](history/3.0.0-preview.md)的报告仅供追溯。
 
 宿主版本以 `shell/package.json` 为准。`node check.js` 检查锁文件的两处版本号，在 GitHub Actions 的版本标签构建中还会检查标签。发布前请同步[更新日志](../CHANGELOG.md)和首页的下载状态。各插件的独立版本见[插件说明](plugins.md)。
 
