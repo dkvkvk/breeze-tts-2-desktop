@@ -32,7 +32,7 @@ function fmtSize(b) {
 function setStatus(kind, text) {
   var s = $('status');
   s.className = 'status ' + (kind === 'busy' ? 'busy' : (kind === 'err' ? 'err' : 'ok'));
-  $('statusText').textContent = text;
+  $('statusText').textContent = text === '就绪' ? '模型就绪' : text;
 }
 
 /* ---------------- 页面切换（5 个侧栏入口 + 合并子模式条） ---------------- */
@@ -40,6 +40,7 @@ var PAGES = {
   design: ['快速配音', '文字捏声、选音色表演与录音克隆统一入口，单句边算边听。'],
   clone: ['快速配音', '上传或直录 3–15 秒获授权录音，即刻克隆人声并可存入音色库复用。'],
   direct: ['快速配音', '选择音色库中的声音，用自然语言精细指挥语气、语速与情绪。'],
+  tools: ['工具箱', '工具与插件'],
   convert: ['变声转换', '保留原录音的说话节奏，只换掉说话的人。'],
   outputs: ['成品库', '自动保存所有页面与插件生成的音频和字幕，随时回听与导出。'],
   library: ['音色库', '收藏、标记和试听音色，也可用麦克风录入已获授权的参考音频。'],
@@ -75,6 +76,8 @@ function renderSubtabs(group, activeName) {
   bar.hidden = false;
 }
 function switchTab(name) {
+  const main = document.querySelector('.main');
+  if (main.dataset.page !== name) window.scrollTo({top:0, behavior:'instant'});
   var group = findSubtabGroup(name);
   var activeNav = group ? group.navTab : name;
   Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b) {
@@ -86,6 +89,7 @@ function switchTab(name) {
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (p) {
     p.hidden = p.dataset.panel !== name;
   });
+  main.dataset.page = name;
   renderSubtabs(group, name);
   $('pageTitle').textContent = PAGES[name][0];
   $('pageDesc').textContent = PAGES[name][1];
@@ -98,8 +102,8 @@ function switchTab(name) {
 }
 
 function updateSideMeta(s) {
-  $('sideMeta').replaceChildren('v' + (s.version || '?'), document.createElement('br'),
-    (s.backend || '') + (s.serverPort ? ('　端口 ' + s.serverPort) : ''));
+  if (s.version) $('help-version').textContent = '当前版本：v' + s.version;
+  $('sideMeta').textContent = [s.backend, s.serverPort && '端口 ' + s.serverPort].filter(Boolean).join(' · ');
 }
 
 function showBackendRecovery(container, status, onRestart) {
@@ -215,7 +219,12 @@ function boot() {
 Array.prototype.forEach.call(document.querySelectorAll('.nav-item'), function (b) {
   b.onclick = function () { switchTab(b.dataset.tab); };
 });
-$('lib-refresh').onclick = function () { loadVoices().then(function () { toast('已刷新'); }); };
+$('lib-refresh').onclick = async function () {
+  this.disabled = true;
+  try { await loadVoices({ notify: true }); }
+  finally { this.disabled = false; }
+};
+Studio.bind();
 QuickSpeech.bind();
 bindConvertUI({ $, toast, speech: QuickSpeech });
 const { restoreLastJob: restoreLastLongform, origin: longformOrigin } = bindLongform();

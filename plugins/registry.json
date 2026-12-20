@@ -108,7 +108,7 @@
     {
       "id": "english-listening-studio",
       "name": "英语听力工坊",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "category": "英语学习",
       "author": "VoiceTrack Studio",
       "tabTitle": "英语听力",
@@ -137,13 +137,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 26001,
-          "sha256": "9c4b9d77d653fbd06aeec0bf9c393e1dd216f4e401c96ac252fcbfa3c4b795fc"
+          "bytes": 26157,
+          "sha256": "c8ad67405a030960c1e5ec7c6181a863c431a6b5e09bb742d6e897289f4bf066"
         },
         {
           "path": "plugin.json",
           "bytes": 569,
-          "sha256": "f67641196f793a22fd5076b566193ebef6789c0ed5ddace7892a1c35d22fa441"
+          "sha256": "fa24662e923d38060ab5209ef1f8f13d8d27f8cab779f57213f66169285850f3"
         }
       ]
     },
@@ -203,7 +203,7 @@
     {
       "id": "text-normalizer",
       "name": "中英文读音规范化",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "category": "文本预处理",
       "author": "VoiceTrack Studio",
       "tabTitle": "读音规范化",
@@ -228,13 +228,13 @@
         },
         {
           "path": "panel.js",
-          "bytes": 2095,
-          "sha256": "bf8b3612a8f94c2f1b1c05345af1d817f2e386672376a2493712767e41bc866b"
+          "bytes": 2334,
+          "sha256": "79c66265295316e44c56db2996d08d9663de0523d56af0e092174ef2dba3e584"
         },
         {
           "path": "plugin.json",
           "bytes": 686,
-          "sha256": "9c9317a77fe356bc11aa53b32dfdfde9640757846e870ca9b5e42906c34c595c"
+          "sha256": "0b32c08205fd10474098b8e444baf8e9f91fead13e613e846d10067eb5dbd514"
         },
         {
           "path": "server.js",
@@ -262,7 +262,7 @@
         {
           "path": "assets/assist.js",
           "bytes": 2218,
-          "sha256": "d80575c94dfd61239deeadeb41bee9e8ccb9a2cbb2fb30c54650cc10d81125e9"
+          "sha256": "376c226f368fb7c465f59c0f449e382baf558a2cabcfa9789618c31d7e688566"
         },
         {
           "path": "assets/cues.js",
@@ -291,8 +291,8 @@
         },
         {
           "path": "panel.html",
-          "bytes": 4542,
-          "sha256": "d244b93f4e812b1286d307c4472852cde841c821a58fbe3846446d75a8d30584"
+          "bytes": 4560,
+          "sha256": "ea9e33b4be056c0108a7f8b64c37f9d1db3e48a0252eac3dc370f98db921cbfc"
         },
         {
           "path": "panel.js",

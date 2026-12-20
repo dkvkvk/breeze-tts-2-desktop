@@ -2,7 +2,7 @@
 
 const { pipeline } = require('node:stream/promises');
 const { storedZip } = require('../zip-stream');
-const { json, readBody, readJson, streamFile, attachment } = require('./http-utils');
+const { json, readBody, readJson, streamFile, attachment, openDesktop } = require('./http-utils');
 const { trimWav, parseSrtCues } = require('../audio-export');
 
 module.exports = function createRoutes({ getOutputs, hooks }) {
@@ -12,8 +12,8 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
     const p = url.pathname;
     if (p === '/local/outputs-dir' && req.method === 'POST') {
       const os = getOutputs();
-      if (os && hooks && hooks.openOutputs) hooks.openOutputs(os.dir);
-      return json(res, { ok: true });
+      if (!os) return json(res, { ok: false, error: '成品库未就绪' }, 503);
+      return openDesktop(res, hooks?.openOutputs && (() => hooks.openOutputs(os.dir)), '成品文件夹');
     }
     if (p === '/local/outputs' && req.method === 'GET') {
       const os = getOutputs();
@@ -64,8 +64,7 @@ module.exports = function createRoutes({ getOutputs, hooks }) {
         const found = os.resolveAudio(outId);
         if (!found) return json(res, { error: '找不到该成品。' }, 404);
         if (!hooks?.revealOutput) return json(res, { error: '文件定位仅在桌面端可用。' }, 501);
-        hooks.revealOutput(found.filePath);
-        return json(res, { ok: true });
+          return openDesktop(res, () => hooks.revealOutput(found.filePath), '成品所在位置');
       }
       if (sub === 'waveform' && req.method === 'GET') {
         const samples = await os.peaks(outId);

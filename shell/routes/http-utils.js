@@ -137,4 +137,16 @@ function meterHeaders({ measuredLufs, truePeakDbtp }) {
   };
 }
 
-module.exports = { meterHeaders, MIME, json, readBody, readJson, securityHeaders, authorize, respondError, streamFile, attachment };
+// Electron openPath resolves with an error string, while openExternal rejects.
+async function openDesktop(res, open, label, extra = {}) {
+  if (!open) return json(res, { ok: false, error: '请在桌面端打开' + label + '。' }, 501);
+  try {
+    const result = await open();
+    if (result === false || (typeof result === 'string' && result)) throw new Error();
+  } catch {
+    return json(res, { ok: false, error: '无法打开' + label + '，请检查系统设置或访问权限。' }, 500);
+  }
+  return json(res, { ok: true, ...extra });
+}
+
+module.exports = { meterHeaders, MIME, json, openDesktop, readBody, readJson, securityHeaders, authorize, respondError, streamFile, attachment };

@@ -232,6 +232,31 @@ test('updater compares semver accurately and parses GitHub release responses', a
   assert.ok(queries.every(url => url.endsWith('/releases/latest')));
 });
 
+test('desktop buttons report openPath errors, rejected launches and absent hooks', async t => {
+  const desktopToken = 'desktop-open-test-token-000000';
+  const { server, port } = await startServer({
+    port: 0, srvPort: 1, uiDir: path.resolve(__dirname, '../../src/ui'), desktopToken,
+    backend: { getPaths: () => ({ dataRoot: os.tmpdir(), srvPort: 1 }) },
+    hooks: {
+      openLogs: async () => 'private path',
+      openExternal: async () => { throw new Error('private path'); }
+    }
+  });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+  for (const [name, status] of [['logs-dir', 500], ['open-release', 500], ['voices-dir', 501]]) {
+    const response = await fetch('http://127.0.0.1:' + port + '/local/' + name, {
+      method: 'POST', headers: { 'X-VoiceTrack-Desktop': desktopToken }, body: '{}'
+    });
+    assert.equal(response.status, status);
+    const detail = await response.json();
+    assert.equal(detail.ok, false);
+    assert.doesNotMatch(detail.error, /private path/);
+  }
+});
+
 test('/local/update and /local/open-release require desktopToken and restrict external URLs', { timeout: 5000 }, async t => {
   const desktopToken = 'desktop-update-token-0000000000';
   let openedUrl = '';

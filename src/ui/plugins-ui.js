@@ -1,5 +1,5 @@
 'use strict';
-/* 插件运行时与「插件中心」界面：支持 GitHub 按需下载安装、热挂载标签页与内置模块精简开关 */
+/* 插件运行时与「插件管理」界面：支持 GitHub 按需下载安装、热挂载标签页与内置模块精简开关 */
 (function (global) {
   const registeredInits = new Map();
   const mountedPlugins = new Map();
@@ -39,7 +39,7 @@
         openBtn.classList.add('has-update');
         openBtn.title = '有 ' + updatable.length + ' 个插件可升级：' + updatable.map(x => x.local.name + ' v' + x.remote.version).join('、');
       } else {
-        openBtn.textContent = '插件';
+        openBtn.textContent = '插件管理';
         openBtn.classList.remove('has-update');
         openBtn.title = '按需下载和启停功能插件';
       }
@@ -53,7 +53,7 @@
       entry.navBtn.classList.toggle('has-plugin-update', ids.has(id));
       const upgrade = entry.panel.querySelector('[data-plugin-upgrade]');
       if (upgrade) upgrade.hidden = !ids.has(id);
-      entry.navBtn.title = ids.has(id) ? '有新版本可升级，点击右上角「插件」更新' : '';
+      entry.navBtn.title = ids.has(id) ? '有新版本可升级，点击「工具箱 → 插件管理」更新' : '';
     }
     return updatable;
   }
@@ -100,6 +100,7 @@
         description.value = instruction;
         if (voiceId) $('r-voice').value = voiceId;
         $(prefix + 'cfg').value = cfgScale;
+        $(prefix + 'cfg').dispatchEvent(new Event('input'));
         $(prefix + 'temp').value = temperature;
         $(prefix + 'seed').value = seed;
         script.dispatchEvent(new Event('input', { bubbles: true }));
@@ -147,7 +148,7 @@
 
   function applyModuleVisibility(modules) {
     const disabled = new Set((modules || []).filter(m => !m.enabled).map(m => m.id));
-    for (const btn of document.querySelectorAll('.nav-group .nav-item[data-tab]')) {
+    for (const btn of document.querySelectorAll('.nav-group .nav-item[data-tab], [data-tab="convert"]')) {
       btn.hidden = disabled.has(btn.dataset.tab);
     }
     for (const group of document.querySelectorAll('.nav-group')) {
@@ -171,8 +172,7 @@
     registeredInits.delete(id);
     delete PAGES[tabKey];
     mountedPlugins.delete(id);
-    const section = $('nav-plugins');
-    if (section) section.hidden = mountedPlugins.size === 0;
+
   }
 
   async function mountPlugin(plugin) {
@@ -212,7 +212,7 @@
       el('span', {}, guide.goal),
       el('button', { type: 'button', class: 'btn btn-sm', hidden: true,
         'data-plugin-upgrade': plugin.id, onclick: () => $('plugins-open').click() }, '有新版 · 去升级'),
-      el('button', { type: 'button', class: 'btn btn-sm', onclick: () => VoiceTrackGuides.show(plugin.id) }, '使用指南')));
+      el('button', { type: 'button', class: 'btn btn-sm', onclick: () => VoiceTrackGuides.launch(plugin.id) }, '使用指南')));
     document.querySelector('.main').appendChild(panel);
 
     const navBtn = document.createElement('button');
@@ -223,7 +223,7 @@
     navBtn.disabled = true;
     navBtn.onclick = () => switchTab(tabKey);
     $('nav-plugins-items').appendChild(navBtn);
-    $('nav-plugins').hidden = false;
+
 
     PAGES[tabKey] = [plugin.tabTitle || plugin.name, plugin.tabDesc || plugin.description || '已安装的扩展插件'];
     let scriptEl = null;
@@ -266,7 +266,7 @@
         try { await mountPlugin(plugin); }
         catch (e) {
           unmountPlugin(plugin.id);
-          toast('插件「' + plugin.name + '」加载失败：' + e.message + '。请在插件中心升级或重新启用。', { type: 'error', duration: 6500 });
+          toast('插件「' + plugin.name + '」加载失败：' + e.message + '。请在插件管理升级或重新启用。', { type: 'error', duration: 6500 });
         }
       }
     }
@@ -274,6 +274,7 @@
 
   function renderPluginModal(data) {
     lastData = data;
+    VoiceTrackCore.bus.emit('tools:changed', data);
     const srcEl = $('pl-source');
     if (srcEl) {
       srcEl.textContent = data.source
@@ -299,6 +300,7 @@
     for (const item of merged) {
       const local = installedMap.get(item.id);
       const row = document.createElement('div');
+      row.dataset.catalogId = item.id;
       row.className = 'md-row' + (local && local.enabled ? ' is-on' : '');
 
       const main = document.createElement('div');
@@ -314,7 +316,7 @@
       const actions = document.createElement('div');
       actions.className = 'lib-actions';
       if (VoiceTrackGuides.get(item.id)) actions.append(VoiceTrackCore.el('button', {
-        type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => VoiceTrackGuides.show(item.id)
+        type: 'button', class: 'btn btn-sm btn-ghost', onclick: () => VoiceTrackGuides.launch(item.id)
       }, '指南'));
       if (local) {
         if (item.version && local.version && compareVer(item.version, local.version) > 0) {
@@ -356,6 +358,7 @@
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
         toggleBtn.className = 'btn btn-sm btn-ghost';
+        if (!local.enabled) toggleBtn.dataset.enablePlugin = '';
         toggleBtn.textContent = local.enabled ? '停用' : '启用';
         toggleBtn.onclick = async () => {
           toggleBtn.disabled = true;
@@ -394,6 +397,7 @@
         const instBtn = document.createElement('button');
         instBtn.type = 'button';
         instBtn.className = 'btn btn-sm btn-primary';
+        instBtn.dataset.enablePlugin = '';
         instBtn.textContent = item.bundled ? '安装' : '下载安装';
         instBtn.onclick = async () => {
           instBtn.disabled = true;
@@ -460,13 +464,15 @@
 
   async function refreshPlugins(fetchRemote) {
     const query = fetchRemote ? '?refresh=1' : '?catalog=local';
-    const res = await fetch('/local/plugins' + query);
-    if (!res.ok) return;
-    const data = await res.json();
+    const data = await VoiceTrackCore.api.json('/local/plugins' + query);
+    if (!Array.isArray(data?.installed) || !Array.isArray(data.catalog) || !Array.isArray(data.modules)) {
+      throw new Error('插件目录格式错误');
+    }
     applyModuleVisibility(data.modules);
     await syncMounted(data.installed);
     renderPluginModal(data);
     updatePluginBadges(data.installed, data.catalog);
+    return data;
   }
 
   function schedulePluginUpdateCheck() {
@@ -478,9 +484,10 @@
         if (!res.ok) return;
         const data = await res.json();
         lastData = data;
+        VoiceTrackCore.bus.emit('tools:changed', data);
         const updatable = updatePluginBadges(data.installed, data.catalog);
         if (updatable.length > 0) {
-          toast('发现 ' + updatable.length + ' 个插件有新版本（' + updatable.map(x => x.local.name).join('、') + '），点右上角「插件」可一键升级。', 5000);
+          toast('发现 ' + updatable.length + ' 个插件有新版本（' + updatable.map(x => x.local.name).join('、') + '），点「工具箱 → 插件管理」可一键升级。', 5000);
         }
       } catch { /* Offline or network unavailable; ignore silently. */ }
     }, 4000);
@@ -494,6 +501,7 @@
       applyModuleVisibility(data.modules);
       await syncMounted(data.installed);
       lastData = data;
+      VoiceTrackCore.bus.emit('tools:changed', data);
       updatePluginBadges(data.installed, data.catalog);
       schedulePluginUpdateCheck();
     } catch { /* Non-fatal if offline or mock server. */ }
@@ -504,54 +512,73 @@
     if (!modal) return;
     $('plugins-open').onclick = () => {
       VoiceTrackCore.modal.open(modal);
-      refreshPlugins(false).catch(() => {});
+      renderPluginModal(lastData);
+      modal.querySelector('.modal-body').scrollTop = 0;
+      refreshPlugins(false).catch(error => toast('读取插件列表失败：' + error.message));
     };
     $('pl-close').onclick = () => { VoiceTrackCore.modal.close(modal); };
-    $('pl-refresh').onclick = () => {
+    $('pl-refresh').onclick = async () => {
+      $('pl-refresh').disabled = true;
       $('pl-source').textContent = '正在刷新 GitHub 插件索引…';
-      refreshPlugins(true).then(() => toast('插件目录已刷新')).catch(e => toast(e.message));
+      try {
+        const data = await refreshPlugins(true);
+        toast(data.catalogError ? '在线目录刷新失败，当前显示本地目录。' : '插件目录已刷新');
+      } catch (error) {
+        $('pl-source').textContent = '刷新失败，已保留原列表。';
+        toast('刷新失败：' + error.message);
+      } finally { $('pl-refresh').disabled = false; }
     };
     $('pl-upgrade-all').onclick = async () => {
       const updatable = findUpdatable(lastData.installed, lastData.catalog);
       if (!updatable.length) return;
       const btn = $('pl-upgrade-all');
+      const label = btn.textContent;
       btn.disabled = true;
       btn.textContent = '正在升级…';
-      let okCount = 0;
+      const failures = [];
       try {
         for (const item of updatable) {
-          await flush(item.local.id);
-          const res = await fetch('/local/plugins/install', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: item.local.id })
-          });
-          if (res.ok) { unmountPlugin(item.local.id); okCount++; }
+          try {
+            await flush(item.local.id);
+            const result = await VoiceTrackCore.api.json('/local/plugins/install', {
+              method: 'POST', json: { id: item.local.id }
+            });
+            if (!result.ok) throw new Error(result.error || '未完成升级');
+            unmountPlugin(item.local.id);
+          } catch (error) { failures.push(item.local.name + '：' + error.message); }
         }
         await refreshPlugins(false);
-        toast('已全部升级完成（共 ' + okCount + ' 个插件）');
-      } catch (e) { toast('升级失败：' + e.message); }
-      finally { btn.disabled = false; }
-    };
-    $('pl-mode-lite').onclick = async () => {
-      for (const id of ['chapter', 'convert']) {
-        await fetch('/local/plugins/toggle', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind: 'module', id, enabled: false })
-        });
+        if (failures.length) toast('升级失败 ' + failures.length + ' 项。' + failures.join('。'), { type: 'error', duration: 6000 });
+        else toast('已全部升级完成（共 ' + updatable.length + ' 个插件）');
+      } catch (e) { toast('无法刷新升级结果：' + e.message); }
+      finally {
+        btn.disabled = false;
+        if (btn.textContent === '升级中…') btn.textContent = label;
       }
-      await refreshPlugins(false);
-      toast('已切换为「精简基础版」，仅保留快速配音、音色库与成品库。');
     };
-    $('pl-mode-full').onclick = async () => {
-      for (const id of ['chapter', 'outputs', 'convert']) {
-        await fetch('/local/plugins/toggle', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind: 'module', id, enabled: true })
-        });
-      }
-      await refreshPlugins(false);
-      toast('已开启全部内置工作台模块。');
-    };
+    async function setMode(full) {
+      $('pl-mode-lite').disabled = $('pl-mode-full').disabled = true;
+      const desired = { outputs: true, chapter: full, convert: full };
+      try {
+        for (const [id, enabled] of Object.entries(desired)) {
+          if (lastData.modules.find(m => m.id === id)?.enabled === enabled) continue;
+          const result = await VoiceTrackCore.api.json('/local/plugins/toggle', {
+            method: 'POST', json: { kind: 'module', id, enabled }
+          });
+          if (!result.ok) throw new Error(result.error || '模块切换失败');
+          applyModuleVisibility(result.modules);
+          renderPluginModal({ ...lastData, modules: result.modules });
+        }
+        if (!Object.entries(desired).every(([id, on]) => lastData.modules.some(m => m.id === id && m.enabled === on))) {
+          throw new Error('部分模块未切换，请检查模块列表。');
+        }
+        toast(full ? '已开启全部内置工作台模块。' : '已切换为「精简基础版」，保留快速配音、音色库与成品库。');
+      } catch (error) {
+        toast('模式切换未完成：' + error.message);
+      } finally { $('pl-mode-lite').disabled = $('pl-mode-full').disabled = false; }
+    }
+    $('pl-mode-lite').onclick = () => setMode(false);
+    $('pl-mode-full').onclick = () => setMode(true);
   }
 
   global.VoiceTrackPlugins = { register, bootPlugins, bindPluginCenter, refreshPlugins, flush };

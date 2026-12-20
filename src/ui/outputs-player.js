@@ -90,7 +90,7 @@
     function controls() {
       trim.hidden = !trimming;
       trimToggle.setAttribute('aria-expanded', String(trimming));
-      trimToggle.textContent = trimming ? '关闭区间裁剪' : '开启区间裁剪';
+      trimToggle.textContent = '区间裁剪';
       trimToggle.disabled = waveFormat !== 'wav' || !duration();
       trimToggle.title = waveFormat === 'wav' ? '选择开始和结束时间，另存为新成品' : '区间裁剪仅支持 WAV 成品。';
       const max = String(duration() || 0);
@@ -190,11 +190,20 @@
       }
     }
 
+    function playAudio() {
+      const current = controller;
+      audio.play().catch(error => {
+        if (controller !== current || current?.signal.aborted || error.name === 'AbortError') return;
+        playUntil = null;
+        VoiceTrackCore.toast('成品音频无法播放，请检查文件是否可用。');
+      });
+    }
+
     function seek(time, play) {
       if (!duration()) return;
       stopPreview();
       audio.currentTime = Math.min(duration(), Math.max(0, time));
-      if (play) audio.play().catch(() => {});
+      if (play) playAudio();
       sync();
     }
 
@@ -212,6 +221,7 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = cue.text;
+        button.dataset.time = Math.floor(cue.start / 60) + ':' + String(Math.floor(cue.start % 60)).padStart(2,'0');
         button.title = '播放本句 · 双击或按 F2 编辑字幕';
         button.setAttribute('aria-keyshortcuts', 'F2');
         button.onclick = () => seek(cue.start, true);
@@ -224,7 +234,7 @@
           row.className = 'out-linked-cue';
           const edit = document.createElement('button');
           edit.type = 'button';
-          edit.textContent = '回到原稿';
+          edit.textContent = '定位原稿';
           edit.setAttribute('aria-label', '回到原稿修改第 ' + (index + 1) + ' 条字幕对应的台词');
           edit.onclick = () => {
             if (editing || saving) return VoiceTrackCore.toast('请先保存或取消字幕校对。');
@@ -296,7 +306,7 @@
       if (source === route) {
         const paused = audio.paused;
         stopPreview();
-        if (paused) audio.play().catch(() => {});
+        if (paused) playAudio();
         else audio.pause();
         return;
       }
@@ -317,7 +327,7 @@
       audio.src = source + '/audio';
       resetTrim();
       audio.playbackRate = Number(rate.value);
-      audio.play().catch(() => {});
+      playAudio();
       if (hasSrt) fetch(source + '/srt', { signal }).then(res => {
         if (!res.ok) throw new Error('字幕读取失败');
         return res.text();
@@ -326,7 +336,9 @@
           srtSource = text;
           loadCues(parseSrt(text));
         }
-      }).catch(() => {});
+      }).catch(() => {
+        if (!signal.aborted) VoiceTrackCore.toast('字幕读取失败，请重新打开这条成品。');
+      });
       try {
         const response = await fetch(source + '/waveform', { signal });
         let result;
@@ -397,7 +409,7 @@
       if (!selection) return;
       audio.currentTime = selection.start;
       playUntil = selection.end;
-      audio.play().catch(() => { playUntil = null; });
+      playAudio();
     };
     cut.onclick = async () => {
       const json = values();
@@ -465,7 +477,7 @@
         field.oninput();
       } else if (event.code === 'Space') {
         event.preventDefault();
-        if (audio.paused) audio.play().catch(() => {});
+        if (audio.paused) playAudio();
         else audio.pause();
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();

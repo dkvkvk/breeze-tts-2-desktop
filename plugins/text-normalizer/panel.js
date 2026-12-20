@@ -41,9 +41,19 @@ VoiceTrackPlugins.register('text-normalizer', function (root, api) {
     if (!t) { api.toast('请先执行规范化'); return; }
     api.sendToChapter(t, '规范化文稿');
   };
-  q('#tn-copy').onclick = () => {
-    if (!outEl.value.trim()) return;
-    navigator.clipboard.writeText(outEl.value).then(() => api.toast('已复制到剪贴板')).catch(() => {});
+  q('#tn-copy').onclick = async () => {
+    if (!outEl.value.trim()) {
+      inEl.focus();
+      return api.toast('请先执行规范化，再复制结果。');
+    }
+    try {
+      await navigator.clipboard.writeText(outEl.value);
+      api.toast('已复制到剪贴板');
+    } catch {
+      outEl.focus();
+      outEl.select();
+      api.toast('复制失败，已选中结果，请按 Ctrl+C 手动复制。');
+    }
   };
 
   inEl.value = SAMPLE_ZH;

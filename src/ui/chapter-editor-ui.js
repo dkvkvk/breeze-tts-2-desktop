@@ -58,14 +58,20 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
       }
       voice.value = role.voiceId;
       voice.setAttribute('aria-label', role.name + '参考音色');
-      voice.onchange = () => { role.voiceId = voice.value; renderDocument(); refresh(); };
+      voice.onchange = () => {
+        role.voiceId = voice.value;
+        row.querySelector('.avatar').replaceWith(Studio.art(role.voiceId || role.id));
+        renderDocument();
+        refresh();
+      };
       instruction.type = 'text';
       instruction.placeholder = '表演指令（可选）';
       instruction.maxLength = 8192;
       instruction.value = role.instruction;
       instruction.setAttribute('aria-label', role.name + '表演指令');
       instruction.oninput = () => { role.instruction = instruction.value; refresh(); };
-      row.append(name, voice, instruction);
+      row.dataset.role = role.id;
+      row.append(Studio.art(role.voiceId || role.id), name, voice, instruction);
       return row;
     });
     roleList.replaceChildren(...roles);
@@ -78,6 +84,8 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
 
   function dismissTools() {
     tools.hidden = note.hidden = true;
+    CSS.highlights?.delete('studio-line');
+    roleList.querySelector('.current-role')?.classList.remove('current-role');
     range = null;
     voiceOptions.hidden = createForm.hidden = true;
     if (instForm) instForm.hidden = true;
@@ -98,7 +106,8 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
     const width = tools.offsetWidth;
     const height = tools.offsetHeight;
     const margin = 12;
-    const top = bounds.top - height - 8;
+    const below = bounds.bottom + 6;
+    const top = below + height <= innerHeight - margin ? below : bounds.top - height - 8;
     tools.style.left = Math.max(margin, Math.min(bounds.left, innerWidth - width - margin)) + 'px';
     tools.style.top = Math.max(margin, Math.min(top >= margin ? top : bounds.bottom + 8,
       innerHeight - height - margin)) + 'px';
@@ -107,9 +116,19 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
   function showTools(start, end, anchor) {
     if (!getChapter().source.slice(start, end).trim()) return;
     const index = getChapter().segments.findIndex(segment => segment.start === start && segment.end === end);
+    dismissTools();
     range = { start, end, index, anchor };
     const segment = getChapter().segments[index];
     const role = getChapter().roles.find(item => item.id === segment?.speakerId);
+    if (index >= 0) {
+      const line = paper.querySelector('[data-index="' + index + '"]');
+      if (line && CSS.highlights) {
+        const highlight = document.createRange();
+        highlight.selectNodeContents(line);
+        CSS.highlights.set('studio-line', new Highlight(highlight));
+      }
+      Array.from(roleList.children).find(row => row.dataset.role === role?.id)?.classList.add('current-role');
+    }
     note.hidden = !segment || (role?.id === VoiceTrackChapter.narratorId && !hasNarratorMark(role) && !segment.instruction);
     if (!note.hidden) {
       colorRole(note, segment.speakerId);
@@ -149,7 +168,7 @@ function createChapterEditor({ view, editor, getChapter, getJob, isSubmitting, s
       }
     }
     if (event.type !== 'pointerup') return;
-    const mark = event.target.closest('.chapter-mark[data-index]');
+    const mark = event.target.closest('[data-index]');
     if (!mark || !paper.contains(mark)) return;
     const segment = getChapter().segments[Number(mark.dataset.index)];
     showTools(segment.start, segment.end, mark);

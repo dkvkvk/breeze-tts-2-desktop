@@ -284,6 +284,16 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         player.src = blobUrl;
         player.hidden = false;
         dl.hidden = false;
+        if (ui.out.closest('.split')) {
+          const bar = Studio.playerBar(player, opts.archiveTitle || source, parts, total);
+          wave.replaceWith(bar);
+          player.controls = false;
+          bar.append(row);
+          const details = VoiceTrackCore.el('details', { class:'play-details' },
+            VoiceTrackCore.el('summary',{},'生成信息'),meta,player);
+          details.ontoggle = () => { player.controls = details.open; };
+          card.append(details);
+        }
         if (opts.saveText) saveVoiceBtn.hidden = false;
         if (window.VoiceTrackOutputs) {
           VoiceTrackOutputs.save({
@@ -380,10 +390,12 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
         var start = ta.selectionStart || 0;
         var end = ta.selectionEnd || 0;
         ta.value = ta.value.slice(0, start) + tag + ta.value.slice(end);
+        ta.dispatchEvent(new Event('input'));
         ta.focus();
         ta.selectionStart = ta.selectionEnd = start + tag.length;
         if (cfg && Number(cfg.value) <= 1.0) {
           cfg.value = '2.2';
+          cfg.dispatchEvent(new Event('input'));
           toast('已插入标签，并将引导强度设为 2.2 以增强触发效果。');
         }
       };
@@ -447,6 +459,7 @@ function createQuickSpeech({ $, toast, fmtSec, setStatus, loadVoices, impStem, a
       if (!preset) return;
       $('d-inst').value = preset.instruction;
       if (Number.isFinite(preset.cfgScale)) $('d-cfg').value = preset.cfgScale;
+      $('d-cfg').dispatchEvent(new Event('input'));
       if (Number.isFinite(preset.temperature)) $('d-temp').value = preset.temperature;
       if (Number.isInteger(preset.seed)) $('d-seed').value = preset.seed;
       toast('已套用「' + preset.name + '」');

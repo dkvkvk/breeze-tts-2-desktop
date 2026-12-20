@@ -31,22 +31,24 @@ function createModalsUI({ $, toast, switchTab }) {
     ].join('\n');
   }
 
-  function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).catch(function () { return legacyCopy(text); });
-    }
-    return Promise.resolve(legacyCopy(text));
-  }
-
-  function legacyCopy(text) {
+  async function copyText(text, success) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(success);
+      return;
+    } catch { /* Try selecting the text within the active dialog. */ }
     var ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
-    document.body.appendChild(ta);
+    const previous = document.activeElement;
+    (previous?.closest('dialog') || document.querySelector('dialog:modal') || document.body).appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); } catch (e) { }
-    document.body.removeChild(ta);
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch { /* Clipboard unavailable. */ }
+    ta.remove();
+    previous?.focus();
+    toast(copied ? success : '复制失败，请选中文字手动复制。');
   }
 
   function bindApi() {
@@ -57,10 +59,10 @@ function createModalsUI({ $, toast, switchTab }) {
     $('api-open').onclick = function () { VoiceTrackCore.modal.open(modal); };
     $('api-close').onclick = function () { VoiceTrackCore.modal.close(modal); };
     $('api-copy-base').onclick = function () {
-      copyText(base).then(function () { toast('已复制接口地址'); });
+      return copyText(base, '已复制接口地址');
     };
     $('api-copy-all').onclick = function () {
-      copyText(base + '\n\n' + apiSnippet(base)).then(function () { toast('已复制地址与示例'); });
+      return copyText(base + '\n\n' + apiSnippet(base), '已复制地址与示例');
     };
   }
 
@@ -115,11 +117,8 @@ function createModalsUI({ $, toast, switchTab }) {
   }
 
   function openExternalRelease(url) {
-    fetch('/local/open-release', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: url || '' })
-    }).catch(function () {});
+    return VoiceTrackCore.api('/local/open-release', { method: 'POST', json: { url: url || '' } })
+      .catch(error => toast('打开发布页失败：' + error.message));
   }
 
   let update = { state: 'idle' };
@@ -157,11 +156,14 @@ function createModalsUI({ $, toast, switchTab }) {
     btn.classList.toggle('has-update', Boolean(visible));
     btn.textContent = !visible ? '检查更新' : ready ? '重启更新 ' + version :
       phase === 'downloading' ? ('下载更新 ' + percent).trim() : title;
-    $('update-hint').textContent = visible ? (failed ? '点击重试' : '点击查看更新详情') :
-      available ? '已忽略 ' + version : title;
+    const hint = $('update-hint');
+    hint.textContent = visible ? '' : available ? '已忽略 ' + version : title;
+    hint.toggleAttribute('data-current', Boolean(!checking && info.ok && !available));
     if (info.currentVersion) $('help-version').textContent = '当前版本：v' + info.currentVersion;
-    $('help-update-status').textContent = message || title;
-    $('help-update-open').hidden = !available;
+    $('help-update-status').textContent = message;
+    $('help-update-status').hidden = !message;
+    $('help-update-open').hidden = !available || visible;
+    $('help-update-check').hidden = !visible || phase !== 'idle';
     $('help-update-check').disabled = checking || pending;
     $('upd-title').textContent = title;
     $('upd-ver').textContent = checking ? '正在连接 GitHub Releases…' :
@@ -279,9 +281,40 @@ function createModalsUI({ $, toast, switchTab }) {
     }
     $('export-choose').onclick = () => exportFolder('POST');
     $('export-clear').onclick = () => exportFolder('DELETE');
+    const current = $('help-current');
+    const more = $('help-more');
+    const catalog = $('help-catalog');
+    // Reuse each original button (including the plugin's explanation) in exactly one place.
+    const cards = Array.from(catalog.querySelectorAll('.tour-launch-grid > *, .guide-grid > *'), node => ({
+      node, group: node.parentElement,
+      page: node.dataset.topic || node.dataset.helpPage
+    }));
+    function expandHelp(expanded) {
+      catalog.hidden = !expanded;
+      more.setAttribute('aria-expanded', String(expanded));
+      more.textContent = expanded ? '收起' : '更多帮助';
+      modal.querySelector('.modal-body').scrollTop = 0;
+    }
+    more.onclick = () => expandHelp(catalog.hidden);
     $('help-open').onclick = function () {
-      exportFolder('GET');
+      if (modal.open || window.VoiceTrackTour?.isActive()) return;
+      const dialog = document.activeElement.closest('dialog[open]');
+      const activePage = document.querySelector('.main').dataset.page;
+      for (const { node, group, page } of cards) {
+        const matches = dialog ? node.dataset.helpDialog === dialog.id : page && page === activePage;
+        (matches ? current : group).append(node);
+      }
+      $('help-empty').hidden = current.childElementCount > 0;
+      expandHelp(false);
       VoiceTrackCore.modal.open(modal);
+      current.querySelector('button')?.focus({ preventScroll: true });
+    };
+    const settings = $('settings-modal');
+    $('settings-close').onclick = () => VoiceTrackCore.modal.close(settings);
+    $('settings-open').onclick = function () {
+      exportFolder('GET');
+      VoiceTrackCore.modal.open(settings);
+      settings.querySelector('.modal-body').scrollTop = 0;
       if (latestUpdateInfo && latestUpdateInfo.currentVersion) {
         $('help-version').textContent = '当前版本：v' + latestUpdateInfo.currentVersion;
       } else {
@@ -297,11 +330,9 @@ function createModalsUI({ $, toast, switchTab }) {
     const copy = $('diagnostics-copy');
     $('diagnostics-open').onclick = openDiagnostics;
     $('diagnostics-close').onclick = () => VoiceTrackCore.modal.close(diagnostics);
-    copy.onclick = () => copyText(report.textContent)
-      .then(() => toast('已复制诊断报告'))
-      .catch(() => toast('复制失败，可选中报告手动复制。'));
+    copy.onclick = () => copyText(report.textContent, '已复制诊断报告');
     $('diagnostics-folder').onclick = () => VoiceTrackCore.api('/local/logs-dir', { method: 'POST' })
-      .catch(error => toast(error.message));
+      .catch(error => toast('打开日志文件夹失败：' + error.message));
 
     $('help-tour-quick').onclick = startQuickTour;
     $('help-tour-chapter').onclick = startChapterTour;

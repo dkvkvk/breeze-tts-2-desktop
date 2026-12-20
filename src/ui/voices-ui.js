@@ -85,19 +85,26 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     catch (error) { toast('音色已保存，参考原声未保存：' + error.message); }
   }
 
-  async function loadVoices() {
+  async function loadVoices({ notify = false } = {}) {
     const request = ++libraryLoad;
-    const [list, meta] = await Promise.all([
-      api.json('/api/voices').catch(() => []),
-      api.json('/local/voices-meta').catch(error => { toast(error.message); return {}; })
-    ]);
+    let list, meta;
+    try {
+      [list, meta] = await Promise.all([api.json('/api/voices'), api.json('/local/voices-meta')]);
+      if (!Array.isArray(list) || !meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('音色列表格式错误');
+    } catch (error) {
+      if (request === libraryLoad && (notify || document.querySelector('.main')?.dataset.page === 'library')) {
+        toast('音色库刷新失败：' + error.message);
+      }
+      return state.voices;
+    }
     if (request !== libraryLoad) return state.voices;
-    state.voices = labelVoices((Array.isArray(list) ? list : []).map(v => {
+    state.voices = labelVoices(list.map(v => {
       const library = Object.hasOwn(meta, v.id) ? meta[v.id] : {};
       return { ...v, library, metadata: { ...v.metadata, display_name: library.displayName || v.metadata?.display_name || v.id } };
     }));
     renderVoices();
     bus.emit('voices:changed', state.voices);
+    if (notify) toast('音色库已刷新');
     return state.voices;
   }
 
@@ -108,10 +115,15 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     libPreviewAbort = null;
     libPreviewAudio?.pause();
     libPreviewAudio = null;
+    $('lib-player').replaceChildren();
   }
 
-  function play(audio) {
+  function play(audio, voice) {
     libPreviewAudio = audio;
+    if (audio instanceof Node) {
+      audio.controls = true;
+      $('lib-player').replaceChildren(Studio.art(voice.id), el('strong',{},voiceDisplayName(voice)),audio);
+    }
     audio.currentTime = 0;
     audio.play().catch(() => { if (libPreviewAudio === audio) toast('音频无法播放，请刷新音色库。'); });
   }
@@ -121,7 +133,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     const sample = $('lib-sample').value.trim() || '你好，这是当前音色的试听效果。';
     const key = JSON.stringify([v.id, sample]);
     const hit = memory.get(key);
-    if (hit) return play(hit.audio);
+    if (hit) return play(hit.audio, v);
     const ac = libPreviewAbort = new AbortController();
     const epoch = generation;
     btn.disabled = true;
@@ -151,13 +163,18 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       const url = blobRegistry.create(blob, 'voice-preview');
       const audio = new Audio(url);
       memory.set(key, { url, audio });
-      play(audio);
+      play(audio, v);
     } catch (error) {
       if (!ac.signal.aborted) toast('试听失败：' + error.message);
     } finally {
       if (libPreviewAbort === ac) libPreviewAbort = null;
-      btn.disabled = false;
-      btn.textContent = '试听合成';
+      if (btn.id === 'voice-trial') {
+        btn.disabled = !selectedVoice;
+        btn.replaceChildren(VoiceTrackCore.icon('play'), '生成试读');
+      } else {
+        btn.disabled = false;
+        btn.textContent = '试听合成';
+      }
     }
   }
 
@@ -189,6 +206,43 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
     };
   }
 
+  let selectedVoice, libraryMode = 'lib-all';
+  function remember(id) {
+    if (id) Studio.save('recent', [id,...Studio.pref('recent',[]).filter(key => key !== id)].slice(0,32));
+  }
+
+  function showVoice(v, row, actions) {
+    if (v?.id !== selectedVoice) stopLibPreview();
+    selectedVoice = v?.id;
+    $('libList').querySelector('.selected')?.classList.remove('selected');
+    row?.classList.add('selected');
+    const head = $('voice-preview'), more = $('voice-actions');
+    head.replaceChildren();
+    more.replaceChildren();
+    const use = $('voice-use'), trial = $('voice-trial');
+    use.disabled = trial.disabled = !v;
+    if (!v) {
+      head.textContent = '选择音色后可试听或用于配音。';
+      use.onclick = trial.onclick = null;
+      return;
+    }
+    const { ref, remove, purge } = actions;
+    head.append(Studio.art(v.id),el('h3',{},voiceDisplayName(v)),el('p',{},'#' + v.shortId + ' · ' + fmtSec(v.seconds || 0)),
+      el('p',{},v.description || v.ref_text || v.library.note || '暂无描述'),
+      Studio.button(ref.disabled ? '无原声' : '试听原声',() => ref.click()));
+    head.lastChild.disabled = ref.disabled;
+    head.lastChild.title = ref.title;
+    more.append(Studio.button('编辑',()=>edit(v)), Studio.button('移除',()=>remove.click()),
+      Studio.button('彻底删除',()=>purge.click(),'btn btn-sm btn-danger'));
+    trial.onclick = () => { remember(v.id); previewLibraryVoice(v,trial); };
+    use.onclick = () => {
+      const select = $('r-voice');
+      if (![...select.options].some(opt => opt.value === v.id)) return toast('请刷新音色库后重试。');
+      select.value = v.id; select.dispatchEvent(new Event('change')); switchTab('direct');
+      $('r-text').focus();
+    };
+  }
+
   function renderVoices() {
     const tags = [...new Set(state.voices.flatMap(v => v.saved ? v.library.tags || [] : []))];
     if (!tags.includes(tag)) tag = '';
@@ -196,7 +250,12 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       type: 'button', class: 'btn btn-sm' + (t === tag ? ' btn-primary' : ''), 'aria-pressed': String(t === tag),
       onclick: () => { tag = t; renderVoices(); }
     }, t || '全部标签')));
-    const lib = filterLibrary(state.voices, { query: $('lib-search').value, favorites: $('lib-fav').checked, tag });
+    let lib = filterLibrary(state.voices, { query: $('lib-search').value, favorites: libraryMode === 'lib-fav', tag });
+    if (libraryMode === 'lib-recent') {
+      const ids = Studio.pref('recent',[]);
+      lib = lib.filter(v => ids.includes(v.id)).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
+    }
+    for (const button of $('voice-modes').children) button.setAttribute('aria-pressed', String(button.id === libraryMode));
     $('libCount').textContent = String(lib.length);
     var list = $('libList');
     list.innerHTML = '';
@@ -206,7 +265,9 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       e.textContent = state.voices.some(v => v.saved) ? '没有匹配的音色，试试清除筛选。' :
         '还没有保存的音色。在「快速配音 → 录音克隆」上传或录制一段音频并保存。';
       list.appendChild(e);
+      showVoice(null);
     }
+    const nextVoice = lib.some(v => v.id === selectedVoice) ? selectedVoice : lib[0]?.id;
     lib.forEach(function (v) {
       var row = document.createElement('div');
       row.className = 'lib-row';
@@ -228,7 +289,8 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       left.appendChild(d);
       if (v.library.tags?.length) left.append(el('div', { class: 'lib-tags' }, v.library.tags.join(' · ')));
       if (v.library.note) left.append(el('div', { class: 'lib-desc' }, v.library.note));
-      row.appendChild(left);
+      left.className = 'lib-info';
+      row.append(Studio.art(v.id), left);
       var len = document.createElement('div');
       len.className = 'lib-len';
       len.textContent = fmtSec(v.seconds || 0);
@@ -242,24 +304,43 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
       const label = fav ? '取消收藏' : '收藏置顶';
       actions.append(el('button', { class: 'btn btn-sm' + (fav ? ' btn-primary' : ''), type: 'button',
         title: label, 'aria-label': label, 'aria-pressed': String(fav),
-        onclick: () => patchVoice(v, { favorite: !fav }).catch(error => toast(error.message)) }, VoiceTrackCore.icon('star')),
-        el('button', { class: 'btn btn-sm', type: 'button', onclick: () => edit(v) }, '编辑'),
-        el('button', { class: 'btn btn-sm', type: 'button', disabled: !v.library.hasReference,
+        onclick: () => patchVoice(v, { favorite: !fav }).catch(error => toast(error.message)) }, VoiceTrackCore.icon('star')));
+      const ref = el('button', { class: 'btn btn-sm', type: 'button', disabled: !v.library.hasReference,
           title: v.library.hasReference ? '直接播放保存的参考录音' : '此音色仅有编码，没有参考录音',
-          onclick: () => { stopLibPreview(); play(new Audio(route(v.id) + '/reference')); }
-        }, v.library.hasReference ? '听原声' : '无原声'));
+          onclick: () => { stopLibPreview(); play(new Audio(route(v.id) + '/reference'), v); }
+        }, v.library.hasReference ? '听原声' : '无原声');
       playBtn.textContent = '试听合成';
-      playBtn.onclick = function () { previewLibraryVoice(v, playBtn); };
-      actions.appendChild(playBtn);
+      playBtn.onclick = async function () {
+        select();
+        remember(v.id);
+        const pending = previewLibraryVoice(v, playBtn);
+        if (!playBtn.disabled) return pending;
+        pick.disabled = true;
+        pick.setAttribute('aria-busy', 'true');
+        pick.replaceChildren(VoiceTrackCore.icon('refresh'));
+        VoiceTrackCore.labelIconButton(pick, '正在准备试听 ' + voiceDisplayName(v));
+        try { await pending; }
+        finally {
+          pick.disabled = false;
+          pick.removeAttribute('aria-busy');
+          pick.replaceChildren(VoiceTrackCore.icon('play'));
+          VoiceTrackCore.labelIconButton(pick, '试听合成 ' + voiceDisplayName(v));
+        }
+      };
       var del = document.createElement('button');
       del.className = 'btn btn-sm btn-ghost';
       del.type = 'button';
       del.textContent = '移除';
       del.onclick = async function () {
         if (!await VoiceTrackCore.confirmDialog('从列表移除「' + voiceDisplayName(v) + '」？磁盘文件会保留。')) return;
-        fetch('/api/voices/' + encodeURIComponent(v.id), { method: 'DELETE' }).then(loadVoices).then(function () { toast('已移除 ' + voiceDisplayName(v)); });
+        try {
+          const response = await api('/api/voices/' + encodeURIComponent(v.id), { method: 'DELETE' });
+          const result = await response.json().catch(() => null);
+          if (result?.ok === false) throw new Error(result.error || '服务未移除该音色');
+          await loadVoices();
+          toast('已移除 ' + voiceDisplayName(v));
+        } catch (error) { toast('移除失败：' + error.message); }
       };
-      actions.appendChild(del);
       var purge = document.createElement('button');
       purge.className = 'btn btn-sm btn-ghost';
       purge.type = 'button';
@@ -274,9 +355,25 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
           })
           .catch(function (err) { toast(String(err.message || err)); });
       };
-      actions.appendChild(purge);
-      row.appendChild(actions);
+      function select() { showVoice(v, row, { ref, remove: del, purge }); }
+      const pick = Studio.glyph('play','试听合成 ' + voiceDisplayName(v),()=>playBtn.click());
+      const detail = Studio.button('···', select, 'glyph voice-more');
+      const menu = el('div', { class: 'voice-menu', popover: 'auto', role: 'group',
+        'aria-label': voiceDisplayName(v) + '的操作' },
+        el('strong', {}, voiceDisplayName(v)),
+        Studio.button('使用此音色', () => $('voice-use').click()), playBtn, ref,
+        Studio.button('编辑音色资料', () => edit(v)), del, purge);
+      VoiceTrackCore.labelIconButton(detail, '更多操作 ' + voiceDisplayName(v));
+      detail.popoverTargetElement = menu;
+      detail.setAttribute('aria-expanded', 'false');
+      menu.onbeforetoggle = event => detail.setAttribute('aria-expanded', String(event.newState === 'open'));
+      menu.addEventListener('click', event => {
+        if (event.target.closest('button') && menu.matches(':popover-open')) menu.hidePopover();
+      }, true);
+      row.onclick = event => { if (!event.target.closest('button,.voice-menu')) select(); };
+      row.append(pick, actions, detail, menu);
       list.appendChild(row);
+      if (v.id === nextVoice) select();
     });
 
     var opts = state.voices.map(function (v) {
@@ -436,6 +533,7 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
   }
 
   function impFiles(fileList) {
+    if ($('imp-box').hidden) $('lib-import').click();
     Array.prototype.slice.call(fileList).forEach(function (f) {
       if (/\.(btv|zip)$/i.test(f.name)) impAddPack(f);
       else impAddFile(f);
@@ -490,7 +588,24 @@ function createVoicesUI({ $, state, toast, fmtSec, fmtSize, getSpeech }) {
 
   function bindImport() {
     $('lib-search').oninput = VoiceTrackCore.debounce(renderVoices, 150);
-    $('lib-fav').onchange = renderVoices;
+    for (const button of $('voice-modes').children) button.onclick = () => {
+      libraryMode = button.id;
+      renderVoices();
+    };
+    for (const id of ['r-voice','b-voice','v-voice','c-voice']) $(id).addEventListener('change', e => remember(e.target.value));
+    function layout(grid) {
+      $('libList').classList.toggle('as-grid',grid);
+      $('lib-lines').setAttribute('aria-pressed',String(!grid));
+      $('lib-grid').setAttribute('aria-pressed',String(grid));
+    }
+    layout(Studio.pref('cards',false));
+    for (const grid of [true,false]) $(grid?'lib-grid':'lib-lines').onclick = () => {
+      Studio.save('cards',grid); layout(grid);
+    };
+    $('lib-import').onclick = () => {
+      $('imp-box').hidden = !$('imp-box').hidden;
+      $('lib-import').setAttribute('aria-expanded',String(!$('imp-box').hidden));
+    };
     VoiceTrackMicrophone.bind($('lib-mic'), impAddFile);
     const clone = VoiceTrackMicrophone.bind($('clone-mic'), file => {
       const transfer = new DataTransfer();

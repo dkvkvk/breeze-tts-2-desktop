@@ -261,6 +261,16 @@ function createWindow(show) {
     icon: iconPath(),
     webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !SELFTEST }
   });
+  // The Windows taskbar needs a shell-readable icon outside app.asar.
+  if (process.platform === 'win32' && app.isPackaged) {
+    win.setAppDetails({
+      appId: APP_ID,
+      appIconPath: process.execPath,
+      appIconIndex: 0,
+      relaunchCommand: '"' + process.execPath + '"',
+      relaunchDisplayName: PRODUCT_NAME
+    });
+  }
   win.once('ready-to-show', () => { if (show) win.show(); });
   let flushed = false;
   let flushing = false;

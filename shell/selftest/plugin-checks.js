@@ -71,7 +71,19 @@ async function exercisePlugins(offline, makeMovie) {
   const blobs = new Map();
   const downloads = {};
   const open = id => document.querySelector('[data-tab="plugin:' + id + '"]').click();
-  const invoke = id => $(id).onclick();
+  // Dispatch a real DOM click while awaiting the existing async handler.
+  const invoke = id => {
+    const button = $(id);
+    if (button.matches(':disabled')) throw Error('按钮被禁用：' + id);
+    const run = button.onclick;
+    let result;
+    button.onclick = function (event) {
+      button.onclick = run;
+      result = run.call(this, event);
+    };
+    button.click();
+    return result;
+  };
   const api = VoiceTrackCore.api.json;
   const ids = ['ai-director', 'english-listening-studio', 'text-normalizer', 'voice-director-pro', 'soundscape-mixer', 'video-dubbing-studio'];
   try {
@@ -136,17 +148,21 @@ async function exercisePlugins(offline, makeMovie) {
     }
     await VoiceTrackPlugins.refreshPlugins(false);
     for (const id of ids) {
+      open(id);
       $('help-open').click();
-      document.querySelector('[data-guide="' + id + '"]').click();
-      const count = $('guide-steps').children.length;
-      let ok = $('plugin-guide-modal').open && !$('guide-tour').hidden && count >= 4;
-      $('guide-tour').click();
+      const current = $('help-current');
+      const entry = current.querySelector('[data-guide="' + id + '"]');
+      verify(id + ' 仅显示本插件引导和说明', current.childElementCount === 1 && entry?.offsetWidth &&
+        current.querySelector('.btn')?.offsetWidth && $('help-catalog').hidden);
+      entry.click();
+      const count = VoiceTrackGuides.get(id).steps.length;
+      let ok = !$('plugin-guide-modal').open && VoiceTrackTour.isActive() && count >= 4;
       for (let i = 0; i < count; i++) {
         await new Promise(resolve => {
           const timer = setTimeout(resolve, 80);
           requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
         });
-        ok &&= VoiceTrackTour.isActive() && parseFloat($('tour-ring').style.width) > 0;
+        ok &&= VoiceTrackTour.isActive() && !$('tour-arrow').hidden && parseFloat($('tour-ring').style.width) > 0;
         $('tour-next').click();
       }
       verify(id + ' 安装、打开指南、逐步高亮并退出', ok && !VoiceTrackTour.isActive() &&
@@ -233,6 +249,15 @@ async function exercisePlugins(offline, makeMovie) {
       segments[0].spoken === 'Room three oh four.' && (await srt.text()).includes('Room 304.') &&
       segments[1].startMs - segments[0].endMs === 700 && Math.abs((wav.size - 44) / 48 - segments[1].endMs) < 1,
       $('els-status').textContent);
+    if (offline) {
+      const player = $('els-audio');
+      try {
+        player.play = async () => { throw new Error('fixture'); };
+        document.querySelector('.els-line').click();
+        await sleep(20);
+        verify('英语听力逐句播放失败有提示', $('toast').textContent.includes('听力音频无法播放'));
+      } finally { delete player.play; }
+    }
     $('els-mask').click();
     verify('英语听力遮罩与逐句列表', document.querySelectorAll('.els-text.is-masked').length === 2);
 
@@ -270,6 +295,9 @@ async function exercisePlugins(offline, makeMovie) {
       verify('挖空听写即时判分、标错与错句重听入口', answers.length === 2 &&
         $('els-dictate-score').textContent.includes('50%') && !$('els-dictate-retry').disabled &&
         answers[1].getAttribute('aria-invalid') === 'true', $('els-dictate-score').textContent);
+      $('els-dictate-retry').click();
+      verify('错句重听跳至第二句', Math.abs($('els-audio').currentTime - 4) < 0.1);
+      $('els-audio').pause();
     }
     open('voice-director-pro');
     verify('返回试音页恢复音频', samples.length === 3 && [...samples].every(audio => audio.src));
@@ -428,6 +456,10 @@ async function exercisePlugins(offline, makeMovie) {
         !$('scm-status').dataset.outputId && $('scm-status').textContent.includes('未归档') &&
         !$('scm-download').hidden && !$('scm-srt-download').hidden && $('scm-audio').src &&
         $('out-pending-list').textContent.includes('场景混音台'), $('scm-status').textContent);
+      $('scm-download').click();
+      $('scm-srt-download').click();
+      verify('混音台下载音频和配套字幕', downloads['山间来信 · 对白混音.wav']?.size > 44 &&
+        (await downloads['山间来信 · 对白混音.srt']?.text())?.includes('太阳快下山'));
       if (mixId) {
         const body = new FormData();
         body.set('outputId', mixId); body.set('format', 'wav');
@@ -461,6 +493,10 @@ async function exercisePlugins(offline, makeMovie) {
       verify('全局拖放本地 WebM 和双语 SRT，通过 Blob 在本机解码', video.src.startsWith('blob:') &&
         video.videoWidth === 640 && Math.abs(video.duration - 5) < 0.01 &&
         document.querySelectorAll('#vd-list > .vd-row').length === 2, String(video.duration));
+      $('vd-fold').click();
+      const collapsed = $('vd-fold').textContent === '全部展开';
+      $('vd-fold').click();
+      verify('视频对轨台词列表折叠后可展开', collapsed && $('vd-fold').textContent === '全部折叠');
       await invoke('vd-run');
       const states = Array.from($('vd-list').children, row => row.dataset.state);
       verify('逐句配音、Worker 不变调微缩及自动对齐', states.join(',') === 'shrunk,fit' &&
@@ -525,11 +561,31 @@ async function exercisePlugins(offline, makeMovie) {
       open('text-normalizer');
       verify('切换工作台立即释放视频与配音地址', !video.hasAttribute('src') && !$('vd-review').hasAttribute('src'));
     } else open('text-normalizer');
+    if (offline) {
+      $('tn-out').value = '';
+      $('tn-copy').click();
+      verify('规范化空结果复制提示先生成', $('toast').textContent.includes('先执行规范化'));
+    }
     for (const [mode, input] of [['zh', '增长 18.5%'], ['en', 'Room 304']]) {
       $('tn-mode').value = mode;
       $('tn-in').value = input;
       await invoke('tn-run');
       verify('读音规范化 ' + mode, $('tn-out').value && $('tn-out').value !== input && !/\d/.test($('tn-out').value), $('tn-out').value);
+    }
+    if (offline) {
+      const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      try {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+          writeText: async () => { throw new Error('fixture'); }
+        } });
+        $('tn-copy').click();
+        await sleep(20);
+        verify('规范化剪贴板不可用时选中文本供手动复制', $('toast').textContent.includes('手动复制') &&
+          $('tn-out').selectionStart === 0 && $('tn-out').selectionEnd === $('tn-out').value.length);
+      } finally {
+        if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+        else delete navigator.clipboard;
+      }
     }
     $('b-text').value = '';
     $('tn-send-long').click();

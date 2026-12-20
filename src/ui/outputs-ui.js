@@ -250,10 +250,36 @@
     };
   }
 
+  function selectView(id) {
+    if (id !== 'trim' && !$('out-trim').hidden) $('out-trim-toggle').click();
+    $('out-player-box').dataset.view = id;
+    for (const button of document.querySelectorAll('.out-edit-tools button')) {
+      button.setAttribute('aria-pressed',String(button.id === (id === 'trim' ? 'out-trim-toggle' : 'out-' + id)));
+    }
+    if (id === 'mix') $('out-master').querySelector('details').open = true;
+  }
+
+  function describe(item) {
+    $('out-playing-title').textContent = item.title;
+    $('out-source').textContent = item.source;
+    $('out-return').hidden = !item.projectRef;
+    $('out-return').onclick = () => { $('out-player').pause(); openOrigin(item.projectRef); };
+    $('out-audio-link').href = outputRoute(item.id) + '/audio?download=1';
+    $('out-srt-link').href = outputRoute(item.id) + '/srt';
+    $('out-srt-link').hidden = !item.srtFile;
+    $('out-mix').hidden = item.format !== 'wav';
+    const lines = [fmtTime(item.createdAt),fmtSize(item.bytes),item.voice,(item.tags || []).join(' · '),
+      ...(item.voiceRefs || []).map(v=>[v.role,v.displayName,v.voiceId].filter(Boolean).join(' · ')),item.text];
+    $('out-properties').replaceChildren(...lines.filter(Boolean).map(line=>VoiceTrackCore.el('p',{},line)));
+  }
+
   function playItem(item) {
+    if (playingId !== item.id) selectView(item.srtFile ? 'captions' : 'info');
     playingId = item.id;
-    $('out-playing-title').textContent = item.title + '（' + item.source + '）';
+    describe(item);
     $('out-master').hidden = item.format !== 'wav';
+    $('out-mix').disabled = $('out-master').hidden;
+    $('out-mix').title = $('out-master').hidden ? '母带精修仅支持 WAV 成品。' : '调整母带和背景音乐';
     player.open(outputRoute(item.id), Boolean(item.srtFile), item.format,
       item.projectRef ? cue => openOrigin(item.projectRef, cue) : null);
   }
@@ -271,7 +297,7 @@
   async function update(item, patch) {
     const { item: updated } = await (await request(outputRoute(item.id), 'PATCH', patch)).json();
     cached.items = cached.items.map(old => old.id === updated.id ? updated : old);
-    if (playingId === updated.id) $('out-playing-title').textContent = updated.title + '（' + updated.source + '）';
+    if (playingId === updated.id) describe(updated);
     render();
   }
 
@@ -554,7 +580,13 @@
       };
       actions.appendChild(delBtn);
 
-      row.append(checkbox, playBtn, main, actions);
+      const more = VoiceTrackCore.el('details',{class:'row-more'},
+        VoiceTrackCore.el('summary',{'aria-label':'更多操作 ' + item.title,title:'更多操作'},'···'),actions);
+      const cover = Studio.art(item.id,true);
+      row.append(checkbox, cover, playBtn, main, more);
+      row.onclick = event => {
+        if (!event.target.closest('button,input,details,a,select')) playBtn.click();
+      };
       if (cached?.node === expected && expected) expected.replaceWith(row);
       else { target.insertBefore(row, expected); cached?.node.remove(); }
       rowsById.set(item.id, { key, node: row });
@@ -564,16 +596,14 @@
     syncPlayback();
   }
 
+  let loadSequence = 0;
   async function load() {
+    const sequence = ++loadSequence;
     try {
-      const res = await fetch('/local/outputs');
-      if (!res.ok) {
-        const detail = await res.json().catch(() => ({}));
-        const stats = $('out-stats');
-        if (stats) stats.textContent = detail.error || '成品库读取失败，请稍后刷新。';
-        return;
-      }
-      cached = await res.json();
+      const next = await (await request('/local/outputs')).json();
+      if (sequence !== loadSequence) return;
+      if (!Array.isArray(next?.items)) throw new Error('成品列表格式错误');
+      cached = next;
       const active = new Set(cached.items.map(item => item.id));
       for (const id of selected) if (!active.has(id)) selected.delete(id);
       const filter = $('out-filter');
@@ -583,7 +613,12 @@
       if (sources.includes(current)) filter.value = current;
       syncSelection();
       render();
-    } catch { /* Non-fatal. */ }
+      return true;
+    } catch (error) {
+      if (sequence !== loadSequence) return;
+      $('out-stats').textContent = '成品库读取失败：' + error.message;
+      return false;
+    }
   }
 
   function bind(editors) {
@@ -597,9 +632,10 @@
       await load();
       const item = cached.items.find(entry => entry.id === id);
       if (!item) throw Error('该作品已不存在。');
+      if (item.format !== 'wav') throw Error('母带精修仅支持 WAV 成品。');
       switchTab('outputs');
       playItem(item);
-      host.querySelector('details').open = true;
+      selectView('mix');
       host.scrollIntoView({ block: 'nearest' });
     });
     const save = VoiceTrackCore.el('button', { type: 'button', class: 'btn btn-primary btn-sm' }, '母带另存为新成品');
@@ -621,6 +657,19 @@
       status: $('out-wave-status'), rate: $('out-rate')
     });
     for (const event of ['play', 'pause', 'ended']) audio.addEventListener(event, syncPlayback);
+    for (const id of ['captions','mix','info']) $('out-' + id).onclick = () => selectView(id);
+    $('out-trim-toggle').addEventListener('click', () => selectView($('out-trim').hidden ? 'captions' : 'trim'));
+    const toggle = Studio.glyph('play','播放',()=>audio.paused ? audio.play().catch(()=>toast('播放失败')) : audio.pause());
+    toggle.classList.add('playing');
+    for (const event of ['play','pause']) audio.addEventListener(event,()=>{
+      toggle.replaceChildren(VoiceTrackCore.icon(audio.paused ? 'play' : 'pause'));
+      VoiceTrackCore.labelIconButton(toggle,audio.paused ? '播放' : '暂停');
+    });
+    const skip = seconds => Studio.button(seconds > 0 ? '+3s' : '−3s',()=> {
+      if (audio.duration) audio.currentTime = Math.min(audio.duration,Math.max(0,audio.currentTime + seconds));
+    },'glyph');
+    $('out-clock').before(skip(-3),toggle,skip(3));
+    $('out-volume').oninput = e => { audio.volume = Number(e.target.value); };
     $('out-favorites').onchange = render;
     $('out-zip').onclick = downloadSelection;
     $('out-edit-cancel').onclick = () => VoiceTrackCore.modal.close($('out-edit'));
@@ -643,8 +692,15 @@
     const openDirBtn = $('out-open-dir');
     if (search) search.oninput = VoiceTrackCore.debounce(render);
     if (filter) filter.onchange = render;
-    if (refreshBtn) refreshBtn.onclick = () => load().then(() => toast('成品库已刷新'));
-    if (openDirBtn) openDirBtn.onclick = () => fetch('/local/outputs-dir', { method: 'POST' }).catch(() => {});
+    if (refreshBtn) refreshBtn.onclick = async () => {
+      refreshBtn.disabled = true;
+      try {
+        const ok = await load();
+        if (ok !== undefined) toast(ok ? '成品库已刷新' : $('out-stats').textContent);
+      } finally { refreshBtn.disabled = false; }
+    };
+    if (openDirBtn) openDirBtn.onclick = () => VoiceTrackCore.api('/local/outputs-dir', { method: 'POST' })
+      .catch(error => toast('打开成品文件夹失败：' + error.message));
   }
 
   global.VoiceTrackOutputs = { bind, load, save: saveOutput, retry: take => archive(take, true) };

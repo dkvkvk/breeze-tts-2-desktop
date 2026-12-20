@@ -44,7 +44,11 @@ async function exerciseStudio() {
       clipped.includes(input.value), { ready, duration: copy?.durationSec });
     $('out-trim-toggle').click();
     const master = $('out-master').querySelector('details');
-    master.open = true;
+    $('command-open').click();
+    [...$('command-results').children].find(b => b.textContent.includes('柔和去齿音')).click();
+    verify('成品库母带快捷命令展开精修并定位可见的去齿音控件',
+      await wait(() => $('out-player-box').dataset.view === 'mix' && master.open &&
+        document.activeElement === master.querySelector('.master-deesser') && document.activeElement.getClientRects().length));
     const preset = master.querySelector('select');
     preset.value = 'audiobook';
     preset.dispatchEvent(new Event('change'));
@@ -460,9 +464,53 @@ async function exerciseStudio() {
     await loadVoices();
     const rows = () => [...document.querySelectorAll('#libList .lib-id')].map(row => row.textContent);
     const initial = rows();
+    const normalFetch = window.fetch;
+    try {
+      const failed = () => Response.json({ error: '模拟服务不可用' }, { status: 503 });
+      window.fetch = async (url, opts) => {
+        if (url === '/local/models') return Response.json({
+          models: [{ file: 'test.gguf', active: true }], catalog: [{ file: 'test.gguf' }, { file: 'next.gguf' }],
+          download: { running: true, file: 'next.gguf' }
+        });
+        if (url === '/local/download') throw new Error('模拟断开连接');
+        if (['/api/voices', '/local/outputs', '/local/outputs-dir', '/local/download-stop'].includes(url)
+          || opts?.method === 'DELETE') return failed();
+        return normalFetch(url, opts);
+      };
+      const last = () => $('toast').lastElementChild?.textContent || '';
+      $('lib-refresh').click();
+      verify('音色库刷新失败保留列表和名称', await wait(() => last().includes('音色库刷新失败')) &&
+        !$('lib-refresh').disabled && rows().join() === initial.join());
+      $('libList').querySelector('.voice-more').click();
+      [...$('libList').querySelectorAll('.voice-menu button')].find(b => b.textContent === '移除').click();
+      const confirm = await wait(() => document.querySelector('.core-dialog[open] [value="confirm"]'));
+      confirm?.click();
+      verify('菜单移除被拒绝时不报成功', confirm && await wait(() => last().includes('移除失败')) && rows().join() === initial.join());
+      switchTab('outputs');
+      const before = $('out-list').firstElementChild;
+      $('out-refresh').click();
+      verify('成品刷新失败保留原列表并可重试', await wait(() => last().includes('模拟服务不可用') && !$('out-refresh').disabled) &&
+        last().includes('成品库读取失败') && before === $('out-list').firstElementChild);
+      $('out-open-dir').click();
+      verify('打开文件夹失败有反馈，普通提示不截获点击', await wait(() => last().includes('打开成品文件夹失败')) &&
+        getComputedStyle($('toast').lastElementChild).pointerEvents === 'none');
+      $('model-open').click();
+      const catalog = await wait(() => $('model-catalog').querySelectorAll('button').length === 2);
+      const [have, download] = $('model-catalog').querySelectorAll('button');
+      const notice = () => $('model-modal').querySelector('.toast')?.textContent || '';
+      download?.click();
+      verify('已用模型不可重复操作，下载断线后按钮恢复', catalog && have.disabled && $('model-list').querySelector('button')?.disabled &&
+        await wait(() => notice().includes('无法开始下载') && !download.disabled));
+      $('model-dl-stop').click();
+      verify('取消下载失败在弹窗内提示并可重试', await wait(() => notice().includes('取消下载失败')) &&
+        !$('model-dl-stop').disabled && !notice().includes('已取消下载'));
+      $('model-close').click();
+    } finally { window.fetch = normalFetch; }
+    switchTab('library');
+    await loadVoices();
     $('lib-fav').click();
     const favorites = rows();
-    $('lib-fav').click();
+    $('lib-all').click();
     [...$('lib-tags').children].find(button => button.textContent === '角色').click();
     const tagged = rows();
     $('lib-search').value = '无此人';
@@ -477,8 +525,11 @@ async function exerciseStudio() {
     const rowButtons = [...$('libList').querySelectorAll('button')];
     const preview = rowButtons.find(button => button.textContent === '试听合成');
     $('lib-sample').value = '今天还营业吗？' + Math.floor(performance.now());
-    preview.click();
+    const listen = $('libList').querySelector('.lib-row > .glyph');
+    listen.click();
+    const busy = listen.disabled && listen.getAttribute('aria-busy') === 'true';
     await wait(() => !preview.disabled);
+    verify('行内试听按钮显示准备状态并恢复播放图标', busy && !listen.disabled && !listen.hasAttribute('aria-busy') && listen.querySelector('svg'));
     const started = performance.now();
     preview.click();
     const playbackMs = invokedAt - started;
@@ -497,6 +548,42 @@ async function exerciseStudio() {
     const options = [...$('b-voice').options].filter(o => o.value);
     verify('同名音色保留两个编号和导入时间', options.length === 2 && options.every(o =>
       o.text.includes('林夏 · #' + o.value)) && $('libList').textContent.includes('导入于'), rows());
+    const moreButtons = [...$('libList').querySelectorAll('.voice-more')];
+    function openVoiceMenu(index, id) {
+      const trigger = moreButtons[index];
+      trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
+      trigger.click();
+      const menu = trigger.popoverTargetElement;
+      const rect = menu.getBoundingClientRect();
+      const controls = trigger.closest('.lib-row').querySelectorAll(':scope > .glyph, .lib-actions button');
+      const centers = Array.from(controls, button => button.getBoundingClientRect().top + button.offsetHeight / 2);
+      verify('音色操作菜单按编号展开且不溢出 ' + id,
+        menu.matches(':popover-open') && trigger.getAttribute('aria-expanded') === 'true' &&
+        menu.querySelector('strong').textContent.includes(id) && rect.width > 0 && rect.left >= 0 && rect.top >= 0 &&
+        rect.right <= innerWidth && rect.bottom <= innerHeight && Math.max(...centers) - Math.min(...centers) < 2);
+      return label => [...menu.querySelectorAll('button')].find(button => button.textContent === label).click();
+    }
+    openVoiceMenu(0, 'fixture-host')('编辑音色资料');
+    const editor = document.querySelector('dialog[open][aria-label="编辑音色资料"]');
+    verify('音色菜单编辑命中所选音色并收起', editor?.querySelector('textarea').value === '书店访客' &&
+      !document.querySelector('.voice-menu:popover-open'));
+    editor?.close();
+    await wait(() => !editor?.isConnected);
+    $('lib-grid').click();
+    for (const action of ['移除', '彻底删除']) {
+      openVoiceMenu(1, 'fixture-reader')(action);
+      const opened = await wait(() => document.querySelector('dialog[open] [value="cancel"]'));
+      const confirm = document.querySelector('dialog[open]');
+      verify(action + '音色需要确认且编号正确', opened && confirm?.textContent.includes('fixture-reader'));
+      confirm?.querySelector('[value="cancel"]').click();
+      await wait(() => !confirm?.isConnected);
+    }
+    openVoiceMenu(1, 'fixture-reader')('使用此音色');
+    verify('从音色卡片菜单带正确编号进入配音', $('r-voice').value === 'fixture-reader' &&
+      document.querySelector('.main').dataset.page === 'direct');
+    switchTab('library');
+    $('lib-lines').click();
+    await loadVoices();
     $('lib-sample').value += '同名';
     for (const button of $('libList').querySelectorAll('button')) {
       if (button.textContent !== '试听合成') continue;
@@ -504,6 +591,10 @@ async function exerciseStudio() {
       await wait(() => !button.disabled);
     }
     verify('相同试听句按音色编号分别请求', requestedVoices.slice(-2).join() === 'fixture-host,fixture-reader', requestedVoices);
+    $('voice-use').click();
+    verify('音色详情带着选中编号进入选音色表演', $('r-voice').value === 'fixture-reader' &&
+      !document.querySelector('[data-panel="direct"]').hidden);
+    switchTab('library');
     $('b-voice').value = 'fixture-reader';
     const removed = voices.shift();
     await loadVoices();
@@ -628,12 +719,183 @@ async function exerciseStudio() {
     if (media) Object.defineProperty(navigator, 'mediaDevices', media);
     else delete navigator.mediaDevices;
     $('lib-search').value = $('lib-sample').value = '';
-    $('lib-fav').checked = false;
+    $('lib-all').click();
     switchTab('outputs');
     await loadVoices();
     await VoiceTrackOutputs.load();
   }
   return results;
+}
+
+async function exercisePluginButtons() {
+  const original = window.fetch;
+  const results = [];
+  const wait = async ready => {
+    for (let i = 0; i < 60 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    return Boolean(ready());
+  };
+  const notice = () => $('plugin-modal').querySelector('.notice:last-child')?.textContent || '';
+  const current = await VoiceTrackCore.api.json('/local/plugins?catalog=local');
+  const item = current.catalog.find(c => current.installed.some(p => p.id === c.id));
+  if (!item) return [['离线插件测试数据就绪', false]];
+  item.version = '999.0.0';
+  let rejectMode = true;
+  const fail = () => Response.json({ error: '模拟操作被拒绝' }, { status: 503 });
+  try {
+    window.fetch = async (url, options) => {
+      if (url === '/local/plugins?catalog=local') return Response.json(current);
+      if (url === '/local/plugins?refresh=1' || url === '/local/plugins/install') return fail();
+      if (url === '/local/plugins/toggle') {
+        const { id, enabled } = JSON.parse(options.body);
+        if (rejectMode) return fail();
+        current.modules.find(m => m.id === id).enabled = enabled;
+        return Response.json({ ok: true, modules: current.modules });
+      }
+      return original(url, options);
+    };
+    $('plugins-open').click();
+    await wait(() => !$('pl-upgrade-all').hidden);
+    $('pl-refresh').click();
+    results.push(['插件目录请求失败时保留列表且允许重试',
+      await wait(() => !$('pl-refresh').disabled && notice().includes('刷新失败')) && !$('pl-upgrade-all').hidden]);
+    $('pl-upgrade-all').click();
+    results.push(['全部升级被拒绝时列明失败项并恢复按钮',
+      await wait(() => !$('pl-upgrade-all').disabled && notice().includes('升级失败')) &&
+      notice().includes(item.name) && !$('pl-upgrade-all').hidden]);
+    $('pl-mode-lite').click();
+    results.push(['模块切换失败时不误报成功', await wait(() => notice().includes('模式切换未完成') && !$('pl-mode-lite').disabled)]);
+    rejectMode = false;
+    $('pl-mode-lite').click();
+    const lite = await wait(() => !$('pl-mode-lite').disabled && document.querySelector('[data-tab="chapter"]').hidden);
+    $('pl-mode-full').click();
+    results.push(['精简与完整模式按实际开关结果恢复入口', lite &&
+      await wait(() => !$('pl-mode-full').disabled && !document.querySelector('[data-tab="chapter"]').hidden) &&
+      current.modules.every(m => m.enabled)]);
+  } finally {
+    window.fetch = original;
+    $('pl-close').click();
+    await VoiceTrackPlugins.refreshPlugins(false);
+  }
+  return results;
+}
+
+async function exercisePageHelp() {
+  const get = id => document.getElementById(id);
+  const help = get('help-modal'), more = get('help-more'), catalog = get('help-catalog');
+  const errors = [];
+  const pages = ['design', 'direct', 'clone', 'chapter', 'longform', 'outputs', 'library', 'convert', 'tools'];
+  const total = help.querySelectorAll('.guide-start,.tour-card').length;
+  const previous = document.querySelector('.main').dataset.page;
+  for (const page of pages) {
+    switchTab(page);
+    if (page === 'direct') document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true }));
+    else get('help-open').click();
+    const current = get('help-current');
+    const entry = current.firstElementChild;
+    if (!help.open) { errors.push(page + ' not opened'); continue; }
+    if (!entry?.offsetWidth || current.childElementCount !== 1 ||
+        (entry.dataset.topic || entry.dataset.helpPage) !== page || !get('help-empty').hidden ||
+        !catalog.hidden || more.getAttribute('aria-expanded') !== 'false' ||
+        help.scrollWidth > help.clientWidth || get('help-tour-quick').offsetWidth) errors.push(page + ' current');
+    more.click();
+    if (!get('help-tour-quick').offsetWidth || !get('guide-list').offsetWidth ||
+        more.getAttribute('aria-expanded') !== 'true' || help.querySelectorAll('.guide-start,.tour-card').length !== total ||
+        catalog.scrollWidth > catalog.clientWidth) errors.push(page + ' expanded');
+    if (page === 'design') {
+      more.click();
+      if (!catalog.hidden || !entry?.offsetWidth) errors.push('collapse');
+    }
+    await new Promise(resolve => {
+      help.addEventListener('close', resolve, { once: true });
+      get('help-close').click();
+    });
+  }
+  for (const [trigger, dialog, expected] of [
+    ['settings-open', 'settings-modal', 'export,backup,update'], ['lexicon-open', 'lexicon-dialog', 'lexicon']
+  ]) {
+    get(trigger).click();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', bubbles: true }));
+    const topics = Array.from(get('help-current').children, node => node.dataset.topic);
+    if (!help.open || !catalog.hidden || topics.join() !== expected) errors.push(dialog + ' topics');
+    for (const target of [help, get(dialog)]) {
+      if (target.open) await new Promise(resolve => {
+        target.addEventListener('close', resolve, { once: true });
+        target.close();
+      });
+    }
+  }
+  switchTab(previous);
+  return errors;
+}
+
+async function exerciseTours() {
+  const get = id => document.getElementById(id);
+  const layer = get('tour-layer');
+  const errors = [];
+  const entries = document.querySelectorAll('#help-modal .tour-card, #help-modal .guide-start');
+  let steps = 0;
+  for (const entry of entries) {
+    const name = entry.id || entry.dataset.topic || entry.dataset.guide;
+    get('help-open').click();
+    const help = get('help-modal');
+    if (!entry.offsetWidth) get('help-more').click();
+    if (!entry.offsetWidth) errors.push(name + ' hidden');
+    const closed = new Promise(resolve => help.addEventListener('close', resolve, { once: true }));
+    entry.click();
+    const total = get('tour-dots').childElementCount;
+    if (total < 2) errors.push(name + ' missing steps');
+    for (let i = 1; i <= total; i++) {
+      const ring = get('tour-ring').getBoundingClientRect();
+      const pop = get('tour-pop').getBoundingClientRect();
+      const arrow = get('tour-arrow').getBoundingClientRect();
+      const side = get('tour-pop').dataset.side;
+      const vertical = side === 'top' || side === 'bottom';
+      const axis = vertical ? arrow.left + arrow.width / 2 : arrow.top + arrow.height / 2;
+      if (axis < (vertical ? ring.left : ring.top) || axis > (vertical ? ring.right : ring.bottom) ||
+          pop.left < 0 || pop.top < 0 || pop.right > innerWidth || pop.bottom > innerHeight ||
+          get('tour-pop').scrollWidth > get('tour-pop').clientWidth + 1) errors.push(name + ' arrow or bounds ' + i);
+      if (name === 'outputs' && i === 3) {
+        const filter = get('out-filter').getBoundingClientRect();
+        if (Math.abs(ring.left - filter.left + 6) < 1 && Math.abs(ring.top - filter.top + 6) < 1) errors.push('origin points to filter');
+      }
+      if (pop.left < ring.right && pop.right > ring.left && pop.bottom > ring.top && pop.top < ring.bottom) {
+        errors.push(name + ' overlap ' + i);
+      }
+      if (!layer.open || !layer.contains(document.activeElement) || !get('tour-arrow').offsetWidth ||
+          ring.width < 1 || ring.height < 1 || ring.bottom > innerHeight || ring.right > innerWidth ||
+          get('tour-step-num').textContent !== i + ' / ' + total) {
+        errors.push(name + ' step ' + i);
+        break;
+      }
+      steps++;
+      get('tour-next').click();
+    }
+    if (layer.open || get('app').inert) {
+      errors.push(name + ' did not finish');
+      get('tour-close').click();
+    }
+    for (const dialog of document.querySelectorAll('dialog[open]')) {
+      await new Promise(resolve => {
+        dialog.addEventListener('close', resolve, { once: true });
+        dialog.close();
+      });
+    }
+    await closed;
+  }
+  get('lexicon-open').click();
+  const form = get('lexicon-form');
+  const fields = [form.elements.pattern, form.elements.replacement, form.elements.scope, form.elements.note, get('lexicon-search')];
+  if (new Set(fields.map(field => field.offsetHeight)).size !== 1) errors.push('lexicon input alignment');
+  form.elements.pattern.value = '未保存的原词';
+  get('lexicon-tour').click();
+  get('tour-next').click();
+  get('tour-prev').click();
+  if (get('tour-step-num').textContent !== '1 / 6') errors.push('lexicon previous');
+  get('tour-next').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  if (layer.open || !get('lexicon-dialog').open || get('app').inert) errors.push('lexicon escape');
+  if (form.elements.pattern.value !== '未保存的原词') errors.push('lexicon draft');
+  get('lexicon-close').click();
+  return { entries: entries.length, steps, errors };
 }
 
 async function checkRenderer(w, check, dataRoot, hasDirector) {
@@ -646,6 +908,30 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     window.addEventListener('error', event => studioPageErrors.push(event.message));
     window.addEventListener('unhandledrejection', event => studioPageErrors.push(String(event.reason)));
   })()`);
+  if (hasDirector) {
+    const setup = await js(`(async () => {
+      const get = id => document.getElementById(id);
+      get('help-open').click();
+      get('help-more').click();
+      document.querySelector('[data-guide="video-dubbing-studio"]').click();
+      const next = get('tour-next');
+      const selector = '[data-catalog-id="video-dubbing-studio"] [data-enable-plugin]';
+      for (let i = 0; i < 30 && !document.querySelector(selector); i++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      next.click();
+      const target = document.querySelector(selector)?.getBoundingClientRect();
+      const ring = get('tour-ring').style;
+      const ok = get('plugin-modal').open && get('tour-layer').open && target &&
+        Math.abs(parseFloat(ring.left) - target.left + 6) < 1 &&
+        Math.abs(parseFloat(ring.top) - target.top + 6) < 1;
+      get('tour-close').click();
+      get('pl-close').click();
+      const { installed } = await VoiceTrackCore.api.json('/local/plugins?catalog=0');
+      return !!ok && !installed.some(item => item.id === 'video-dubbing-studio');
+    })()`);
+    check('未安装插件的箭头指向安装按钮，全程不自动安装', setup);
+  }
   if (hasDirector) await js(`(async () => {
     const api = VoiceTrackCore.api.json;
     const { installed } = await api('/local/plugins?catalog=0');
@@ -654,10 +940,10 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     }
     await VoiceTrackPlugins.refreshPlugins(false);
   })()`);
-  for (const [width, height] of [[1024, 700], [1440, 860], [1920, 1080]]) {
+  for (const [width, height] of [[960, 640], [1024, 700], [1280, 816], [1440, 860], [1920, 1080]]) {
     await awaitViewport(w, width, height);
     const result = await js(`(async () => {
-      const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert'];
+      const pages = ['chapter', 'longform', 'design', 'clone', 'direct', 'library', 'outputs', 'convert', 'tools'];
       if (${hasDirector}) pages.push('plugin:ai-director', 'plugin:english-listening-studio', 'plugin:text-normalizer',
         'plugin:voice-director-pro', 'plugin:soundscape-mixer', 'plugin:video-dubbing-studio');
       const issues = [];
@@ -674,6 +960,17 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
           const main = document.querySelector('.main');
           const unnamed = [...document.querySelectorAll('button:has(svg)')].filter(button =>
             !button.textContent.trim() && button.getClientRects().length && (!button.title || !button.getAttribute('aria-label')));
+          const active = document.querySelectorAll('.nav-item:is(.is-on,.tool-active):not(.unpinned):not([hidden])');
+          if (active.length !== 1) issues.push({page, theme, active:active.length});
+          if (page === 'plugin:voice-director-pro') {
+            const run = document.getElementById('vdp-run').getBoundingClientRect();
+            if (run.bottom > innerHeight || !run.height) issues.push({page, theme, bottom:run.bottom});
+          }
+          if (page === 'plugin:english-listening-studio') {
+            const fields = [...panel.querySelectorAll('.els-bar>.field')];
+            const rows = new Set(fields.map(el => el.offsetTop));
+            if (rows.size > 2 || fields.length !== 4) issues.push({page, theme, fields:fields.length, rows:rows.size});
+          }
           if (unnamed.length) issues.push({ page, theme, icons: unnamed.map(button => button.id || button.className) });
           if (!panel || panel.hidden || document.documentElement.dataset.theme !== theme ||
               document.documentElement.scrollWidth > innerWidth + 1 || main.scrollWidth > main.clientWidth + 1) {
@@ -685,7 +982,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       return { width: innerWidth, height: innerHeight, total, issues };
     })()`);
     check(width + '×' + height + ' 双主题全部工作模式与插件无横向溢出，图标按钮具名',
-      result.total === (hasDirector ? 28 : 16) && !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
+      result.total === (hasDirector ? 30 : 18) && !result.issues.length && result.width === width && result.height === height, JSON.stringify(result));
   }
 
   await js(`VoiceTrackTheme.set('paper'); document.querySelector('[data-tab="chapter"]').click();`);
@@ -712,6 +1009,17 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
       .filter(title => !names.some(name => name.includes(title)));
   })()`);
   check('Ctrl+K 收录配置迁移与创作流程', !commands.length, JSON.stringify(commands));
+  if (hasDirector) {
+    const practice = await js(`(async () => {
+      $('command-open').click();
+      [...$('command-results').children].find(b => b.textContent.includes('挖空听写')).click();
+      await new Promise(resolve => setTimeout(resolve, 80));
+      const ok = document.activeElement === $('els-script') && !$('els-dictation').checked && $('toast').textContent.includes('先生成听力音频');
+      switchTab('outputs');
+      return ok;
+    })()`);
+    check('听写命令在没有音频时定位脚本并提示先生成', practice);
+  }
   const wave = await js(`(() => {
     const canvas = document.getElementById('out-wave');
     const frame = () => new Promise(resolve => {
@@ -734,7 +1042,7 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
   check('成品波形随主题重绘', wave);
   const dialogs = [
     ['lexicon-open', 'lexicon-dialog'], ['plugins-open', 'plugin-modal'], ['model-open', 'model-modal'],
-    ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['watch-open', 'watch-modal'], ['output edit', 'out-edit']
+    ['settings-open', 'settings-modal'], ['api-open', 'api-modal'], ['diagnostics-open', 'diagnostics-modal'], ['watch-open', 'watch-modal'], ['output edit', 'out-edit']
   ];
   for (const [trigger, dialog] of dialogs) {
     const opened = await js(`(() => {
@@ -758,6 +1066,41 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     check(dialog + ' 打开、Esc 关闭并恢复焦点', opened && state.closed && state.focus, JSON.stringify(state));
     if (!state.closed) await js(`VoiceTrackCore.modal.close(document.getElementById('${dialog}'))`);
   }
+
+  const layout = await js(`(() => {
+    const get = id => document.getElementById(id);
+    const compact = () => get('app').classList.contains('compact');
+    const before = compact();
+    get('side-toggle').click();
+    const collapsed = compact() !== before && get('side-toggle').getAttribute('aria-expanded') === String(before);
+    get('side-toggle').click();
+    switchTab('tools');
+    const search = get('tool-search');
+    search.value = '发音词典';
+    search.dispatchEvent(new Event('input'));
+    const matched = get('tool-cards').childElementCount === 1 && !!get('tool-cards').querySelector('[data-tool="lexicon"]');
+    const pin = () => get('tool-cards').querySelector('[data-tool="lexicon"] .glyph').click();
+    pin();
+    const pinned = !!get('nav-plugins-items').querySelector('[data-pinned="lexicon"]:not(.unpinned)') &&
+      JSON.parse(localStorage.getItem('studio.pins')).includes('lexicon');
+    pin();
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    const restored = !get('nav-plugins-items').querySelector('[data-pinned="lexicon"]:not(.unpinned)');
+    switchTab('library');
+    get('lib-grid').click();
+    const cards = get('libList').classList.contains('as-grid');
+    get('lib-lines').click();
+    get('lib-import').click();
+    const importer = !get('imp-box').hidden;
+    get('lib-import').click();
+    switchTab('outputs');
+    return { navigation: collapsed && compact() === before, toolbox: matched && pinned && restored,
+      voices: cards && !get('libList').classList.contains('as-grid') && importer && get('imp-box').hidden };
+  })()`);
+  check('折叠侧栏再展开，导航状态一致', layout.navigation);
+  check('工具箱搜索、固定发音词典和取消固定', layout.toolbox);
+  check('切换音色卡片与列表，展开和收起导入区', layout.voices);
 
   const studio = await js('(' + exerciseStudio.toString() + ')()');
   for (const result of studio) check(...result);
@@ -869,6 +1212,23 @@ async function checkRenderer(w, check, dataRoot, hasDirector) {
     } finally { window.fetch = original; recovery.hidden = true; }
   })()`);
   check('推理进程退出显示原因并可请求仅 CPU 重启', recovered);
+  const originalSize = w.getContentSize();
+  if (hasDirector) {
+    const buttons = await js('(' + exercisePluginButtons.toString() + ')()');
+    for (const result of buttons) check(...result);
+  }
+  await awaitViewport(w, 1024, 700);
+  const noMotion = await w.webContents.insertCSS('#tour-ring, #tour-pop { transition: none !important; }');
+  const helpErrors = await js('(' + exercisePageHelp.toString() + ')()');
+  check('九个页面与子模式只显示当前帮助，更多帮助可展开并在重开后收起', !helpErrors.length, JSON.stringify(helpErrors));
+  for (const [width, height] of [[960, 600], [1280, 816]]) {
+    await awaitViewport(w, width, height);
+    const tours = await js('(' + exerciseTours.toString() + ')()');
+    check('帮助箭头与提示框 ' + width + '×' + height + '，可前后切换，Esc 保留词典弹窗',
+      tours.entries >= 24 && !tours.errors.length, JSON.stringify(tours));
+  }
+  await w.webContents.removeInsertedCSS(noMotion);
+  await awaitViewport(w, ...originalSize);
   const pageErrors = await js('window.studioPageErrors');
   check('渲染器无未捕获异常', pageErrors.length === 0, pageErrors.join(' | '));
 }

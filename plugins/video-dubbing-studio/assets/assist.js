@@ -30,7 +30,7 @@ export function adopt(cues, drafts) {
 export function restore(cues, saved) {
   for (const { index, cue } of saved) Object.assign(cues[index], cue);
 }
-const colors = { pending: '#9095a0', fit: '#349667', borrow: '#529756', over: '#d04947', shrink: '#3196a5', shrunk: '#1bacc7' };
+const colors = { pending: '#9095a0', fit: '#3374e8', borrow: '#548dea', over: '#d04947', shrink: '#b77a0d', shrunk: '#e6a32d' };
 export function draw(canvas, cues, plans, movieMs, jump) {
   const duration = movieMs || cues.at(-1)?.endMs || 1;
   const ctx = canvas.getContext('2d');

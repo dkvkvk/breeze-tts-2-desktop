@@ -1,8 +1,7 @@
 'use strict';
 
 function createChapterDocument({ paper, legend, pendingCount, nextPending, narratorId, narratorVoice }) {
-  const roleColors = ['#1f5cb5', '#16704f', '#7444aa', '#ab4825', '#a23567',
-    '#0d6879', '#896013', '#4053a2', '#975035', '#386321', '#844481', '#246572'];
+  const roleColors = ['#255ae3', '#4669ad', '#626eaa', '#4669c5', '#506697', '#354fc4'];
   const positions = new WeakMap();
   let rows = [];
   let trailing;
@@ -88,7 +87,10 @@ function createChapterDocument({ paper, legend, pendingCount, nextPending, narra
     for (const [index, segment] of segments.entries()) {
       const row = rows[index];
       const gap = source.slice(cursor, segment.start);
-      if (row.gap.data !== gap) row.gap.data = gap;
+      if (row.gap.data !== gap) {
+        row.gap.data = gap;
+        row.mark.toggleAttribute('data-script-prefix', /[:：]\s*$/.test(gap));
+      }
       positions.set(row.gap, cursor);
       cursor = segment.end;
       if (row.index !== index) {

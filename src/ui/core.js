@@ -41,6 +41,27 @@ const VoiceTrackCore = (() => {
   })[char]);
   function icon(name) {
     const paths = {
+      wave:'M2 6v4m3-7v10m3-12v14m3-11v8m3-6v4',
+      mic:'M6 4a2 2 0 0 1 4 0v4a2 2 0 1 1-4 0zM3 7a5 5 0 0 0 10 0M8 12v3m-3 0h6',
+      sheet:'M3 1h6l4 4v10H3zM9 1v4h4M6 8h4m-4 3h4',
+      users:'M6 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6M1 14c0-6 10-6 10 0zM11 2q5 3 0 6m1 2q3 1 3 4',
+      layers:'M1 5l7-4 7 4-7 4zM1 8l7 4 7-4M1 11l7 4 7-4',
+      case:'M2 5h12v9H2zM6 5V2h4v3M2 9h12M5 8v2m6-2v2',
+      settings:'M8 2l2 1 2-.2 1.6 2.5-.4 2 1 1.9-1.6 3-2 .1-1.3 1.9H6.7l-1.3-1.9-2-.1-1.6-3 1-1.9-.4-2L4 2.8l2 .2zM11 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+      collapse:'M7 3L2 8l5 5m7-10L9 8l5 5',
+      plus:'M8 2v12M2 8h12',
+      help:'M15 8A7 7 0 1 1 1 8a7 7 0 1 1 14 0M6 6a2 2 0 1 1 3 2q-1 .5-1 1.5M8 12v.1',
+      tasks:'M6 3H2v12h12V3h-4M6 2h4v3H6zM5 9l2 2 4-4',
+      convert:'M2 5q4-5 11 0h-3m3 0V2M14 11q-4 5-11 0h3m-3 0v3M6 7v2m2-3v4m2-3v2',
+      movie:'M2 6h12v8H2zM2 6l-.7-3L13 1l.6 3zM5 3l2 2m2-3 2 2M7 8l3 2-3 2z',
+      mix:'M3 1v4m0 3v7M8 1v8m0 3v3M13 1v2m0 3v9M1.5 5h3v3h-3zM6.5 9h3v3h-3zM11.5 3h3v3h-3z',
+      video:'M1 2h14v12H1zM4 2v12m8-12v12M7 6l3 2-3 2z',
+      book:'M8 4Q5 2 1 3v10q4-1 7 1 3-2 7-1V3q-4-1-7 1v10',
+      type:'M1 13L5 3l4 10M3 9h4M10 4h5m-4 4h4m-3 4h3',
+      phones:'M2 10V8a6 6 0 0 1 12 0v2M1 9h3v5H1zm11 0h3v5h-3z',
+      pin:'M3 9l4-2 2-5 5 5-5 2-2 4zM5 11l-4 4',
+      grid:'M2 2h5v5H2zm7 0h5v5H9zM2 9h5v5H2zm7 0h5v5H9z',
+      list:'M2 3h.3M5 3h9M2 8h.3M5 8h9M2 13h.3M5 13h9',
       search: 'M10.7 10.7l3.2 3.2M12 7a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
       play: 'M5 3l8 5-8 5z',
       pause: 'M5.5 3.5v9m5-9v9',
@@ -83,7 +104,16 @@ const VoiceTrackCore = (() => {
 
   function toast(message, options = {}) {
     if (typeof options === 'number') options = { duration: options };
-    const stack = document.getElementById('toast');
+    const dialog = document.querySelector('dialog:modal:focus-within') || document.querySelector('dialog:modal');
+    let stack = document.getElementById('toast');
+    if (dialog) {
+      stack = dialog.querySelector(':scope > .toast');
+      if (!stack) {
+        stack = el('div', { class: 'toast', 'aria-live': 'polite' });
+        dialog.append(stack);
+        dialog.addEventListener('close', () => stack.remove(), { once: true });
+      }
+    }
     if (!stack) return;
     const { type = 'info', duration = 2600, actionLabel, onAction } = options;
     const item = el('div', { class: 'notice notice-' + type }, el('span', {}, String(message)));
@@ -140,12 +170,20 @@ const VoiceTrackCore = (() => {
   };
 
   const initializedDialogs = new WeakSet();
+  const dialogClosures = new WeakMap();
   const modal = {
     open(dialog, onClose) {
       if (dialog.open) return;
       const previous = document.activeElement;
       if (!initializedDialogs.has(dialog)) {
         initializedDialogs.add(dialog);
+        dialog.addEventListener('close', () => {
+          // A queued close can arrive after another guide has reopened this dialog.
+          if (dialog.open) return;
+          const finish = dialogClosures.get(dialog);
+          dialogClosures.delete(dialog);
+          finish?.();
+        });
         dialog.addEventListener('click', event => {
           if (event.target !== dialog) return;
           const bounds = dialog.getBoundingClientRect();
@@ -153,11 +191,11 @@ const VoiceTrackCore = (() => {
               event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
         });
       }
-      dialog.addEventListener('close', () => {
+      dialogClosures.set(dialog, () => {
         dialog.hidden = true;
         onClose?.();
         if (previous?.isConnected) previous.focus();
-      }, { once: true });
+      });
       dialog.hidden = false;
       dialog.showModal();
     },
@@ -184,7 +222,7 @@ const VoiceTrackCore = (() => {
       return () => { if (receivers.get(page) === handler) receivers.delete(page); };
     },
     async send(page, payload) {
-      if (!receivers.has(page)) throw Error('请先在插件中心启用目标工作台。');
+      if (!receivers.has(page)) throw Error('请先在插件管理启用目标工作台。');
       if (delivering.has(page)) throw Error('请等待上一项接力完成。');
       if (Array.isArray(payload)) {
         if (!payload.length || payload.length > 33 || payload.some(f => !(f instanceof Blob)) ||

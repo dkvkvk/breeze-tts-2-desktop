@@ -168,6 +168,8 @@ function bindChapter() {
     entry.hidden = true;
     player.clear();
     review.hidden = false;
+    for (const b of $('chapter-links').children) b.classList.toggle('selected', b.dataset.job === job?.id);
+    if (!review.closest('[data-panel]').hidden) $('workspace-name').textContent = view('title').value;
     renderRoles();
     renderDocument();
     refresh();
@@ -284,6 +286,20 @@ function bindChapter() {
       ));
       history.replaceChildren(new Option(entries.length ? '选择章节项目' : '暂无已保存章节', ''), ...options);
       if (entries.some(entry => entry.id === previous)) history.value = previous;
+      const directory = $('chapter-links');
+      directory.replaceChildren(...entries.map((entry, i) => {
+        const link = Studio.button(String(i + 1).padStart(2,'0') + '　' + entry.title, () => {
+          if (history.disabled) return;
+          history.value = entry.id;
+          history.dispatchEvent(new Event('change'));
+          view('open-history').click();
+        },'chapter-link');
+        link.title = entry.title;
+        link.dataset.job = entry.id;
+        link.classList.toggle('selected',entry.id === job?.id);
+        return link;
+      }));
+      if (!entries.length) directory.append(VoiceTrackCore.el('small',{},'保存项目后在此显示'));
       history.disabled = submitting || !entries.length;
       view('open-history').disabled = submitting || !history.value;
       const delHist = view('delete-history');

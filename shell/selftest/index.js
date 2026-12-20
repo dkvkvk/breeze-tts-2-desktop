@@ -13,7 +13,7 @@ function offlineUpdate(root) {
   const file = 'VoiceTrackStudio-Setup-999.0.0.exe';
   const bytes = Buffer.from('MZtest');
   const hash = createHash('sha256').update(bytes).digest('hex');
-  let finish, installed;
+  let finish, installed, currentOnly = true;
   const updateManager = createUpdateManager({
     directory,
     fetcher: async url => url.endsWith('SHA256SUMS.txt') ? new Response(hash + '  ' + file) :
@@ -27,7 +27,8 @@ function offlineUpdate(root) {
   return {
     options: {
       updateManager,
-      checkForUpdates: ver => checkForUpdates(ver, async () => Response.json({ tag_name: 'v999.0.0' })),
+      checkForUpdates: ver => currentOnly ? { ok: true, currentVersion: ver, latestVersion: ver, hasUpdate: false } :
+        checkForUpdates(ver, async () => Response.json({ tag_name: 'v999.0.0' })),
       hooks: { installUpdate: installer => { installed = installer; } }
     },
     async run(w, check) {
@@ -40,12 +41,29 @@ function offlineUpdate(root) {
         throw new Error('更新界面超时 ' + condition + ' / ' + await js("$('upd-message').textContent"));
       }
       try {
+        await js("$('settings-open').click(); $('update-check-btn').click()");
+        await waitFor("$('update-modal').open && $('update-hint').textContent === '已是最新版'");
+        await js("$('upd-close').click()");
+        await delay(100);
+        const aligned = await js(`(() => {
+          const box = document.querySelector('.help-update-box');
+          const rect = id => $(id).getBoundingClientRect();
+          const text = box.innerText;
+          const v = $('help-version').textContent.split('：').pop();
+          return v && text.split(v).length === 2 && text.split('已是最新版').length === 2 &&
+            Math.abs(rect('update-check-btn').top - rect('diagnostics-open').top) < 2 &&
+            Math.abs(rect('update-check-btn').left - rect('help-version').left) < 2 &&
+            $('help-update-status').hidden;
+        })()`);
+        check('更新与诊断只显示一次版本和最新状态，两个操作左对齐并排', aligned);
+        await js("$('settings-close').click()");
+        currentOnly = false;
         await js("$('update-check-btn').click()");
         await waitFor("$('update-modal').open && !$('upd-download').hidden && $('upd-download').textContent === '立即下载更新'");
         await js("$('upd-download').click()");
         await waitFor("$('upd-bar').value === 50 && $('upd-download').textContent === '后台下载'");
         await js("$('upd-download').click()");
-        check('更新弹窗关闭后侧栏显示下载进度', await js("!$('update-modal').open && $('update-check-btn').textContent === '下载更新 50%'"));
+        check('更新弹窗关闭后设置页显示下载进度', await js("!$('update-modal').open && $('update-check-btn').textContent === '下载更新 50%'"));
         finish();
         await waitFor("$('update-check-btn').textContent === '重启更新 v999.0.0'");
         await js("$('update-check-btn').click()");
@@ -247,25 +265,19 @@ async function selftest({ app, backend, uiServer, runtimeDir, dataRoot, uiDir, r
           decoded.correlations.length === 2 && decoded.correlations.every(r => r > 0.995), JSON.stringify(decoded));
       }
       const groupedNavigation = await w.webContents.executeJavaScript(`(() => {
-        const groups = Array.from(document.querySelectorAll('.nav-group'));
-        if (groups.length !== 3 || document.querySelector('.nav-idx')) return false;
-        const expected = [
-          ['配音创作', 'chapter', 'design'],
-          ['素材成品', 'library', 'outputs'],
-          ['音频工具', 'convert']
-        ];
-        return groups.every((group, index) => {
-          const buttons = [...group.querySelectorAll('button[data-tab]')];
-          const summary = [group.querySelector('h2').textContent, ...buttons.map(button => button.dataset.tab)];
-          return JSON.stringify(summary) === JSON.stringify(expected[index]) && buttons.every(button => {
-            button.click();
-            const visible = [...document.querySelectorAll('[data-panel]')].filter(panel => !panel.hidden);
-            return visible.length === 1 && visible[0].dataset.panel === button.dataset.tab &&
-              document.querySelector('.nav button[aria-current="page"]') === button;
-          });
-        });
+        const buttons = [...document.querySelectorAll('.nav-group button[data-tab]')];
+        if (buttons.map(b => b.dataset.tab).join() !== 'design,chapter,library,outputs,tools') return false;
+        if (!buttons.every(button => {
+          button.click();
+          const visible = [...document.querySelectorAll('[data-panel]')].filter(panel => !panel.hidden);
+          return visible.length === 1 && visible[0].dataset.panel === button.dataset.tab &&
+            document.querySelector('.nav button[aria-current="page"]') === button;
+        })) return false;
+        const convert = document.querySelector('[data-tool="convert"] .tool-open');
+        convert?.click();
+        return !!convert && !document.querySelector('[data-panel="convert"]').hidden;
       })()`);
-      check('侧栏三组功能均可打开对应页面', groupedNavigation);
+      check('五个主入口与工具箱中的变声转换均可打开对应页面', groupedNavigation);
       const longformReady = await w.webContents.executeJavaScript(`(() => {
         const fullTab = document.querySelector('[data-tab="chapter"]');
         if (!fullTab || typeof BreezeLongform === 'undefined') return false;

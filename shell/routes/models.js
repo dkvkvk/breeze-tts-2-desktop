@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { json, readJson } = require('./http-utils');
+const { json, readJson, openDesktop } = require('./http-utils');
 
 module.exports = function createRoutes({ backend, hooks, busy, setChangingModel, activeSrvPort }) {
   return async (req, res, url) => {
@@ -48,8 +48,8 @@ module.exports = function createRoutes({ backend, hooks, busy, setChangingModel,
         return json(res, { ok, status: backend.status() });
       } finally { setChangingModel(false); }
     }
-    if (p === '/local/voices-dir' && req.method === 'POST') { hooks && hooks.openVoices && hooks.openVoices(); return json(res, { ok: true }); }
-    if (p === '/local/logs-dir' && req.method === 'POST') { hooks && hooks.openLogs && hooks.openLogs(); return json(res, { ok: true }); }
+    if (p === '/local/voices-dir' && req.method === 'POST') return openDesktop(res, hooks?.openVoices, '音色文件夹');
+    if (p === '/local/logs-dir' && req.method === 'POST') return openDesktop(res, hooks?.openLogs, '日志文件夹');
     if (p.startsWith('/local/voices/') && req.method === 'DELETE') {
       let voiceId;
       try { voiceId = decodeURIComponent(p.slice('/local/voices/'.length)); }

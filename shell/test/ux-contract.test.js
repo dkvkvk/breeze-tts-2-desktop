@@ -33,12 +33,15 @@ const renderers = [
 test('primary navigation has exactly the five workspaces with real target panels', () => {
   const island = html.match(/<nav\b[^>]*\bid="nav"[^>]*>([\s\S]*?)<\/nav>/u)?.[1];
   assert.ok(island, 'missing primary navigation');
-  const links = [...island.matchAll(/<button\b[^>]*data-tab="([^"]+)"[^>]*>\s*([^<]+?)\s*<\/button>/gu)];
+  const primary = island.match(/<div class="nav-group">([\s\S]*?)<\/div>/u)?.[1];
+  assert.ok(primary, 'missing main workspace group');
+  const links = [...primary.matchAll(/<button\b[^>]*data-tab="([^"]+)"[^>]*>\s*([^<]+?)\s*<\/button>/gu)];
   assert.deepEqual(links.map(link => link.slice(1)), [
-    ['chapter', '整篇配音'], ['design', '快速配音'], ['library', '音色库'],
-    ['outputs', '成品库'], ['convert', '变声转换']
+    ['design', '快速配音'], ['chapter', '整篇配音'], ['library', '音色库'],
+    ['outputs', '成品库'], ['tools', '工具箱']
   ]);
-  for (const [, tab] of links) {
+  assert.match(island, /id="nav-plugins-items"[\s\S]*data-tab="convert"[^>]*>变声转换/u);
+  for (const [, tab] of [...links, [null, 'convert']]) {
     assert.equal([...html.matchAll(new RegExp('data-panel="' + tab + '"', 'g'))].length, 1, tab);
   }
 });

@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const updater = require('../updater');
-const { MIME, json, readBody, readJson, streamFile } = require('./http-utils');
+const { MIME, json, readBody, readJson, streamFile, openDesktop } = require('./http-utils');
 
 module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activeSrvPort, getOutputs, renderLock }) {
   const updates = opts.updateManager || updater;
@@ -43,8 +43,7 @@ module.exports = function createRoutes({ opts, backend, hooks, getPlugins, activ
         /^https:\/\/github\.com\/dkvkvk\/breeze-tts-2-desktop\/releases(?:[/?#]|$)/.test(body.url)
         ? body.url
         : updater.RELEASES_PAGE;
-      hooks && hooks.openExternal && hooks.openExternal(target);
-      return json(res, { ok: true, url: target });
+      return openDesktop(res, hooks?.openExternal && (() => hooks.openExternal(target)), '版本发布页', { url: target });
     }
     if (p.startsWith('/plugins/')) {
       const pm = getPlugins();

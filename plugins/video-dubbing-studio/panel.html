@@ -19,7 +19,7 @@
         <div id="vd-placeholder">MP4 · WebM · MOV<br><small>没有视频？导入 SRT / VTT 也能开始配音。</small></div>
         <div id="vd-caption">播放或点击时间码预览双语字幕</div>
       </div>
-      <canvas id="vd-timeline" width="1800" height="90" aria-label="绿色贴合、青色微缩、红色超时；点击定位" hidden></canvas>
+      <canvas id="vd-timeline" width="1800" height="90" aria-label="蓝色贴合或借位、金色微缩、红色超时；点击定位" hidden></canvas>
       <audio id="vd-review" controls hidden preload="auto" aria-label="配音预览"></audio>
       <div class="vd-faders">
         <label>原片 <output id="vd-original-value">35%</output><input id="vd-original" type="range" min="0" max="100" value="35"></label>
@@ -65,7 +65,7 @@
       <div class="vd-bar">
         <button id="vd-reduce" class="btn btn-sm" disabled>批量缩写全部超时句</button>
         <button id="vd-undo" class="btn btn-sm" hidden>撤销上次缩句</button>
-        <small>点击 AI 缩句会把所选原文、译文和时长发给已配置的模型，不发送音视频。绿：贴合 · 青：微缩 · 红：超时</small>
+        <small>点击 AI 缩句会把所选原文、译文和时长发给已配置的模型，不发送音视频。蓝色贴合或借位 · 金色微缩 · 红色超时</small>
       </div>
       <div id="vd-drafts" hidden></div>
       <div id="vd-list">

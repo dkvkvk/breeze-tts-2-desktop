@@ -83,14 +83,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (!rows.length) rows.push(VoiceTrackCore.el('li', { class: 'lib-empty' },
       entries.length ? '未找到匹配的词条。' : '词典为空。可以添加词条或导入常用模板。'));
+    $('lexicon-count').textContent = entries.length + ' 条';
     $('lexicon-list').replaceChildren(...rows);
   }
   $('lexicon-search').oninput = VoiceTrackCore.debounce(render);
 
-  async function update(route, method, payload) {
+  async function update(route, method = 'GET', payload) {
     try {
       entries = await request(route, method, payload);
-      edit();
+      if (method !== 'GET') edit();
       render();
       preview();
       if (method && method !== 'GET') VoiceTrackCore.bus.emit('lexicon:changed', entries);

@@ -23,9 +23,16 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
     b2.className = 'btn btn-sm boot-pick boot-alt';
     b2.textContent = '使用本地模型文件…';
     b2.onclick = function () {
-      fetch('/local/pick-model', { method: 'POST' }).then(function () { onBoot(); });
+      VoiceTrackCore.api.json('/local/pick-model', { method: 'POST' })
+        .then(result => { if (result.ok) onBoot(); })
+        .catch(error => toast('打开模型失败：' + error.message));
     };
     hint.appendChild(b2);
+  }
+
+  async function cancelDownload() {
+    const result = await VoiceTrackCore.api.json('/local/download-stop', { method: 'POST' });
+    if (!result.ok) throw new Error(result.error || '服务未确认取消');
   }
 
   function downloadFlow(attachOnly) {
@@ -41,11 +48,14 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
     cancel.textContent = '取消下载';
     cancel.onclick = function () {
       cancel.disabled = true;
-      if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
-      fetch('/local/download-stop', { method: 'POST' }).catch(function () {}).then(function () {
+      cancelDownload().then(function () {
+        if (bootDlTimer) { clearInterval(bootDlTimer); bootDlTimer = null; }
         bar.style.width = '0%';
         $('bootText').textContent = '已取消下载';
         renderBootActions('已下载部分会保留，下次可继续续传。');
+      }).catch(function (error) {
+        cancel.disabled = false;
+        toast('取消下载失败：' + error.message);
       });
     };
     hint.appendChild(info);
@@ -148,6 +158,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
       var b = document.createElement('button');
       b.className = 'btn btn-sm' + (m.active ? ' is-disabled' : '');
       b.textContent = m.active ? '使用中' : '切换';
+      b.disabled = Boolean(m.active);
       if (!m.active) {
         b.onclick = function () {
           b.disabled = true; b.textContent = '切换中…';
@@ -187,6 +198,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
       var b = document.createElement('button');
       b.className = 'btn btn-sm' + (have ? ' is-disabled' : '');
       b.textContent = have ? '已下载' : '下载';
+      b.disabled = have;
       if (!have) {
         b.onclick = function () {
           b.disabled = true; b.textContent = '开始…';
@@ -197,6 +209,10 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
             if (!res.ok) { toast(res.error || '无法开始下载'); b.disabled = false; b.textContent = '下载'; return; }
             toast('开始下载 ' + c.label);
             mdPoll();
+          }).catch(function (error) {
+            b.disabled = false;
+            b.textContent = '下载';
+            toast('无法开始下载：' + error.message);
           });
         };
       }
@@ -215,13 +231,13 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
     $('model-dl-mirror').textContent = d.mirror ? ('源：' + d.mirror + (d.fallbacks ? '（已切换 ' + d.fallbacks + ' 次）' : '')) : '';
     var pct = d.total ? Math.min(100, d.bytes / d.total * 100) : 0;
     $('model-dl-bar').style.width = pct.toFixed(1) + '%';
-    $('model-dl-stat').textContent = d.error ? ('失败：' + d.error)
+    $('model-dl-stat').textContent = d.error === '已取消' ? '已取消下载' : d.error ? ('失败：' + d.error)
       : (mdGb(d.bytes) + ' / ' + mdGb(d.total) + '　' + pct.toFixed(1) + '%　' + (d.speed ? d.speed.toFixed(1) + ' MB/s' : ''));
     $('model-dl-stop').hidden = !d.running;
   }
 
   function mdRefresh() {
-    return fetch('/local/models').then(function (r) { return r.json(); }).then(mdRender).catch(function () { });
+    return VoiceTrackCore.api.json('/local/models').then(mdRender).catch(error => toast('读取模型列表失败：' + error.message));
   }
 
   function mdPoll() {
@@ -232,6 +248,7 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
         if (!(s.download || {}).running) {
           clearInterval(mdTimer); mdTimer = null;
           mdRefresh();
+          if (s.download?.error === '已取消') return;
           if (s.download && s.download.error) toast('下载失败：' + s.download.error);
           else if (s.download && s.download.file) toast('下载完成，已切换');
         }
@@ -251,17 +268,24 @@ function createModelsUI({ $, toast, fmtSize, getSpeech, onBoot }) {
       if (getSpeech().busy()) { toast('请先停止合成再切换模型。'); return; }
       VoiceTrackCore.modal.open($('model-modal'), stopModelPoll);
       mdRefresh().then(function () {
-        fetch('/local/status').then(function (r) { return r.json(); }).then(function (s) {
-          if ((s.download || {}).running) mdPoll();
-        });
+        VoiceTrackCore.api.json('/local/status').then(function (s) {
+          if ($('model-modal').open && s.download?.running) mdPoll();
+        }).catch(error => toast('读取下载状态失败：' + error.message));
       });
     };
     $('model-close').onclick = function () {
       VoiceTrackCore.modal.close($('model-modal'));
       if (mdTimer) { clearInterval(mdTimer); mdTimer = null; }
     };
-    $('model-dl-stop').onclick = function () {
-      fetch('/local/download-stop', { method: 'POST' }).then(function () { toast('已取消下载'); mdRefresh(); });
+    $('model-dl-stop').onclick = async function () {
+      this.disabled = true;
+      try {
+        await cancelDownload();
+        stopModelPoll();
+        toast('已取消下载');
+        await mdRefresh();
+      } catch (error) { toast('取消下载失败：' + error.message); }
+      finally { this.disabled = false; }
     };
     var devSel = $('model-device');
     if (devSel) {

@@ -10,9 +10,9 @@
   · <a href="CHANGELOG.md">更新日志</a>
 </p>
 
-> **[声轨工坊 3.2.0](https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v3.2.0)** 支持从成品字幕返回原稿、直接改单句重录。长文改稿自动沿用可用录音，录音克隆可先检查音质、试读短句。同名音色可以分别试听和追溯。
+> **[声轨工坊 3.2.1](https://github.com/dkvkvk/breeze-tts-2-desktop/releases/tag/v3.2.1)** 采用蓝白工作台，帮助默认显示当前页面的分步指引，优化了音色菜单和插件操作反馈。支持从成品字幕返回原稿、直接改单句重录。长文改稿自动沿用可用录音，录音克隆可先检查音质、试读短句。同名音色可以分别试听和追溯。
 >
-> 升级前请先备份重要成品与工程，并退出旧版。3.2.0 保留满库时的已有作品。未能归档时，可在「成品库 → 待保存」下载或重试，整篇配音可从工程导出。[重录台词](docs/guide.md#从成品返回原稿重录) · [取回作品](docs/guide.md#归档失败后如何取回作品)
+> 升级前请先备份重要成品与工程，并退出旧版。3.2.1 保留满库时的已有作品。未能归档时，可在「成品库 → 待保存」下载或重试，整篇配音可从工程导出。[重录台词](docs/guide.md#从成品返回原稿重录) · [取回作品](docs/guide.md#归档失败后如何取回作品)
 
 **声轨工坊**是一款 Windows 本地开源配音软件，使用 Breeze TTS 2 和 Breeze-TTS-2.cpp（Vulkan GPU / CPU）。语音合成、音色克隆、母带处理与成品归档在本机完成。选择在线 AI 分镜、质检或章节标定时，文稿由已配置的模型服务处理。[Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) · [Breeze-TTS-2.cpp](https://github.com/HoppouAI/Breeze-TTS-2.cpp)
 

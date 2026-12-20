@@ -29,6 +29,7 @@ const VoiceTrackTasks = (() => {
     function render() {
       const rows = [...tasks.values()].sort((a, b) => Number(!!a.queued) - Number(!!b.queued));
       box.hidden = !rows.length;
+      $('task-empty').hidden = !box.hidden;
       if (!rows.length) { expand(false); list.replaceChildren(); return; }
       button.textContent = '当前任务 ' + (rows.length > 1 ? rows.length + ' · ' : '') + metrics(rows[0], Date.now()).percent + '%';
       const focus = document.activeElement?.dataset.taskAction;

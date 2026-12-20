@@ -17,7 +17,9 @@ function generatedAudio(player) {
     url = VoiceTrackCore.blobRegistry.create(blob, "audio");
     player.src = url;
     player.hidden = false;
-    if (!panel?.hidden) player.play().catch(() => {});
+    if (!panel?.hidden) player.play().catch(error => {
+      if (error.name !== 'AbortError' && player.src === url) VoiceTrackCore.toast('音频无法播放，请检查成品或重新生成。');
+    });
   }
   return { clear, listen };
 }

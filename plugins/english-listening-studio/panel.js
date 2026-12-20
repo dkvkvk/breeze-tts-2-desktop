@@ -258,7 +258,11 @@ VoiceTrackPlugins.register('english-listening-studio', async function (root, api
     attachAudio();
     highlightLine(index);
     audioEl.currentTime = segment.startMs / 1000;
-    audioEl.play().catch(() => {});
+    audioEl.play().catch(error => {
+      if (error.name === 'AbortError') return;
+      practiceQueue = [];
+      api.toast('听力音频无法播放，请重新生成后再试。');
+    });
   }
 
   function maskLine(text, masked) {
