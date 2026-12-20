@@ -853,7 +853,10 @@ async function exerciseTours() {
       const axis = vertical ? arrow.left + arrow.width / 2 : arrow.top + arrow.height / 2;
       if (axis < (vertical ? ring.left : ring.top) || axis > (vertical ? ring.right : ring.bottom) ||
           pop.left < 0 || pop.top < 0 || pop.right > innerWidth || pop.bottom > innerHeight ||
-          get('tour-pop').scrollWidth > get('tour-pop').clientWidth + 1) errors.push(name + ' arrow or bounds ' + i);
+          get('tour-pop').scrollWidth > get('tour-pop').clientWidth + 1) {
+        errors.push(name + ' arrow or bounds ' + i + ' ' + JSON.stringify({ side, axis, ring, pop,
+          content: get('tour-pop').scrollWidth, available: get('tour-pop').clientWidth }));
+      }
       if (name === 'outputs' && i === 3) {
         const filter = get('out-filter').getBoundingClientRect();
         if (Math.abs(ring.left - filter.left + 6) < 1 && Math.abs(ring.top - filter.top + 6) < 1) errors.push('origin points to filter');

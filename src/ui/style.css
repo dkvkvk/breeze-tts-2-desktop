@@ -199,6 +199,14 @@ dialog.tour-layer::backdrop{background:transparent;backdrop-filter:none}
 .tour-nav{display:flex;gap:6px}
 @container tour (max-width:300px) {
   .tour-foot .btn { padding-inline:6px; white-space:nowrap; }
+  .tour-foot { flex-wrap:wrap; gap:4px; }
+  .tour-nav { margin-left:auto; flex-wrap:wrap; gap:4px; }
+  .tour-action { white-space:normal; height:auto; }
+}
+@media (max-height:680px) {
+  .tour-pop { padding:10px 12px; }
+  .tour-head,.tour-title,.tour-desc,.tour-action { margin-bottom:6px; }
+  .tour-foot { padding-top:6px; }
 }
 
 .main{flex:1;min-width:0;padding:44px clamp(32px,4vw,64px) 100px;max-width:1280px;margin:0 auto;width:100%}

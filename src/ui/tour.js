@@ -258,7 +258,7 @@
           side: 'bottom',
           before: function () { switchTab('design'); },
           title: '用一句话“捏”出音色',
-          desc: '不需要录音，直接写下想要的性别、年龄、语气或中英口音；下方可把喜欢的描述存为预设。',
+          desc: '写下年龄、语气或口音，无需录音。喜欢的描述可存为预设。',
           actionLabel: '填入示例音色与台词',
           onAction: function () {
             var dInst = $('d-inst');
